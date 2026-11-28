@@ -254,7 +254,7 @@ fn one_exposed_wall_building_ranks_flights_at_anchor_not_screened_facade() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// Defect 1 (Review 4): a one-sided building whose canonical exterior anchor lies west of its
+/// A one-sided building whose canonical exterior anchor lies west of its
 /// sole exposed east façade near the west edge of a tile must still include the anchor `[0, 0]`
 /// in `Place::rings_needed` / `tile_gap_m` so the 8 km terrain horizon built at the anchor loads
 /// ring 2 terrain instead of failing with `terrain of tile ... not read`.

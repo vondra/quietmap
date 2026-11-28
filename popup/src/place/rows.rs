@@ -448,7 +448,7 @@ mod tests {
     use physics::bands::{BANDS, energy};
     use serde_json::json;
 
-    /// Defect 9: single-part building rows must use `own_nden` directly (matching exact reference
+    /// Single-part building rows must use `own_nden` directly (matching exact reference
     /// and single-point clicks) instead of a binned distribution.
     #[test]
     fn exact_single_part_alone_sone_matches_own_nden() {

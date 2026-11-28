@@ -59,7 +59,8 @@ pub(crate) struct PlaceLayer {
     /// Place-level sampled rest energy, ground variance and spectrum (used on multi-receiver buildings).
     pub mean_estimate: [f64; PERIODS],
     pub mean_variance: [f64; PERIODS],
-    /// Separate variance from unpromoted one-wall aircraft boxes (kept out of ground sampling).
+    /// Second moment of the unpromoted one-wall aircraft boxes' samples (kept out of ground
+    /// sampling).
     pub flight_variance: [f64; PERIODS],
     pub mean_spectrum: Bands,
     /// Conservative omitted energy bound carried from earlier rings or draw-capped samples.

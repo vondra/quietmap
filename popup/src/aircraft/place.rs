@@ -25,11 +25,11 @@ use tiles::geo::{LocalFrame, TileId};
 /// top 1,024 boxes cover the dominant flights within 0.03 dB while keeping Pass 2 small across
 /// 129 walls).
 const CERTAIN_BOXES_PER_RING: usize = 1_024;
-/// Box chunk size per Rayon task in Pass 1 (keeps work balanced across 8 threads with bounded
+/// Box chunk size per Rayon task in Pass 1 (keeps work balanced across threads with bounded
 /// per-chunk accumulator memory).
 const PASS_ONE_BOX_CHUNK: usize = 2_048;
-/// Promoted-box batch size in Pass 2 (bounds peak per-wall accumulation memory to ~1.5 MB on
-/// 129-wall buildings).
+/// Promoted-box batch size in Pass 2 (bounds the per-wall accumulation memory on buildings of
+/// over a hundred walls).
 const PROMOTED_BATCH: usize = 128;
 
 /// Unscreened Lden ceiling of one box at the closest slant to `area` using `physics::doc29::npd`.

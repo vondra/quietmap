@@ -14,7 +14,8 @@ use tiles::sources::Layer;
 
 /// Layers below -30 dB of total need no per-wall re-selection during finalisation (487-building
 /// sweep: -18 dB gave 4.4 dB worst night L90 and 88.5 % top-5 match, -24 dB gave 89.3 %, -30 dB
-/// holds L90 within 0.8 / 2.3 dB and top-5 at 90.6 %); inactive layers scale proportionally.
+/// holds L90 within 0.9 dB P95 / 2.5 dB worst and top-5 at 90.3 %); inactive layers scale
+/// proportionally.
 pub(crate) const WALL_ACTIVE_RATIO: f64 = 0.001;
 /// Local pilot rays evaluated per wall on primary layers (487-building sweep: raising primary
 /// pilot rays from 16 to 40 halved pilot-to-complete Nden difference; secondary layers use
@@ -287,7 +288,8 @@ pub(crate) fn copy_inactive_layer(
 
 /// Evaluates the loudest local pieces per `wall_active` layer at one wall `rx` (including
 /// airport-ground sources on top of `flight_energy`), reusing cached pairs from place selection,
-/// and saves the sorted near list and cursors only when `keep_progress` is true (Round-2 walls).
+/// and saves the sorted near list and cursors only when `keep_progress` is true (the walls of
+/// Round 1's picks).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn pilot_wall_selections(
     layers: &[PlaceLayer],

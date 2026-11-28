@@ -21,8 +21,8 @@ use tiles::sources::Layer;
 /// holds Nden <= 1.1 % P95 while cutting dense-city complete-wall rays by a third vs 768).
 pub(crate) const COMPLETE_WALL_PROVEN_AUDIBLE: usize = 512;
 /// Proven prefix and draw cap on secondary (-11..-30 dB) layers on completed walls (487-building
-/// check: halving 128 -> 64 holds L90 <= 0.8 / 2.3 dB and top-5 >= 90.6 % while saving ~100 ms
-/// on dense multi-layer buildings).
+/// check: halving 128 -> 64 holds L90 within 0.9 dB P95 / 2.5 dB worst and the same top-5 set at
+/// 90.3 %, with fewer rays on dense multi-layer buildings).
 pub(crate) const COMPLETE_WALL_SECONDARY_LIMIT: usize = 64;
 /// Complete-wall per-layer 2*SE tolerance (~0.15 dB, paired with `OMITTED_ENERGY_FRACTION` on
 /// wall total so dominant walls converge inside 0.1 dB).

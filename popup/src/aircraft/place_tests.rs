@@ -68,7 +68,7 @@ fn sample_box(east_m: f64) -> AircraftBox {
     }
 }
 
-/// Defect 7: promoted boxes must remove their Pass-1 `heard` count and pass-class entry via
+/// Promoted boxes must remove their Pass-1 `heard` count and pass-class entry via
 /// the same function that added them, and never increment `heard` on out-of-reach walls.
 #[test]
 fn promoted_box_heard_counts_only_in_reach_walls_and_removes_pass_cleanly() {
@@ -141,7 +141,7 @@ fn promoted_box_heard_counts_only_in_reach_walls_and_removes_pass_cleanly() {
     }
 }
 
-/// Defect 7: when more than `CERTAIN_BOXES_PER_RING` boxes are present, unpromoted one-wall
+/// When more than `CERTAIN_BOXES_PER_RING` boxes are present, unpromoted one-wall
 /// sampled boxes must report positive sample variance so `lden_upper > lden`.
 #[test]
 fn unpromoted_boxes_report_positive_sample_variance() {

@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use tiles::sources::Layer;
 
 /// Refine stratified walls (`8 -> 16`) when 2*SE exceeds 1.5 % of Nden or 1.5 pp on any of the
-/// top 6 visitor rows (487-building measurement: Nden P95 1.0 % with +0.05 % mean signed bias
-/// from adaptive stopping, and 99.4 % of top-5 shares within 2 pp).
+/// top 6 visitor rows (487-building measurement: Nden P95 1.1 % with +0.12 % mean signed
+/// difference, and 99.0 % of the reference's top-5 shares within 2 pp).
 const REFINE_TOLERANCE: f64 = 0.015;
 /// Perimeter quarters used to spread stratified wall picks around every side of a building.
 pub(crate) const PERIMETER_STRATA: usize = 4;

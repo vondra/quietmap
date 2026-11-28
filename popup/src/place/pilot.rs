@@ -129,8 +129,8 @@ pub(crate) fn finish_wall(
     })
 }
 
-/// Outputs of `build_wall_pilots`: per-wall pilots, resumable states for Round-2 walls, and the
-/// building-level per-layer loudness curves shared across pilot evaluations.
+/// Outputs of `build_wall_pilots`: per-wall pilots, resumable states for the walls of Round 1's
+/// picks, and the building-level per-layer loudness curves shared across pilot evaluations.
 pub(crate) type BuiltPilots = (
     Vec<WallPilot>,
     Vec<Option<PilotWallState>>,
