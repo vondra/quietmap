@@ -39,9 +39,9 @@ pub(crate) fn stratified_estimate(
 ) -> Result<ReducedBuilding, String> {
     let wall_count = place.receivers.len();
     let weights: Vec<f64> = place.receivers.iter().map(|r| r.weight).collect();
-    let plan_r2 = nested_systematic_plan(&weights, seed, 2);
+    let mut plan = nested_systematic_plan(&weights, seed, 1);
     let mut keep_states = vec![false; wall_count];
-    for stratum in &plan_r2 {
+    for stratum in &plan {
         for &rx in &stratum.picks {
             keep_states[rx] = true;
         }
@@ -74,7 +74,6 @@ pub(crate) fn stratified_estimate(
             if todo.is_empty() {
                 return Ok(());
             }
-            let parallel_inner = todo.len() < 4;
             let evaluated: Vec<WallFinal> = todo
                 .into_par_iter()
                 .map(|(rx, saved)| -> Result<WallFinal, String> {
@@ -90,7 +89,6 @@ pub(crate) fn stratified_estimate(
                         attributes,
                         seed,
                         saved,
-                        parallel_inner,
                     )?;
                     finish_wall(
                         rx,
@@ -108,12 +106,11 @@ pub(crate) fn stratified_estimate(
             Ok(())
         };
 
-    let mut plan = nested_systematic_plan(&weights, seed, 1);
     evaluate_missing(&plan, &mut completed)?;
     if wall_count > completed.len() {
         let row_of_key = build_row_map(&pilots, &completed, cache)?;
         if needs_refinement(&plan, &weights, &pilots, &completed, &row_of_key) {
-            plan = plan_r2;
+            plan = nested_systematic_plan(&weights, seed, 2);
             evaluate_missing(&plan, &mut completed)?;
         }
     }

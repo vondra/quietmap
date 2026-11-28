@@ -37,7 +37,6 @@ pub(crate) fn census_reduce(
     seed: u64,
 ) -> Result<ReducedBuilding, String> {
     let wall_count = place.receivers.len();
-    let parallel_inner = wall_count < 4;
     let walls: Vec<WallFinal> = (0..wall_count)
         .into_par_iter()
         .map(|rx| -> Result<WallFinal, String> {
@@ -70,7 +69,6 @@ pub(crate) fn census_reduce(
                     attributes,
                     seed,
                     None,
-                    parallel_inner,
                 )?
             };
             finish_wall(

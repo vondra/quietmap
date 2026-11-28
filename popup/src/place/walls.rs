@@ -150,29 +150,33 @@ fn score_top_near_candidates(
     (top, remaining_bound)
 }
 
-/// Prepared per-layer candidate lists sorted once descending by box-minimum `order`, partitioned
-/// into near candidates (re-bounded per wall) and far candidates (with precomputed bound sum),
-/// together with cached `(retained_index -> Received)` results from place selection.
+/// Prepared per-layer candidate lists partitioned into near candidates (re-bounded per wall) and
+/// far candidates whose top `far_head` prefix is sorted descending by box-minimum `order`, plus
+/// a precomputed cumulative order table over `far[far_head..]` and cached `(retained_index ->
+/// Received)` results from place selection.
 pub(crate) struct PreparedRetained {
     pub near: Vec<(usize, Candidate)>,
     pub near_suffix_bound: Vec<[f64; PERIODS]>,
     pub far: Vec<(usize, Candidate)>,
+    pub far_head: usize,
+    pub far_tail_cumulative: Vec<f64>,
     pub far_bound: [f64; PERIODS],
     pub pair_cache: Vec<HashMap<usize, Received>>,
     pub mean_direct: [f64; PERIODS],
 }
 
 /// Moves and partitions retained candidates ONLY for `wall_active` layers (zero cloning, zero work
-/// on inactive layers below `WALL_ACTIVE_RATIO`), precomputing length-weighted direct means once
-/// per inactive layer.
+/// on inactive layers below `WALL_ACTIVE_RATIO`), partially ordering only the top `far_head` far
+/// candidates in O(N) and precomputing cumulative order sums for the remaining far tail.
 pub(crate) fn prepare_retained(
     layers: &mut [PlaceLayer],
     wall_active: &[bool; 6],
+    wall_primary: &[bool; 6],
     place: &Place,
     near_radius_m: f64,
 ) -> Vec<PreparedRetained> {
     layers
-        .iter_mut()
+        .par_iter_mut()
         .enumerate()
         .map(|(layer_index, layer)| {
             let retained = std::mem::take(&mut layer.retained);
@@ -190,32 +194,60 @@ pub(crate) fn prepare_retained(
                     near: Vec::new(),
                     near_suffix_bound: Vec::new(),
                     far: Vec::new(),
+                    far_head: 0,
+                    far_tail_cumulative: Vec::new(),
                     far_bound: [0.0; PERIODS],
                     pair_cache: Vec::new(),
                     mean_direct,
                 };
             }
-            let (mut near, mut far): (Vec<_>, Vec<_>) = retained
-                .into_iter()
-                .enumerate()
-                .partition(|(_, candidate)| candidate.distance_m <= near_radius_m);
-            near.par_sort_unstable_by(|a, b| evaluation_order(&b.1, &a.1));
-            far.par_sort_unstable_by(|a, b| evaluation_order(&b.1, &a.1));
+            let mut near = Vec::new();
+            let mut far = Vec::with_capacity(retained.len());
+            let mut far_bound = [0.0; PERIODS];
+            for (idx, candidate) in retained.into_iter().enumerate() {
+                if candidate.distance_m <= near_radius_m {
+                    near.push((idx, candidate));
+                } else {
+                    for (sum, val) in far_bound.iter_mut().zip(candidate.bound) {
+                        *sum += val;
+                    }
+                    far.push((idx, candidate));
+                }
+            }
+            let cmp_desc = |a: &(usize, Candidate), b: &(usize, Candidate)| {
+                evaluation_order(&b.1, &a.1).then(a.0.cmp(&b.0))
+            };
+            near.sort_unstable_by(cmp_desc);
+            // Only the top `far_head` far candidates can enter the proven prefix or certainty
+            // head of wall sampling; partitioning the rest in O(N) avoids an O(N log N) sort over
+            // hundreds of thousands of distant sources.
+            let head_limit = if wall_primary[layer_index] {
+                2 * crate::place::complete_wall::COMPLETE_WALL_PROVEN_AUDIBLE
+            } else {
+                4 * crate::place::complete_wall::COMPLETE_WALL_SECONDARY_LIMIT
+            };
+            let far_head = far.len().min(head_limit);
+            if far_head < far.len() {
+                far.select_nth_unstable_by(far_head, cmp_desc);
+            }
+            far[..far_head].sort_unstable_by(cmp_desc);
+            let mut far_tail_cumulative = Vec::with_capacity(far.len() - far_head);
+            let mut tail_acc = 0.0;
+            for (_, candidate) in &far[far_head..] {
+                tail_acc += candidate.order;
+                far_tail_cumulative.push(tail_acc);
+            }
             let mut near_suffix_bound = vec![[0.0; PERIODS]; near.len() + 1];
             for i in (0..near.len()).rev() {
                 let next = near_suffix_bound[i + 1];
                 near_suffix_bound[i] = std::array::from_fn(|p| next[p] + near[i].1.bound[p]);
             }
-            let mut far_bound = [0.0; PERIODS];
-            for (_, candidate) in &far {
-                for (sum, val) in far_bound.iter_mut().zip(candidate.bound) {
-                    *sum += val;
-                }
-            }
             PreparedRetained {
                 near,
                 near_suffix_bound,
                 far,
+                far_head,
+                far_tail_cumulative,
                 far_bound,
                 pair_cache,
                 mean_direct: [0.0; PERIODS],
@@ -277,6 +309,7 @@ pub(crate) fn pilot_wall_selections(
     let mut selections: Vec<LayerSelection> =
         Layer::ALL.iter().map(|&l| LayerSelection::new(l)).collect();
     selections[Layer::Aircraft as usize].energy = flight_energy;
+    let mut other_energy = flight_energy;
     let mut progress: [PilotLayerProgress; 6] = Default::default();
     let mut scratch = Scratch::default();
     for layer_kind in LAYER_EVAL_ORDER {
@@ -289,12 +322,44 @@ pub(crate) fn pilot_wall_selections(
                 rx,
                 &mut selections[layer_index],
             );
+            let answer = selections[layer_index].answer_energy();
+            for period in 0..PERIODS {
+                let added = if layer_kind == Layer::Aircraft {
+                    (answer[period] - flight_energy[period]).max(0.0)
+                } else {
+                    answer[period]
+                };
+                other_energy[period] += added;
+            }
             continue;
         }
         if layer_prepared.near.is_empty() && layer_prepared.far.is_empty() {
             continue;
         }
         let primary = wall_primary[layer_index];
+        let other_without_self: [f64; PERIODS] = if layer_kind == Layer::Aircraft {
+            std::array::from_fn(|p| (other_energy[p] - flight_energy[p]).max(0.0))
+        } else {
+            other_energy
+        };
+        // Skip secondary (-11..-30 dB) layers on walls where their entire unscreened bound is
+        // already below -24 dB of the wall's proven energy (still evaluated on quiet courtyard
+        // walls where primary layers are screened, preserving L90 and top-5 accuracy).
+        let total_bound: [f64; PERIODS] = std::array::from_fn(|p| {
+            layer_prepared.far_bound[p] + layer_prepared.near_suffix_bound[0][p]
+        });
+        if !primary && (0..PERIODS).all(|p| total_bound[p] <= 0.004 * other_without_self[p]) {
+            if keep_progress {
+                progress[layer_index] = PilotLayerProgress {
+                    near_items: Vec::new(),
+                    remaining_bound: [0.0; PERIODS],
+                    near_cursor: 0,
+                    far_cursor: layer_prepared.far.len(),
+                    taken: 0,
+                };
+            }
+            continue;
+        }
         let ray_budget = if primary {
             PILOT_RAYS_PRIMARY
         } else {
@@ -320,15 +385,19 @@ pub(crate) fn pilot_wall_selections(
         let selection = &mut selections[layer_index];
         let cached = layer_prepared.pair_cache.get(rx);
         while taken < ray_budget
-            && (near_cursor < near_items.len() || far_cursor < layer_prepared.far.len())
+            && (near_cursor < near_items.len() || far_cursor < layer_prepared.far_head)
         {
             let answer = selection.answer_energy();
-            if (0..PERIODS).all(|p| remaining_bound[p] <= omitted_fraction * answer[p]) {
+            if (0..PERIODS).all(|p| {
+                remaining_bound[p] <= omitted_fraction * answer[p]
+                    || (!primary
+                        && remaining_bound[p] <= 0.004 * (answer[p] + other_without_self[p]))
+            }) {
                 break;
             }
             let take_near = match (
                 near_items.get(near_cursor),
-                layer_prepared.far.get(far_cursor),
+                layer_prepared.far[..layer_prepared.far_head].get(far_cursor),
             ) {
                 (Some(n), Some((_, f))) => n.order >= f.order,
                 (Some(_), None) => true,
@@ -365,6 +434,15 @@ pub(crate) fn pilot_wall_selections(
             };
             selection.add(&local, &received);
             taken += 1;
+        }
+        let answer = selection.answer_energy();
+        for period in 0..PERIODS {
+            let added = if layer_kind == Layer::Aircraft {
+                (answer[period] - flight_energy[period]).max(0.0)
+            } else {
+                answer[period]
+            };
+            other_energy[period] += added;
         }
         if keep_progress {
             progress[layer_index] = PilotLayerProgress {

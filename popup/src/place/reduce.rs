@@ -191,6 +191,7 @@ pub(crate) fn finalize_place(
         Some(prepare_retained(
             layers,
             &wall_active,
+            &wall_primary,
             place,
             2.0 * place.receiver_radius_m() + 50.0,
         ))
