@@ -32,10 +32,10 @@ the current version, November 2026.
 | Network | Measurements | Model minus measured | Half are within ± |
 |---|---:|---:|---:|
 | Paris near its airports: [Bruitparif](https://www.bruitparif.fr), Lden 2024 | 22 | −0.7 dB | 1.7 dB |
-| Paris streets: [Ville de Paris](https://opendata.paris.fr/explore/dataset/bruit-evolution-de-l-indice-du-bruit-mesure-sur-des-stations-parisiennes) (ODbL), measured by Bruitparif, Lden 2025 | 16 | −2.3 dB | 2.3 dB |
+| Paris streets: [Ville de Paris](https://opendata.paris.fr/explore/dataset/bruit-evolution-de-l-indice-du-bruit-mesure-sur-des-stations-parisiennes) (ODbL), measured by Bruitparif, Lden 2025 | 16 | −2.2 dB | 2.3 dB |
 | Barcelona: [Ajuntament de Barcelona](https://opendata-ajuntament.barcelona.cat/data/dataset/xarxasoroll-equipsmonitor-dades) (CC BY 4.0), Lden 2025 | 154 | −1.1 dB | 4.3 dB |
 | Madrid: [Ayuntamiento de Madrid](https://datos.madrid.es/dataset/211356-0-contaminacion-acustica) (CC BY 4.0), Lden 2025 | 31 | +2.3 dB | 3.3 dB |
-| Dublin: [Dublin City Council](https://data.smartdublin.ie/sonitus-api) (CC BY), Lden 2025 | 14 | −4.4 dB | 5.7 dB |
+| Dublin: [Dublin City Council](https://data.smartdublin.ie/sonitus-api) (CC BY), Lden 2025 | 14 | −4.4 dB | 5.6 dB |
 | Poland's roads: [GIOŚ continuous recordings](https://inspire.gios.gov.pl/portal/en/zbiory-inspire/the-noise-monitoring/), latest matched 06–22 h recording per position, 2018–2020 | 393 | −1.7 dB | 2.7 dB |
 | Prague airport: [Letiště Praha](https://www.prg.aero/en/noise-air-traffic-and-noise-airport-operations), aircraft only, positions read from the airport map, 06–22 and 22–06 h, January 2026 | 14 and 13 | −0.3 and +1.0 dB | 1.8 and 1.8 dB |
 | Minneapolis–St Paul airport: [Metropolitan Airports Commission](https://www.macnoise.com), aircraft only, DNL 2025–26 | 39 | +0.2 dB | 1.0 dB |
