@@ -6,6 +6,7 @@ pub mod boxes;
 pub mod events;
 pub mod flights;
 pub mod horizons;
+pub(crate) mod place;
 pub mod rolls;
 pub mod tracks;
 
@@ -215,7 +216,7 @@ pub fn ring_aircraft_building(
 
 /// The kept pieces of every box whose bound on their LAmax is above the list's entry level into
 /// `flights`, loudest bound first.
-fn read_loudest(
+pub(crate) fn read_loudest(
     mut bounds: Vec<(f64, usize, usize)>,
     tiles: &[(TileId, Aircraft<'_>)],
     at: (

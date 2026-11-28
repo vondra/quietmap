@@ -36,6 +36,43 @@ pub fn row_shares(
     (lines, remainder): (&[Line], [f64; PERIODS]),
     curves: &[Curve; PERIODS],
 ) -> RowShares {
+    row_shares_inner(
+        selections,
+        listed,
+        (lines, remainder),
+        curves,
+        Resolution::CLICK.bin_db,
+        true,
+    )
+}
+
+/// Same share decomposition at a caller-chosen level bin width (used with `Resolution::MAP.bin_db`
+/// for the multi-wall building pilot, already parallelised across walls).
+pub(crate) fn row_shares_at_bin_db(
+    selections: &[LayerSelection],
+    listed: &[&Contributor],
+    (lines, remainder): (&[Line], [f64; PERIODS]),
+    curves: &[Curve; PERIODS],
+    bin_db: f64,
+) -> RowShares {
+    row_shares_inner(
+        selections,
+        listed,
+        (lines, remainder),
+        curves,
+        bin_db,
+        false,
+    )
+}
+
+fn row_shares_inner(
+    selections: &[LayerSelection],
+    listed: &[&Contributor],
+    (lines, remainder): (&[Line], [f64; PERIODS]),
+    curves: &[Curve; PERIODS],
+    bin_db: f64,
+    parallel: bool,
+) -> RowShares {
     let mut lines = lines.to_vec();
     at_mean_flow(&mut lines);
     let (aircraft, rest) = (listed.len(), listed.len() + 1);
@@ -83,7 +120,7 @@ pub fn row_shares(
         let named: f64 = steady[..rest].iter().map(|energy| energy[period]).sum();
         steady[rest][period] = (remainder[period] - named).max(0.0);
     }
-    let shares = loudness_shares(&lines, &owners, &steady, curves);
+    let shares = loudness_shares_inner(&lines, &owners, &steady, curves, bin_db, parallel);
     let whole: f64 = shares.iter().sum();
     let fraction = |share: f64| if whole > 0.0 { share / whole } else { 0.0 };
     RowShares {
@@ -104,6 +141,24 @@ pub fn loudness_shares(
     steady: &[[f64; PERIODS]],
     curves: &[Curve; PERIODS],
 ) -> Vec<f64> {
+    loudness_shares_inner(
+        lines,
+        owners,
+        steady,
+        curves,
+        Resolution::CLICK.bin_db,
+        true,
+    )
+}
+
+fn loudness_shares_inner(
+    lines: &[Line],
+    owners: &[usize],
+    steady: &[[f64; PERIODS]],
+    curves: &[Curve; PERIODS],
+    bin_db: f64,
+    parallel: bool,
+) -> Vec<f64> {
     let means: Vec<Vec<[f64; WEATHER_STATES]>> = (0..PERIODS)
         .map(|period| lines.iter().map(|line| line.state_means(period)).collect())
         .collect();
@@ -111,23 +166,29 @@ pub fn loudness_shares(
     let shapes: Vec<Vec<Option<Shape>>> = (0..PERIODS)
         .map(|period| lines.iter().map(|line| line.shape(period, 1.0)).collect())
         .collect();
-    let parts: Vec<Vec<f64>> = (0..PERIODS * WEATHER_STATES)
-        .into_par_iter()
-        .map(|task| {
-            let (period, state) = (task / WEATHER_STATES, task % WEATHER_STATES);
-            let weight = PERIOD_HOURS[period] / 24.0 / WEATHER_STATES as f64;
-            moment_shares(
-                (lines, &means[period], owners),
-                &shapes[period],
-                steady,
-                &curves[period],
-                (period, state),
-            )
-            .into_iter()
-            .map(|share| weight * share)
+    let run_task = |task: usize| -> Vec<f64> {
+        let (period, state) = (task / WEATHER_STATES, task % WEATHER_STATES);
+        let weight = PERIOD_HOURS[period] / 24.0 / WEATHER_STATES as f64;
+        moment_shares(
+            (lines, &means[period], owners),
+            &shapes[period],
+            steady,
+            &curves[period],
+            (period, state),
+            bin_db,
+        )
+        .into_iter()
+        .map(|share| weight * share)
+        .collect()
+    };
+    let parts: Vec<Vec<f64>> = if parallel {
+        (0..PERIODS * WEATHER_STATES)
+            .into_par_iter()
+            .map(run_task)
             .collect()
-        })
-        .collect();
+    } else {
+        (0..PERIODS * WEATHER_STATES).map(run_task).collect()
+    };
     (0..steady.len())
         .map(|owner| parts.iter().map(|part| part[owner]).sum())
         .collect()
@@ -141,6 +202,7 @@ fn moment_shares(
     steady: &[[f64; PERIODS]],
     curve: &Curve,
     (period, state): (usize, usize),
+    bin_db: f64,
 ) -> Vec<f64> {
     let total_steady: f64 = steady.iter().map(|energy| energy[period]).sum();
     let state_means: Vec<f64> = means.iter().map(|means| means[state]).collect();
@@ -153,7 +215,7 @@ fn moment_shares(
         period,
     );
     // Forward: the moments before each moving line, from what holds steady.
-    let mut silence = Distribution::empty(Resolution::CLICK.bin_db);
+    let mut silence = Distribution::empty(bin_db);
     silence.silent = 1.0;
     let mut before = vec![silence.over(moment.floor)];
     for &(_, values, mean) in &moment.moving {

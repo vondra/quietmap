@@ -214,12 +214,16 @@ shows its surroundings.
   lattice, so two clicks inside one building produce the same answer.
 - **Building means:** Every exposed receiver is weighted by the wall length it represents. For Lden
   and period levels, linear sound energies are averaged per period and per layer before taking the
-  logarithm, preserving period and layer sums. For Nden, each receiver's completed loudness in sone
-  is averaged by wall length. A source's building share weights each receiver's loudness share by
-  `length × receiver sone` (in Lden, by aggregated linear energy), merged across all receivers
-  before cutting to 30 rows. Because propagation paths differ between walls, a building row has no
-  averaged sound path; opening its **Segments** evaluates that source at the single named wall where
-  it is loudest.
+  logarithm, preserving period and layer sums, using one place-level pair walk and proportional
+  sampling over the building's façade receivers. For Nden and contributor shares, small buildings
+  (up to eight façade receivers) compute every wall in full; larger buildings compute a fast pilot
+  at every wall and correct it with complete wall evaluations stratified around the perimeter (8, or
+  16 where needed). Aircraft evaluate the loudest boxes at every wall and sample the rest across
+  walls with each wall's own horizon. A source's building share weights each receiver's loudness
+  share by `length × receiver sone` (in Lden, by aggregated linear energy), merged across all
+  receivers before cutting to 30 rows. Because propagation paths differ between walls, a building
+  row has no averaged sound path; opening its **Segments** evaluates that source at the single named
+  wall where it is loudest.
 - **Surroundings (200 m):** Read from the served outdoor noise map tiles matching the requested
   year. Cells whose centre lies inside any mapped building are dropped. Each remaining outdoor cell
   is placed into one of twenty 10 m rings by its distance to the point or to the building's boundary
@@ -452,8 +456,10 @@ legal noise map or a property certificate.
 
 [`popup/`](https://github.com/vondra/quietmap/tree/main/popup) (`qm-popup`) answers a point:
 
-- `answer.rs`: the ring loop, until every kind's reach is covered (`candidates::GROUND_REACH_M`,
-  `aircraft::boxes::AIRCRAFT_REACH_M`); an update after every ring.
+- `answer.rs`, `place.rs`, `place/`: the single ring loop over a place of weighted receivers (one
+  receiver outdoors, every exposed façade receiver for a building), until every kind's reach is
+  covered (`candidates::GROUND_REACH_M`, `aircraft::boxes::AIRCRAFT_REACH_M`); an update after every
+  ring.
 - `release.rs`: a ring's tiles, each read whole from its square file (`tiles/src/square.rs`).
 - `candidates.rs`: every piece of the files read, with its bound (`physics/src/bound.rs`).
 - `selection.rs`, `sampling.rs`: the stop rule and the sample's rounds, one omitted-energy account
@@ -461,15 +467,16 @@ legal noise map or a property certificate.
 - `scene.rs`: the ground under a point and along a ray, at every line of the terrain grid it crosses.
 - `evaluate.rs`: one source at the receiver, its rays through `physics/src/ray.rs`, `line.rs`,
   `cnossos/` and `foliage.rs`, and its sound path.
-- `building_mean.rs`, `building.rs`, `facade_sources.rs`: a point inside a building, anchored to its
-  physical exterior and averaged over every exposed façade receiver.
+- `building.rs`, `facade_sources.rs`: a point inside a building, anchored to its physical exterior
+  with its exposed façade receivers and own-plant exclusions.
 - `surroundings.rs`, `tiles/src/hm3.rs`, `tiles/src/pmtiles.rs`: 200 m outdoor ring-weighted
   surroundings read from the served HM3/HMD tile archives.
 - `obstacles/reflection.rs`, `obstacles/reflection_coverage.rs`: the same covered area for the popup
   and the painter, tabulated only where the bounds of tall footprints and reachable receiver windows
   intersect; `physics/src/reflection.rs` turns its share into the receiver bonus.
-- `aircraft/`: the boxes through the popup's equation, the runways' rolls segment by segment
-  (`physics/src/doc29/roll.rs`), the flight list, the events, the tracks.
+- `aircraft/`: the boxes through the popup's equation (and `aircraft/place.rs` across a building's
+  walls), the runways' rolls segment by segment (`physics/src/doc29/roll.rs`), the flight list, the
+  events, the tracks.
 - `rows.rs`, `percentiles.rs`, `distribution.rs`, `loudness.rs`, `shares.rs`, `lines.rs`,
   `listing.rs`, `json.rs`: the rows, the levels over time, Nden, the shares, the lines on the map,
   the listed pieces and the update as one line of JSON.

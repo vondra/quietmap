@@ -17,7 +17,6 @@
 pub mod aircraft;
 pub mod answer;
 pub mod building;
-pub mod building_mean;
 pub mod candidates;
 pub mod distribution;
 pub mod evaluate;
@@ -27,6 +26,7 @@ pub mod listing;
 pub mod loudness;
 pub mod obstacles;
 pub mod percentiles;
+mod place;
 pub mod release;
 pub mod rows;
 pub mod sampling;

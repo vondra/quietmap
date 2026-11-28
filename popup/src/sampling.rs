@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 /// Two standard errors may reach this fraction of the whole answer: 0.05 dB.
-const SAMPLING_TOLERANCE: f64 = 0.011_579_454_376_269_092;
+pub(crate) const SAMPLING_TOLERANCE: f64 = 0.011_579_454_376_269_092;
 
 pub struct BoundSample {
     first: usize,

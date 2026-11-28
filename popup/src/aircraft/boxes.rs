@@ -184,7 +184,7 @@ fn centroid_offset_m(
     [at[0] - receiver.position[0], at[1] - receiver.position[1]]
 }
 
-fn box_at(
+pub(crate) fn box_at(
     record: &AircraftBox,
     horizontal_offset_m: [f64; 2],
     altitude_m: f64,
