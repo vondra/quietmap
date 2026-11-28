@@ -8,7 +8,7 @@ use crate::listing::{Arrival, EvaluatedPiece, list_source};
 use crate::loudness::{loudness, own_nden};
 use crate::percentiles::{Line, Passes, Resolution, distributions_of, passes_at};
 use crate::place::Place;
-use crate::place::pilot::WallFinal;
+use crate::place::pilot::{WallFinal, WallPilot};
 use crate::place::select::{PAIR_BATCH, PlaceLayer, eval_pair};
 use crate::release::RingFiles;
 use crate::rows::Row;
@@ -31,7 +31,7 @@ pub(crate) type ContributorOverride<'a> = (
 pub(crate) fn merge_contributors(
     layers: &[PlaceLayer],
     place: &Place,
-    shares: Option<&HashMap<u64, f64>>,
+    shares: Option<&BTreeMap<u64, f64>>,
     override_data: Option<ContributorOverride<'_>>,
 ) -> Vec<Contributor> {
     let mut by_key: BTreeMap<u64, Contributor> = BTreeMap::new();
@@ -100,94 +100,182 @@ pub(crate) fn merge_contributors(
     by_key.into_values().collect()
 }
 
-/// Computes standalone per-row and per-part loudness in sone weighted across `walls`.
+/// Standalone loudness of one part at one wall using `own_nden` (exact single-source formula).
+fn part_alone_sone(
+    contributor: &Contributor,
+    passes: &Passes,
+    layer_curves: &[(Layer, [crate::loudness::Curve; PERIODS])],
+) -> f64 {
+    let curves = layer_curves
+        .iter()
+        .find(|(layer, _)| *layer == contributor.layer)
+        .map(|(_, curves)| curves)
+        .expect("layer curve");
+    let line = Line::of(&contributor.group(), passes);
+    match &line {
+        Some(line) => own_nden(Some(line), [0.0; PERIODS], curves),
+        None => own_nden(None, contributor.energy, curves),
+    }
+}
+
+/// Standalone loudness of a multi-part row at one wall from its contributors there.
+fn multi_part_alone_sone(
+    parts: &[Contributor],
+    displays: &HashMap<u64, serde_json::Value>,
+    wall_contributors: &BTreeMap<u64, Contributor>,
+    layer_curves: &[(Layer, [crate::loudness::Curve; PERIODS])],
+    resolution: Resolution,
+) -> f64 {
+    let mut lines = Vec::new();
+    let mut steady = [0.0; PERIODS];
+    let mut loudest_layer: Option<(f64, Layer)> = None;
+    for part in parts {
+        let Some(contributor) = wall_contributors.get(&part.group_key) else {
+            continue;
+        };
+        let display = &displays[&part.group_key];
+        let line = Line::of(&contributor.group(), &Passes::read(part.layer, display));
+        let energy_lden = lden_energy(&contributor.energy);
+        if loudest_layer.is_none_or(|(best, _)| energy_lden > best) {
+            loudest_layer = Some((energy_lden, part.layer));
+        }
+        match line {
+            Some(line) => lines.push(line),
+            None => {
+                for (sum, &val) in steady.iter_mut().zip(&contributor.energy) {
+                    *sum += val;
+                }
+            }
+        }
+    }
+    let Some((_, layer)) = loudest_layer else {
+        return 0.0;
+    };
+    let curves = layer_curves
+        .iter()
+        .find(|(l, _)| *l == layer)
+        .map(|(_, curves)| curves)
+        .expect("layer curve");
+    let dist = distributions_of(&lines, steady, resolution);
+    loudness(&dist, curves).nden_sone
+}
+
+/// Computes standalone per-row and per-part loudness in sone. On stratified buildings (`pilots`
+/// non-empty), uses the all-wall pilot with paired-difference correction from `walls` to cancel
+/// wall-sampling skew; on census/exact buildings (`pilots` empty), sums directly across `walls`.
 /// Single parts use `own_nden` directly (matching the single-point click path and exact reference).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn score_building_rows(
     rows: &mut [Row],
     displays: &HashMap<u64, serde_json::Value>,
     walls: &[WallFinal],
     wall_weights: &HashMap<usize, f64>,
+    pilots: &[WallPilot],
+    pilot_layer_curves: &[(Layer, [crate::loudness::Curve; PERIODS])],
+    place_weights: &[f64],
     resolution: Resolution,
 ) {
+    let use_pilot = !pilots.is_empty() && !pilot_layer_curves.is_empty();
     rows.par_iter_mut().for_each(|row| {
         for part in &mut row.parts {
             let display = &displays[&part.group_key];
             part.heard = passes_at(part, display);
             let passes = Passes::read(part.layer, display);
-            let mut sum_sone = 0.0;
-            let mut matched_wall = false;
-            for wall in walls {
-                let Some(contributor) = wall.contributors.get(&part.group_key) else {
-                    continue;
-                };
-                matched_wall = true;
-                let curves = wall
-                    .layer_curves
+            let sum_sone = if use_pilot {
+                let mut total: f64 = pilots
                     .iter()
-                    .find(|(layer, _)| *layer == part.layer)
-                    .map(|(_, curves)| curves)
-                    .expect("layer curve");
-                let line = Line::of(&contributor.group(), &passes);
-                let alone = match &line {
-                    Some(line) => own_nden(Some(line), [0.0; PERIODS], curves),
-                    None => own_nden(None, contributor.energy, curves),
-                };
-                let weight = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
-                sum_sone += weight * alone;
-            }
-            if !matched_wall
-                && let Some(first_wall) = walls.first()
-                && let Some((_, curves)) = first_wall
-                    .layer_curves
-                    .iter()
-                    .find(|(layer, _)| *layer == part.layer)
-            {
-                let line = Line::of(&part.group(), &passes);
-                sum_sone = match &line {
-                    Some(line) => own_nden(Some(line), [0.0; PERIODS], curves),
-                    None => own_nden(None, part.energy, curves),
-                };
-            }
+                    .zip(place_weights)
+                    .map(|(pilot, &w)| {
+                        pilot
+                            .contributors
+                            .get(&part.group_key)
+                            .map_or(0.0, |c| w * part_alone_sone(c, &passes, pilot_layer_curves))
+                    })
+                    .sum();
+                for wall in walls {
+                    let draw_w = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
+                    let full_alone = wall
+                        .contributors
+                        .get(&part.group_key)
+                        .map_or(0.0, |c| part_alone_sone(c, &passes, &wall.layer_curves));
+                    let pilot_alone = pilots[wall.rx]
+                        .contributors
+                        .get(&part.group_key)
+                        .map_or(0.0, |c| part_alone_sone(c, &passes, pilot_layer_curves));
+                    total += draw_w * (full_alone - pilot_alone);
+                }
+                total.max(0.0)
+            } else {
+                let mut sum = 0.0;
+                let mut matched_wall = false;
+                for wall in walls {
+                    let Some(contributor) = wall.contributors.get(&part.group_key) else {
+                        continue;
+                    };
+                    matched_wall = true;
+                    let weight = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
+                    sum += weight * part_alone_sone(contributor, &passes, &wall.layer_curves);
+                }
+                if !matched_wall
+                    && let Some(first_wall) = walls.first()
+                    && first_wall
+                        .layer_curves
+                        .iter()
+                        .any(|(layer, _)| *layer == part.layer)
+                {
+                    sum = part_alone_sone(part, &passes, &first_wall.layer_curves);
+                }
+                sum
+            };
             part.nden_sone = Some(sum_sone);
         }
         row.nden_sone = if row.parts.len() == 1 {
             row.parts[0].nden_sone
+        } else if use_pilot {
+            let mut total: f64 = pilots
+                .iter()
+                .zip(place_weights)
+                .map(|(pilot, &w)| {
+                    w * multi_part_alone_sone(
+                        &row.parts,
+                        displays,
+                        &pilot.contributors,
+                        pilot_layer_curves,
+                        Resolution::MAP,
+                    )
+                })
+                .sum();
+            for wall in walls {
+                let draw_w = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
+                let full_alone = multi_part_alone_sone(
+                    &row.parts,
+                    displays,
+                    &wall.contributors,
+                    &wall.layer_curves,
+                    resolution,
+                );
+                let pilot_alone = multi_part_alone_sone(
+                    &row.parts,
+                    displays,
+                    &pilots[wall.rx].contributors,
+                    pilot_layer_curves,
+                    Resolution::MAP,
+                );
+                total += draw_w * (full_alone - pilot_alone);
+            }
+            Some(total.max(0.0))
         } else {
             let mut sum_sone = 0.0;
             for wall in walls {
-                let mut lines = Vec::new();
-                let mut steady = [0.0; PERIODS];
-                let mut loudest_layer: Option<(f64, Layer)> = None;
-                for part in &row.parts {
-                    let Some(contributor) = wall.contributors.get(&part.group_key) else {
-                        continue;
-                    };
-                    let display = &displays[&part.group_key];
-                    let line = Line::of(&contributor.group(), &Passes::read(part.layer, display));
-                    let energy_lden = lden_energy(&contributor.energy);
-                    if loudest_layer.is_none_or(|(best, _)| energy_lden > best) {
-                        loudest_layer = Some((energy_lden, part.layer));
-                    }
-                    match line {
-                        Some(line) => lines.push(line),
-                        None => {
-                            for (sum, &val) in steady.iter_mut().zip(&contributor.energy) {
-                                *sum += val;
-                            }
-                        }
-                    }
-                }
-                if let Some((_, layer)) = loudest_layer {
-                    let curves = wall
-                        .layer_curves
-                        .iter()
-                        .find(|(l, _)| *l == layer)
-                        .map(|(_, curves)| curves)
-                        .expect("layer curve");
-                    let dist = distributions_of(&lines, steady, resolution);
-                    let weight = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
-                    sum_sone += weight * loudness(&dist, curves).nden_sone;
-                }
+                let weight = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
+                sum_sone += weight
+                    * multi_part_alone_sone(
+                        &row.parts,
+                        displays,
+                        &wall.contributors,
+                        &wall.layer_curves,
+                        resolution,
+                    );
             }
             Some(sum_sone)
         };
@@ -369,7 +457,16 @@ mod tests {
         let mut rows = vec![Row::of(part)];
         let displays = HashMap::from([(7, display)]);
         let weights = HashMap::from([(0, 1.0)]);
-        score_building_rows(&mut rows, &displays, &[wall], &weights, Resolution::CLICK);
+        score_building_rows(
+            &mut rows,
+            &displays,
+            &[wall],
+            &weights,
+            &[],
+            &[],
+            &[1.0],
+            Resolution::CLICK,
+        );
         let got = rows[0].nden_sone.unwrap();
         assert!(
             (got - expected).abs() < 1e-12,

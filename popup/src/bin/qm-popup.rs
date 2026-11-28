@@ -27,22 +27,23 @@ fn run(arguments: &[String]) -> Result<(), String> {
             .map_err(|_| format!("--{key} is not a number"))
     };
     let release = Release::open(&PathBuf::from(required("prepared")?), required("year")?)?;
-    let surroundings = value(arguments, "surroundings-nden")
-        .map(|nden| -> Result<SurroundingsArchives, String> {
-            let zoom = value(arguments, "surroundings-zoom")
-                .map(|z| {
-                    z.parse::<u8>()
-                        .map_err(|_| "--surroundings-zoom is not a zoom".to_string())
-                })
-                .transpose()?
-                .unwrap_or(13);
-            Ok(SurroundingsArchives {
-                zoom,
-                nden: PathBuf::from(nden),
-                lden: value(arguments, "surroundings-lden").map(PathBuf::from),
-            })
+    let surroundings = value(arguments, "surroundings-nden").and_then(|nden| {
+        let zoom = match value(arguments, "surroundings-zoom") {
+            Some(raw) => match raw.parse::<u8>() {
+                Ok(z) => z,
+                Err(_) => {
+                    eprintln!("qm-popup: ignoring surroundings: invalid --surroundings-zoom {raw}");
+                    return None;
+                }
+            },
+            None => 13,
+        };
+        Some(SurroundingsArchives {
+            zoom,
+            nden: PathBuf::from(nden),
+            lden: value(arguments, "surroundings-lden").map(PathBuf::from),
         })
-        .transpose()?;
+    });
     let options = Options {
         exact: value(arguments, "exact") == Some("1"),
         source: value(arguments, "source")

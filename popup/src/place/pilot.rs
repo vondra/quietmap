@@ -40,10 +40,12 @@ pub(crate) struct ReducedBuilding {
     pub percentiles: Percentiles,
     pub loudness: Loudness,
     pub layer_ndens: [Option<f64>; 6],
-    pub group_shares: HashMap<u64, f64>,
+    pub group_shares: BTreeMap<u64, f64>,
     pub aircraft_share: f64,
     pub rest_share_base: f64,
     pub complete_walls: Vec<WallFinal>,
+    pub pilots: Vec<WallPilot>,
+    pub pilot_layer_curves: Vec<(Layer, [crate::loudness::Curve; PERIODS])>,
     pub pilot_contributors: Vec<Contributor>,
     pub wall_weights: HashMap<usize, f64>,
     pub energy_override: Option<HashMap<u64, [f64; PERIODS]>>,
@@ -57,7 +59,6 @@ pub(crate) struct WallPilot {
     pub layer_nden: [f64; 6],
     pub group_amount: BTreeMap<u64, f64>,
     pub group_energy: BTreeMap<u64, [f64; PERIODS]>,
-    pub group_displays: BTreeMap<u64, (crate::candidates::DisplayRef, Layer)>,
     pub contributors: BTreeMap<u64, Contributor>,
     pub aircraft_amount: f64,
     pub rest_amount: f64,
@@ -128,6 +129,14 @@ pub(crate) fn finish_wall(
     })
 }
 
+/// Outputs of `build_wall_pilots`: per-wall pilots, resumable states for Round-2 walls, and the
+/// building-level per-layer loudness curves shared across pilot evaluations.
+pub(crate) type BuiltPilots = (
+    Vec<WallPilot>,
+    Vec<Option<PilotWallState>>,
+    Vec<(Layer, [crate::loudness::Curve; PERIODS])>,
+);
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build_wall_pilots(
     layers: &[PlaceLayer],
@@ -141,7 +150,8 @@ pub(crate) fn build_wall_pilots(
     flight_spec_db: [f64; 24],
     attributes: &Attributes,
     cache: &DisplayCache<'_>,
-) -> Result<(Vec<WallPilot>, Vec<Option<PilotWallState>>), String> {
+    keep_states: &[bool],
+) -> Result<BuiltPilots, String> {
     let wall_count = place.receivers.len();
     let mut pilot_states: Vec<PilotWallState> = (0..wall_count)
         .into_par_iter()
@@ -156,6 +166,7 @@ pub(crate) fn build_wall_pilots(
                 rx,
                 flight_energy[rx],
                 attributes,
+                keep_states[rx],
             )
         })
         .collect::<Result<_, _>>()?;
@@ -282,12 +293,10 @@ pub(crate) fn build_wall_pilots(
                 group_amount.insert(c.group_key, nden * s);
             }
             let mut group_energy = BTreeMap::new();
-            let mut group_displays = BTreeMap::new();
             let mut contributors = BTreeMap::new();
             for sel in selections.iter().filter(|s| s.layer != Layer::Aircraft) {
                 for (&key, c) in &sel.contributors {
                     group_energy.insert(key, c.energy);
-                    group_displays.insert(key, (c.display, c.layer));
                     contributors.insert(key, c.clone());
                 }
             }
@@ -298,7 +307,6 @@ pub(crate) fn build_wall_pilots(
                 layer_nden,
                 group_amount,
                 group_energy,
-                group_displays,
                 contributors,
                 aircraft_amount: nden * shares.aircraft,
                 rest_amount: nden * shares.rest,
@@ -306,12 +314,20 @@ pub(crate) fn build_wall_pilots(
         })
         .collect::<Result<_, _>>()?;
 
-    for state in &mut pilot_states {
-        for (li, sel) in state.selections.iter_mut().enumerate() {
-            if wall_active[li] {
-                sel.estimate = [0.0; PERIODS];
+    let kept_states: Vec<Option<PilotWallState>> = pilot_states
+        .into_iter()
+        .enumerate()
+        .map(|(rx, mut state)| {
+            if !keep_states[rx] {
+                return None;
             }
-        }
-    }
-    Ok((pilots, pilot_states.into_iter().map(Some).collect()))
+            for (li, sel) in state.selections.iter_mut().enumerate() {
+                if wall_active[li] {
+                    sel.estimate = [0.0; PERIODS];
+                }
+            }
+            Some(state)
+        })
+        .collect();
+    Ok((pilots, kept_states, building_layer_curves))
 }

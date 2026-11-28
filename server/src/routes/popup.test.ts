@@ -287,4 +287,16 @@ test('a year-matched heatmap manifest passes resolved per-layer archives for sur
     '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
     '--source', '9e478fec839d6d5f',
   ])
+  // Out-of-range manifest zoom (e.g. > 255) must omit surroundings arguments rather than failing qm-popup.
+  await writeFile(join(tiles, 'current.json'), JSON.stringify({
+    year: '2026',
+    hm3_version: 7,
+    build: 'b193',
+    zoom: 256,
+    layers,
+  }))
+  const [badZoom] = await lines(await popup('lat=1.5&lon=14.25&year=2026'))
+  assert.deepEqual(badZoom.value.argv, [
+    '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
+  ])
 })

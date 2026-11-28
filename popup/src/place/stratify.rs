@@ -20,7 +20,7 @@ use physics::bands::PERIODS;
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// Runs Variant A: MAP-resolution pilot at all `M` walls + nested `8 -> 16` length-systematic
+/// Runs MAP-resolution pilot at all `M` walls plus nested `8 -> 16` length-systematic
 /// perimeter-stratified complete walls with paired-difference correction in deterministic order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stratified_estimate(
@@ -39,7 +39,14 @@ pub(crate) fn stratified_estimate(
 ) -> Result<ReducedBuilding, String> {
     let wall_count = place.receivers.len();
     let weights: Vec<f64> = place.receivers.iter().map(|r| r.weight).collect();
-    let (pilots, mut pilot_states) = build_wall_pilots(
+    let plan_r2 = nested_systematic_plan(&weights, seed, 2);
+    let mut keep_states = vec![false; wall_count];
+    for stratum in &plan_r2 {
+        for &rx in &stratum.picks {
+            keep_states[rx] = true;
+        }
+    }
+    let (pilots, mut pilot_states, pilot_layer_curves) = build_wall_pilots(
         layers,
         prepared,
         wall_active,
@@ -51,6 +58,7 @@ pub(crate) fn stratified_estimate(
         flight_spec_db,
         attributes,
         cache,
+        &keep_states,
     )?;
     let mut completed: BTreeMap<usize, WallFinal> = BTreeMap::new();
     let mut evaluate_missing =
@@ -66,6 +74,7 @@ pub(crate) fn stratified_estimate(
             if todo.is_empty() {
                 return Ok(());
             }
+            let parallel_inner = todo.len() < 4;
             let evaluated: Vec<WallFinal> = todo
                 .into_par_iter()
                 .map(|(rx, saved)| -> Result<WallFinal, String> {
@@ -81,6 +90,7 @@ pub(crate) fn stratified_estimate(
                         attributes,
                         seed,
                         saved,
+                        parallel_inner,
                     )?;
                     finish_wall(
                         rx,
@@ -103,7 +113,7 @@ pub(crate) fn stratified_estimate(
     if wall_count > completed.len() {
         let row_of_key = build_row_map(&pilots, &completed, cache)?;
         if needs_refinement(&plan, &weights, &pilots, &completed, &row_of_key) {
-            plan = nested_systematic_plan(&weights, seed, 2);
+            plan = plan_r2;
             evaluate_missing(&plan, &mut completed)?;
         }
     }
@@ -119,15 +129,17 @@ pub(crate) fn stratified_estimate(
         &plan,
         &weights,
         layer_heard,
-        &pilots,
+        pilots,
+        pilot_layer_curves,
         completed,
     ))
 }
 
 /// Computes pilot-corrected percentiles for each period in exceedance-probability (CDF) space:
 /// `G_hat(L) = clamp(G_pilot_all(L) + G_full_strat(L) - G_pilot_strat(L), 0, 1)` on the 0.5 dB
-/// click grid, projected symmetrically to monotone non-increasing. Unlike quantile subtraction,
-/// CDF-domain differencing is linear across walls and avoids cliff jumps on bimodal buildings.
+/// click grid, projected symmetrically to monotone non-increasing. At the crossing bin, reads
+/// `full_strat`'s exact bin intensity (so when the pilot correction cancels, every percentile—
+/// including steady or below-grid levels—reproduces `Percentiles::of(full_strat)` identically).
 fn pilot_corrected_percentiles(
     pilot_all: &[Distribution; PERIODS],
     pilot_strat: &[Distribution; PERIODS],
@@ -143,6 +155,15 @@ fn pilot_corrected_percentiles(
         let g_pilot_strat = pilot_strat[period].exceedance_curve(bin_db);
         let g_full_strat = full_strat[period].exceedance_curve(bin_db);
         let len = g_full_strat.len();
+        // When the pilot correction cancels across the curve (including steady or below-grid
+        // levels at every wall), return the exact distribution reader directly.
+        if (0..len).all(|b| (g_pilot_all[b] - g_pilot_strat[b]).abs() <= 1e-9) {
+            l90[period] = full_strat[period].exceeded_db(0.90);
+            l50[period] = full_strat[period].exceeded_db(0.50);
+            l10[period] = full_strat[period].exceeded_db(0.10);
+            l5[period] = full_strat[period].exceeded_db(0.05);
+            continue;
+        }
         let raw: Vec<f64> = (0..len)
             .map(|b| (g_pilot_all[b] + (g_full_strat[b] - g_pilot_strat[b])).clamp(0.0, 1.0))
             .collect();
@@ -163,6 +184,12 @@ fn pilot_corrected_percentiles(
             let threshold = exceeded * (1.0 - 1e-12);
             for b in (0..len).rev() {
                 if mono[b] > threshold {
+                    if b == 0 {
+                        return full_strat[period]
+                            .bin_level_db(0)
+                            .or_else(|| pilot_all[period].bin_level_db(0))
+                            .unwrap_or(crate::distribution::LEVEL_MIN_DB);
+                    }
                     let g_lo = mono[b];
                     let g_hi = if b + 1 < len { mono[b + 1] } else { 0.0 };
                     let lo_db = crate::distribution::LEVEL_MIN_DB + (b as f64 - 0.5) * bin_db;
@@ -190,7 +217,8 @@ fn combine_stratified(
     plan: &[StratumPlan],
     weights: &[f64],
     mut layer_heard: [bool; 6],
-    pilots: &[WallPilot],
+    pilots: Vec<WallPilot>,
+    pilot_layer_curves: Vec<(tiles::sources::Layer, [crate::loudness::Curve; PERIODS])>,
     completed: BTreeMap<usize, WallFinal>,
 ) -> ReducedBuilding {
     let mut nden_sone: f64 = weights
@@ -342,7 +370,7 @@ fn combine_stratified(
             0.0
         }
     };
-    let group_shares: HashMap<u64, f64> = group_amounts
+    let group_shares: BTreeMap<u64, f64> = group_amounts
         .into_iter()
         .map(|(key, value)| (key, normalise(value)))
         .collect();
@@ -362,6 +390,8 @@ fn combine_stratified(
         aircraft_share: normalise(aircraft_amount),
         rest_share_base: normalise(rest_amount),
         complete_walls: completed.into_values().collect(),
+        pilots,
+        pilot_layer_curves,
         pilot_contributors: pilot_contributors_map.into_values().collect(),
         wall_weights,
         energy_override: Some(group_energy_map),

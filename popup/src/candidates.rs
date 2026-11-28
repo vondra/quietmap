@@ -231,24 +231,6 @@ impl Candidate {
         gap(0).hypot(gap(1))
     }
 
-    /// Conservative box-gap bound across all receivers in `[low, high]`; `false` when no receiver
-    /// in the box can lie within [`GROUND_REACH_M`].
-    pub fn bound_for_box(
-        &mut self,
-        low: [f64; 2],
-        high: [f64; 2],
-        source: &SourceAttribute,
-        receiver_bound: &ReceiverBound,
-    ) -> bool {
-        self.distance_m = self.box_gap_from(low, high);
-        if self.distance_m > GROUND_REACH_M {
-            return false;
-        }
-        self.bound = self.bound_at_distance(self.distance_m, source, receiver_bound);
-        self.order = lden_energy(&self.bound);
-        true
-    }
-
     /// The farthest any receiver can find the piece [`loud`]: its bound at the largest gain a
     /// receiver can have (the ground's and the reflection's) reaches the edge, at most
     /// [`GROUND_REACH_M`].

@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use tiles::sources::Layer;
 
 /// Refine stratified walls (`8 -> 16`) when 2*SE exceeds 1.5 % of Nden or 1.5 pp on any of the
-/// top 6 visitor rows (bounds Nden inside 2 % P95 and top-5 shares inside 2 pp across all 487).
+/// top 6 visitor rows (487-building measurement: Nden P95 1.0 % with +0.05 % mean signed bias
+/// from adaptive stopping, and 99.4 % of top-5 shares within 2 pp).
 const REFINE_TOLERANCE: f64 = 0.015;
 /// Perimeter quarters used to spread stratified wall picks around every side of a building.
 pub(crate) const PERIMETER_STRATA: usize = 4;
@@ -116,16 +117,16 @@ pub(crate) fn nested_systematic_plan(weights: &[f64], seed: u64, level: usize) -
             let mut rng =
                 SplitMix(seed ^ ((quarter_index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)));
             let start = rng.unit();
-            let mut fractions = if level <= 1 {
-                vec![start / 2.0, (start + 1.0) / 2.0]
-            } else {
-                vec![
-                    start / 2.0,
-                    (start + 1.0) / 2.0,
-                    (start / 2.0 + 0.25) % 1.0,
-                    (start / 2.0 + 0.75) % 1.0,
-                ]
-            };
+            let r1 = ROUND_ONE_PICKS_PER_STRATUM;
+            let r2 = ROUND_TWO_PICKS_PER_STRATUM;
+            let mut fractions: Vec<f64> = (0..r1).map(|k| (start + k as f64) / r1 as f64).collect();
+            if level > 1 {
+                let extra = r2 - r1;
+                let half_step = 1.0 / (2.0 * r1 as f64);
+                for k in 0..extra {
+                    fractions.push((start / r1 as f64 + half_step + k as f64 / extra as f64) % 1.0);
+                }
+            }
             fractions.sort_by(f64::total_cmp);
             let picks: Vec<usize> = fractions
                 .into_iter()
@@ -148,10 +149,11 @@ pub(crate) fn nested_systematic_plan(weights: &[f64], seed: u64, level: usize) -
         .collect()
 }
 
-/// Estimates variance of the stratified systematic PPS difference estimator using circular
-/// successive differences around distinct evaluated walls. Complete strata contribute 0 variance;
-/// an incomplete stratum with only 1 distinct pick uses its circular neighbours (and pooled
-/// variance across all distinct pairs) rather than reporting false zero variance.
+/// Estimates variance of the stratified systematic PPS difference estimator. Complete strata
+/// contribute 0 variance; incomplete strata with `>= 2` distinct picks use their within-stratum
+/// sample variance so cross-corner differences between façade sides do not inflate variance; an
+/// incomplete stratum whose picks collapsed onto a single long wall falls back to circular
+/// neighbours (and pooled variance). Any contrast unseen by the sampled picks cannot appear in it.
 pub(crate) fn design_variance(
     plan: &[StratumPlan],
     weights: &[f64],
@@ -160,6 +162,31 @@ pub(crate) fn design_variance(
     if plan.iter().all(|stratum| stratum.complete) {
         return 0.0;
     }
+    let mut needs_circular = false;
+    let mut total_variance = 0.0;
+    for stratum in plan {
+        if stratum.complete {
+            continue;
+        }
+        let unobs = stratum.unobserved_fraction(weights);
+        if unobs <= 0.0 {
+            continue;
+        }
+        let distinct: BTreeSet<usize> = stratum.picks.iter().copied().collect();
+        if distinct.len() <= 1 {
+            needs_circular = true;
+            continue;
+        }
+        let k = stratum.picks.len() as f64;
+        let values: Vec<f64> = stratum.picks.iter().map(|&rx| value_at(rx)).collect();
+        let mean = values.iter().sum::<f64>() / k;
+        let within_s2 = values.iter().map(|&v| (v - mean).powi(2)).sum::<f64>() / (k - 1.0);
+        total_variance += unobs * stratum.stratum_weight * stratum.stratum_weight * within_s2 / k;
+    }
+    if !needs_circular {
+        return total_variance;
+    }
+
     let mut ring_walls: Vec<usize> = Vec::new();
     for stratum in plan {
         for &rx in &stratum.picks {
@@ -189,7 +216,6 @@ pub(crate) fn design_variance(
     };
     let pooled_s2: f64 = (0..ring_len).map(local_s2_at).sum::<f64>() / ring_len as f64;
 
-    let mut total_variance = 0.0;
     for stratum in plan {
         if stratum.complete {
             continue;
@@ -203,12 +229,6 @@ pub(crate) fn design_variance(
             let rx = *distinct.iter().next().expect("non-empty picks");
             let local_s2 = local_s2_at(position_of[&rx]).max(pooled_s2);
             total_variance += unobs * stratum.stratum_weight * stratum.stratum_weight * local_s2;
-        } else {
-            let draw_weight = stratum.stratum_weight / stratum.picks.len() as f64;
-            for &rx in &stratum.picks {
-                let local_s2 = local_s2_at(position_of[&rx]);
-                total_variance += unobs * draw_weight * draw_weight * local_s2;
-            }
         }
     }
     total_variance
@@ -230,8 +250,10 @@ pub(crate) fn build_row_map(
 ) -> Result<HashMap<u64, WatchedRow>, String> {
     let mut displays: BTreeMap<u64, (DisplayRef, Layer)> = BTreeMap::new();
     for pilot in pilots {
-        for (&key, &(display, layer)) in &pilot.group_displays {
-            displays.entry(key).or_insert((display, layer));
+        for (&key, contributor) in &pilot.contributors {
+            displays
+                .entry(key)
+                .or_insert((contributor.display, contributor.layer));
         }
     }
     for wall in completed.values() {

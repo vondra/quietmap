@@ -8,7 +8,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
-import { ALLOWED_LAYERS, LDEN_LAYERS, MANIFEST_FILENAME, MIN_ZOOM, NDEN_LAYERS, WORLD_BASE_ZOOM } from './heatmap-shared.ts'
+import { ALLOWED_LAYERS, LDEN_LAYERS, MANIFEST_FILENAME, MAX_ZOOM, MIN_ZOOM, NDEN_LAYERS, WORLD_BASE_ZOOM } from './heatmap-shared.ts'
 import { HM3_MANIFEST_URL, HM3_VERSION } from '../../../frontend/src/lib/hm3-decoder.ts'
 
 const BUILD_ID = /^b\d+$/
@@ -38,7 +38,9 @@ export class ManifestMissingError extends Error {
 /** The zoom every archive in this manifest was painted at — the deepest zoom
  *  the tile routes may serve from it, and the number the frontend receives. */
 export function manifestBaseZoom(manifest: PmtilesManifest): number {
-  return Number.isInteger(manifest.zoom) && (manifest.zoom as number) >= MIN_ZOOM
+  return Number.isInteger(manifest.zoom)
+    && (manifest.zoom as number) >= MIN_ZOOM
+    && (manifest.zoom as number) <= MAX_ZOOM
     ? manifest.zoom as number
     : WORLD_BASE_ZOOM
 }

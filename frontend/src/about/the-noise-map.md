@@ -307,8 +307,8 @@ energy by at most 0.1 dB in every period. Otherwise the painter uses the popup's
 sampling, from 64 draws, until two standard errors lie within 0.05 dB of the layer's sound there
 or, as Lden, under 15 dB, which no layer of the map shows; it batches the selected rays on the
 graphics card and applies the sampling weights to their spectra.
-A pixel inside a building shows the building's loudest façade, as the popup
-inside it does: of the receivers 0.1 m in front of its walls, a party wall's left out, the three
+A pixel inside a building shows the building's loudest façade (unlike clicking the building, which
+averages all its exposed façades): of the receivers 0.1 m in front of its walls, a party wall's left out, the three
 whose painted pixel in front is loudest (with a home's own plant removed from the outdoor pixel's
 building layer before ranking) are computed like pixels, without the building's
 own reflection and without a home's own modelled plant among the exact sources or corner residuals
@@ -316,9 +316,8 @@ own reflection and without a home's own modelled plant among the exact sources o
 its block's 3 × 3 neighbourhood; the shared background hum still holds the faint quiet remainder
 across the lattice), and the
 loudest of them counts. Both
-choices go by the ground sources, as the popup's
-do: the flights do not pick the façade. A building crossing a painting square's boundary ranks all its exposed
-receivers by the popup's rule, using the 100 ground-source pieces with the greatest bound at any
+choices go by the ground sources: the flights do not pick the façade. A building crossing a painting square's boundary ranks all its exposed
+receivers using the 100 ground-source pieces with the greatest bound at any
 façade. Its chosen receiver computes every loud ground source directly and sums the flights
 directly from the aircraft boxes (on the card in single-precision transfer math with
 double-precision geometry, or on the cores); only its

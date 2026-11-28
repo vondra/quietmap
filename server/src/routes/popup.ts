@@ -14,6 +14,7 @@ import {
   manifestBaseZoom,
   readValidatedPmtilesManifest,
 } from './heatmap-manifest.ts'
+import { MAX_ZOOM, MIN_ZOOM } from './heatmap-shared.ts'
 import { coordinate, MAX_LATITUDE, wrappedLongitude } from '../../../frontend/src/lib/coordinates.ts'
 
 /** An opened row's parts: one to 32 group ids of 16 hex digits. */
@@ -56,6 +57,13 @@ async function resolveSurroundings(
   if (!tilesDir) return undefined
   try {
     const manifest = await readValidatedPmtilesManifest(tilesDir, year)
+    if (
+      manifest.zoom !== undefined
+      && (!Number.isInteger(manifest.zoom) || (manifest.zoom as number) < MIN_ZOOM || (manifest.zoom as number) > MAX_ZOOM)
+    ) {
+      log.warn({ zoom: manifest.zoom, year }, 'surroundings manifest zoom out of range')
+      return undefined
+    }
     const ndenFile = manifest.layers?.total?.file
     if (typeof ndenFile !== 'string') return undefined
     const ldenFile = manifest.layers?.['lden-total']?.file

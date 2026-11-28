@@ -149,6 +149,12 @@ impl Distribution {
             .map(|(intensity, share)| (10.0 * intensity.log10(), share))
     }
 
+    /// Exact mean level (dB) of `bin`, or `None` when `bin` carries no time share.
+    pub(crate) fn bin_level_db(&self, bin: usize) -> Option<f64> {
+        let [share, weighted] = *self.bins.get(bin)?;
+        (share > 0.0 && weighted > 0.0).then(|| 10.0 * (weighted / share).log10())
+    }
+
     /// The level exceeded `exceeded` of the time (dB, `-inf` where silence is).
     pub fn exceeded_db(&self, exceeded: f64) -> f64 {
         let mut above = 0.0;

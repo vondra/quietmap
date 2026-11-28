@@ -15,6 +15,7 @@ use crate::selection::{
 use physics::bands::{BANDS, PERIODS, lden_energy};
 use physics::bound::{ReceiverBound, receiver_bound};
 use rayon::prelude::*;
+use std::collections::HashMap;
 use tiles::sources::Layer;
 
 /// Layer evaluation order: loudest dominant layers first so quiet layers (> 11 dB below total)
@@ -28,18 +29,22 @@ pub(crate) const LAYER_EVAL_ORDER: [Layer; 6] = [
     Layer::Aircraft,
 ];
 
-/// A layer below -11 dB of known total cannot move headline Lden by > 0.03 dB (487-building study).
+/// A layer below -11 dB of known total cannot move headline Lden by more than 0.33 dB (487-building study).
 pub(crate) const QUIET_LAYER_RATIO: f64 = 0.08;
 /// Quiet-layer 2*SE tolerance (~0.19 dB), keeping quiet layers well inside the 1 dB bar.
 pub(crate) const QUIET_TOLERANCE: f64 = 0.045;
 /// Quiet-layer omitted-bound fraction (~0.17 dB), matching `QUIET_TOLERANCE`.
 pub(crate) const QUIET_OMITTED_FRACTION: f64 = 0.04;
+/// Multi-receiver proven prefix limit (twice single-point `PROVEN_ROUND_LIMIT`): avoids dropping
+/// moderate-size urban buildings from ~1,500 deterministic pairs into 4,096-draw PPS rounds.
+const PLACE_PROVEN_LIMIT: usize = 2 * PROVEN_ROUND_LIMIT;
 /// Early switch to sampling for layers whose screened energy stays below -17 dB of total after
-/// 256 proved pairs (catches screened urban railways whose unscreened ceiling exceeded -11 dB).
-const QUIET_EARLY_SAMPLE_LIMIT: usize = 256;
+/// `PROVEN_ROUND_LIMIT / 4` proved pairs (measured on screened urban railways whose unscreened
+/// ceiling exceeded -11 dB).
+const QUIET_EARLY_SAMPLE_LIMIT: usize = PROVEN_ROUND_LIMIT / 4;
 const QUIET_EARLY_RATIO: f64 = 0.02;
-/// Bounded `(piece, receiver)` batch size for `--exact` and `--source` so peak memory stays small.
-pub(crate) const PAIR_BATCH: usize = 4_096;
+/// Bounded `(piece, receiver)` batch size for `--exact` and `--source` (~2 MB peak per batch).
+pub(crate) const PAIR_BATCH: usize = 4 * PROVEN_ROUND_LIMIT;
 
 /// One layer's selection state across all receivers of a place.
 pub(crate) struct PlaceLayer {
@@ -48,9 +53,14 @@ pub(crate) struct PlaceLayer {
     pub pending: Vec<Candidate>,
     /// Multi-ring candidate list retained for multi-receiver complete-wall refinement.
     pub retained: Vec<Candidate>,
-    /// Place-level sampled rest energy, variance and spectrum (used on multi-receiver buildings).
+    /// Cached `(retained_index -> Received)` evaluations per receiver from place selection so
+    /// pilot and complete-wall passes reuse already-traced rays without re-running physics.
+    pub pair_cache: Vec<HashMap<usize, Received>>,
+    /// Place-level sampled rest energy, ground variance and spectrum (used on multi-receiver buildings).
     pub mean_estimate: [f64; PERIODS],
     pub mean_variance: [f64; PERIODS],
+    /// Separate variance from unpromoted one-wall aircraft boxes (kept out of ground sampling).
+    pub flight_variance: [f64; PERIODS],
     pub mean_spectrum: Bands,
     /// Conservative omitted energy bound carried from earlier rings or draw-capped samples.
     pub omitted_carry: [f64; PERIODS],
@@ -65,8 +75,10 @@ impl PlaceLayer {
             receivers: (0..count).map(|_| LayerSelection::new(layer)).collect(),
             pending: Vec::new(),
             retained: Vec::new(),
+            pair_cache: (0..count).map(|_| HashMap::new()).collect(),
             mean_estimate: [0.0; PERIODS],
             mean_variance: [0.0; PERIODS],
+            flight_variance: [0.0; PERIODS],
             mean_spectrum: [[0.0; BANDS]; PERIODS],
             omitted_carry: [0.0; PERIODS],
             candidates_seen: 0,
@@ -94,8 +106,8 @@ impl PlaceLayer {
             return self.receivers[0].uncertainty();
         }
         let mut out = self.omitted_carry;
-        for (sum, variance) in out.iter_mut().zip(self.mean_variance) {
-            *sum += 2.0 * variance.sqrt();
+        for (period, sum) in out.iter_mut().enumerate() {
+            *sum += 2.0 * (self.mean_variance[period] + self.flight_variance[period]).sqrt();
         }
         out
     }
@@ -183,6 +195,7 @@ pub(crate) fn select_place(
         }
         let previous_energy = layer.mean_energy(place);
         pieces.par_sort_unstable_by(evaluation_order);
+        let retained_base = layer.retained.len();
         layer.retained.extend(pieces.iter().cloned());
 
         let mut queue =
@@ -195,7 +208,7 @@ pub(crate) fn select_place(
         let proven_limit = if quiet {
             QUIET_EARLY_SAMPLE_LIMIT
         } else {
-            PROVEN_ROUND_LIMIT
+            PLACE_PROVEN_LIMIT
         };
         let omitted_fraction = if quiet {
             QUIET_OMITTED_FRACTION
@@ -210,6 +223,7 @@ pub(crate) fn select_place(
 
         let sampled = run_proven_prefix(
             layer,
+            retained_base,
             &mut queue,
             place,
             receivers,
@@ -221,6 +235,7 @@ pub(crate) fn select_place(
         if sampled && !queue.is_empty() {
             sample_place_rest(
                 layer,
+                retained_base,
                 &mut queue,
                 place,
                 receivers,
@@ -293,6 +308,7 @@ fn select_exact_all_pairs(
 #[allow(clippy::too_many_arguments)]
 fn run_proven_prefix(
     layer: &mut PlaceLayer,
+    retained_base: usize,
     queue: &mut LazyPairQueue<'_>,
     place: &Place,
     receivers: &[Receiver<'_, '_>],
@@ -364,6 +380,7 @@ fn run_proven_prefix(
             layer.evaluated_pairs += 1;
             taken += 1;
             if let Some((local, received)) = result? {
+                layer.pair_cache[pair.rx].insert(retained_base + pair.piece, received);
                 layer.receivers[pair.rx].add(&local, &received);
             } else {
                 layer.receivers[pair.rx].covered += 1;

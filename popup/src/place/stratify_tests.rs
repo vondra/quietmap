@@ -1,5 +1,5 @@
 //! Unit tests for nested length-systematic stratification, variance, single-pass energy clamping,
-//! grouped refinement, and pilot-corrected building percentiles.
+//! grouped refinement (aircraft and 6th challenger), and pilot-corrected building percentiles.
 
 use super::*;
 use crate::place::stratify_plan::{
@@ -18,7 +18,6 @@ fn test_pilot(total_nden: f64, aircraft_amount: f64, groups: &[(u64, f64)]) -> W
             .iter()
             .map(|&(k, a)| (k, [a * 100.0; PERIODS]))
             .collect(),
-        group_displays: BTreeMap::new(),
         contributors: BTreeMap::new(),
         aircraft_amount,
         rest_amount: 0.0,
@@ -94,8 +93,9 @@ fn nested_systematic_plan_is_strict_subset_unbiased_and_nonzero_var_on_single_pi
     }
 
     let eq_weights = vec![1.0 / 16.0; 16];
+    // Within-quarter ramp (first half 0, second half 4) so systematic picks inside a quarter differ.
     let diffs: Vec<f64> = (0..16)
-        .map(|i| if i % 2 == 1 { 4.0 } else { 0.0 })
+        .map(|i| if (i % 4) >= 2 { 4.0 } else { 0.0 })
         .collect();
     let mut est_sum = 0.0;
     let mut positive_var = 0usize;
@@ -118,8 +118,8 @@ fn nested_systematic_plan_is_strict_subset_unbiased_and_nonzero_var_on_single_pi
         "expected unbiased mean ~12.0, got {mean_est}"
     );
     assert!(
-        positive_var > 150,
-        "expected variance > 0 on most seeds, got {positive_var}"
+        positive_var == trials as usize,
+        "expected within-stratum variance > 0 on all seeds, got {positive_var}"
     );
 
     let skewed_plan = vec![
@@ -146,7 +146,7 @@ fn nested_systematic_plan_is_strict_subset_unbiased_and_nonzero_var_on_single_pi
 }
 
 #[test]
-fn energy_clamping_runs_once_after_all_strata_and_refinement_watches_aircraft_and_sixth_row() {
+fn energy_clamping_runs_once_and_refinement_watches_aircraft_and_sixth_challenger() {
     let w3 = [1.0 / 3.0; 3];
     let mut p0 = test_pilot(10.0, 0.0, &[(1, 1.0)]);
     p0.group_energy.insert(1, [6.0; PERIODS]);
@@ -177,13 +177,21 @@ fn energy_clamping_runs_once_after_all_strata_and_refinement_watches_aircraft_an
         1,
         test_wall(1, 10.0, 0.0, &[(1, 1.0)], &[(1, [2.0; PERIODS])]),
     );
-    let reduced = combine_stratified(&clamp_plan, &w3, [true; 6], &[p0, p1, p2], completed);
+    let reduced = combine_stratified(
+        &clamp_plan,
+        &w3,
+        [true; 6],
+        vec![p0, p1, p2],
+        Vec::new(),
+        completed,
+    );
     let energy_after = reduced.energy_override.unwrap()[&1][0];
     assert!(
         energy_after.abs() < 1e-12,
         "clamping once after all strata must yield 0.0, got {energy_after}"
     );
 
+    // Aircraft row variance alone triggers Round 2.
     let w16 = vec![1.0 / 16.0; 16];
     let plan_r1 = nested_systematic_plan(&w16, 7, 1);
     let pilots_ac: Vec<WallPilot> = (0..16)
@@ -207,15 +215,90 @@ fn energy_clamping_runs_once_after_all_strata_and_refinement_watches_aircraft_an
         needs_refinement(&plan_r1, &w16, &pilots_ac, &comp_ac, &row_map),
         "aircraft variance must trigger Round 2 refinement"
     );
+
+    // Six ground rows where rows 1..=5 have ZERO full-minus-pilot variance across all walls and
+    // ONLY row 6 (the 6th challenger, trading off against a 7th row) varies inside each quarter.
+    let pilot_groups = [
+        (1, 2.0),
+        (2, 1.8),
+        (3, 1.6),
+        (4, 1.4),
+        (5, 1.2),
+        (6, 1.0),
+        (7, 1.0),
+    ];
+    let pilots_sixth: Vec<WallPilot> = (0..16)
+        .map(|_| test_pilot(10.0, 0.0, &pilot_groups))
+        .collect();
+    let mut comp_sixth = BTreeMap::new();
+    for (idx, rx) in plan_r1
+        .iter()
+        .flat_map(|s| s.picks.iter().copied())
+        .enumerate()
+    {
+        // Alternate row 6 and row 7 within each quarter while keeping total Nden and rows 1..=5 exact.
+        let (s6, s7) = if idx % 2 == 0 {
+            (0.18, 0.02)
+        } else {
+            (0.02, 0.18)
+        };
+        comp_sixth.insert(
+            rx,
+            test_wall(
+                rx,
+                10.0,
+                0.0,
+                &[
+                    (1, 0.20),
+                    (2, 0.18),
+                    (3, 0.16),
+                    (4, 0.14),
+                    (5, 0.12),
+                    (6, s6),
+                    (7, s7),
+                ],
+                &[],
+            ),
+        );
+    }
+    let row_map_7: HashMap<u64, WatchedRow> = (1..=7)
+        .map(|id| (id, WatchedRow::Ground(Object::Group(id))))
+        .collect();
+    assert!(
+        needs_refinement(&plan_r1, &w16, &pilots_sixth, &comp_sixth, &row_map_7),
+        "6th challenger row variance alone must trigger Round 2 refinement"
+    );
 }
 
 #[test]
-fn pilot_corrected_percentiles_cancel_wall_sampling_skew() {
+fn pilot_corrected_percentiles_reproduce_steady_below_grid_and_cancel_skew() {
     let steady_dist = |level_db: f64, bin_db: f64| -> Distribution {
         let mut d = Distribution::empty(bin_db);
         d.silent = 1.0;
         d.over(physics::bands::energy(level_db))
     };
+
+    // Steady 50.0 dB and below-grid steady -50.0 dB must reproduce themselves identically across
+    // all four percentiles (L5, L10, L50, L90), matching `Percentiles::of(full_strat)`.
+    for level in [50.0, -50.0] {
+        let pilot = std::array::from_fn(|_| steady_dist(level, Resolution::MAP.bin_db));
+        let full = std::array::from_fn(|_| steady_dist(level, Resolution::CLICK.bin_db));
+        let expected = Percentiles::of(&full);
+        let got = pilot_corrected_percentiles(&pilot, &pilot, &full);
+        for p in 0..PERIODS {
+            assert!(
+                (got.l5[p] - level).abs() < 1e-12
+                    && (got.l10[p] - level).abs() < 1e-12
+                    && (got.l50[p] - level).abs() < 1e-12
+                    && (got.l90[p] - level).abs() < 1e-12,
+                "steady {level} dB must reproduce itself: got {:?}",
+                (got.l5[p], got.l10[p], got.l50[p], got.l90[p])
+            );
+            assert!((got.l50[p] - expected.l50[p]).abs() < 1e-12);
+        }
+    }
+
+    // Cancelling pilot correction on a multi-level distribution must reproduce `Percentiles::of`.
     let mut pilot_all = std::array::from_fn(|_| Distribution::empty(Resolution::MAP.bin_db));
     let mut pilot_strat = std::array::from_fn(|_| Distribution::empty(Resolution::MAP.bin_db));
     let mut full_strat = std::array::from_fn(|_| Distribution::empty(Resolution::CLICK.bin_db));
@@ -231,7 +314,15 @@ fn pilot_corrected_percentiles_cancel_wall_sampling_skew() {
             }
         }
     }
+    let exact_when_equal = pilot_corrected_percentiles(&pilot_strat, &pilot_strat, &full_strat);
     let raw_sampled = Percentiles::of(&full_strat);
+    for p in 0..PERIODS {
+        assert!((exact_when_equal.l5[p] - raw_sampled.l5[p]).abs() < 1e-12);
+        assert!((exact_when_equal.l10[p] - raw_sampled.l10[p]).abs() < 1e-12);
+        assert!((exact_when_equal.l50[p] - raw_sampled.l50[p]).abs() < 1e-12);
+        assert!((exact_when_equal.l90[p] - raw_sampled.l90[p]).abs() < 1e-12);
+    }
+
     let corrected = pilot_corrected_percentiles(&pilot_all, &pilot_strat, &full_strat);
     assert!(raw_sampled.l50[0] >= 53.5);
     assert!(

@@ -11,6 +11,8 @@ const MAGIC: &[u8; 7] = b"PMTiles";
 const MAX_LEAF_DEPTH: usize = 4;
 /// Upper limit on a single PMTiles directory after decompression (guards against gzip bombs).
 const MAX_DIRECTORY_BYTES: usize = 64 * 1024 * 1024;
+/// Upper limit on a single encoded tile read (a 512x512 HM3/HMD tile is ~64 KiB).
+const MAX_TILE_BYTES: usize = 16 * 1024 * 1024;
 /// Minimum encoded size (bytes) of one PMTiles v3 directory entry (4 varints).
 const MIN_ENTRY_BYTES: usize = 4;
 
@@ -139,6 +141,9 @@ impl PmTilesArchive {
                 .checked_add(entry.offset)
                 .ok_or("PMTiles tile offset overflow")?;
             let length = check_range(self.file_len, offset, u64::from(entry.length), "tile")?;
+            if length > MAX_TILE_BYTES {
+                return Err("PMTiles tile exceeds size limit".into());
+            }
             let mut bytes = vec![0u8; length];
             self.file
                 .read_exact_at(&mut bytes, offset)
@@ -381,6 +386,43 @@ mod tests {
         assert!(
             tile_err.contains("exceeds archive size"),
             "unexpected tile error: {tile_err}"
+        );
+
+        // Archive large enough to hold an oversized tile (> MAX_TILE_BYTES) must still reject
+        // before allocating.
+        let oversize = (MAX_TILE_BYTES + 1) as u64;
+        let mut dir2 = vec![1u8, 0, 1];
+        let mut v = oversize;
+        loop {
+            let mut b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v != 0 {
+                b |= 0x80;
+            }
+            dir2.push(b);
+            if v == 0 {
+                break;
+            }
+        }
+        dir2.push(1);
+        let mut file2 = vec![0u8; HEADER_SIZE + dir2.len()];
+        file2[..7].copy_from_slice(MAGIC);
+        file2[7] = 3;
+        file2[8..16].copy_from_slice(&127u64.to_le_bytes());
+        file2[16..24].copy_from_slice(&(dir2.len() as u64).to_le_bytes());
+        file2[56..64].copy_from_slice(&((HEADER_SIZE + dir2.len()) as u64).to_le_bytes());
+        file2[97] = 1;
+        file2[HEADER_SIZE..].copy_from_slice(&dir2);
+        std::fs::write(&path, &file2).unwrap();
+        let f = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        f.set_len((HEADER_SIZE + dir2.len()) as u64 + oversize)
+            .unwrap();
+        drop(f);
+        let archive2 = PmTilesArchive::open(&path).unwrap();
+        let cap_err = archive2.read_tile(0, 0, 0).unwrap_err();
+        assert!(
+            cap_err.contains("exceeds size limit"),
+            "unexpected tile cap error: {cap_err}"
         );
         let _ = std::fs::remove_file(path);
     }

@@ -2,8 +2,7 @@
 //! façades are split into segments; a segment over 5 m is cut into the fewest equal intervals no
 //! longer than 5 m with one receiver in the middle of each; a remaining segment over 2.5 m gets one
 //! receiver in its middle; adjacent remaining segments together over 5 m are one polyline treated
-//! the same way. Receivers stand 0.1 m in front of the façade (dev4 `facade_receivers.rs`; owner
-//! decision 2026-09-24: a building's exposure is its noisiest receiver).
+//! the same way. Receivers stand 0.1 m in front of the façade.
 //!
 //! Canonical order: rings as stored; exteriors counter-clockwise and holes clockwise in the
 //! north-up metre frame (the building on the left, outward on the right); each ring from its

@@ -62,6 +62,7 @@ pub type Bands = [[f64; BANDS]; PERIODS];
 /// What one source delivers: per period and band, and how its sound got there; and by what its
 /// rays bend over in calm air ([`physics::ray::Edge`]: nothing, a building or wall, terrain) their
 /// Lden-weighted energy after the air, after the screening and after the boundary, calm.
+#[derive(Clone, Copy)]
 pub struct Received {
     pub bands: Bands,
     pub path: Path,

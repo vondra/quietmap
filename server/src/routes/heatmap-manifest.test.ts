@@ -66,6 +66,11 @@ test('projects a mixed per-layer publication, zoom rides the manifest', async ()
   assert.equal(res.json().build, 'b546')
   assert.equal(res.json().zoom, 13)
   assert.deepEqual(res.json().layers.road, { file: 'road.b545.pmtiles', build: 'b545' })
+  manifest.zoom = 256
+  writeFileSync(pinPath, JSON.stringify(manifest))
+  const clamped = await app.inject(HM3_MANIFEST_URL)
+  assert.equal(clamped.statusCode, 200)
+  assert.equal(clamped.json().zoom, WORLD_BASE_ZOOM)
   await app.close()
 })
 

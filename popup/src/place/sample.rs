@@ -8,62 +8,54 @@ use crate::place::queue::{LazyPairQueue, PairCand};
 use crate::place::select::{
     PlaceLayer, QUIET_LAYER_RATIO, QUIET_OMITTED_FRACTION, QUIET_TOLERANCE, eval_pair,
 };
-use crate::selection::SplitMix;
+use crate::selection::{MINIMUM_BATCH, PROVEN_ROUND_LIMIT, SplitMix};
 use physics::bands::{PERIODS, lden_energy};
 use rayon::prelude::*;
 use std::collections::{BTreeSet, HashMap};
 
-/// Certain pairs promoted per sampling round on audible vs quiet layers (prevents high-weight
-/// outliers from inflating Hansen-Hurwitz variance while keeping quiet rounds cheap).
-const AUDIBLE_CERTAIN_STEP: usize = 256;
-const QUIET_CERTAIN_STEP: usize = 32;
-/// Initial PPS draws per round on audible vs quiet layers.
-const AUDIBLE_INITIAL_DRAWS: usize = 256;
-const QUIET_INITIAL_DRAWS: usize = 128;
-/// Maximum PPS draws per ring on audible vs quiet layers (487-building check: keeps headline
-/// Lden within 0.037 dB P95 / 0.095 dB max while bounding dense-city tail work).
-const AUDIBLE_MAX_DRAWS: usize = 4_096;
-const QUIET_MAX_DRAWS: usize = 2_048;
+/// Certain pairs promoted per sampling round on audible layers (`PROVEN_ROUND_LIMIT / 4`, matching
+/// initial PPS draws; quiet layers promote `2 * MINIMUM_BATCH`).
+const AUDIBLE_CERTAIN_STEP: usize = PROVEN_ROUND_LIMIT / 4;
+const QUIET_CERTAIN_STEP: usize = 2 * MINIMUM_BATCH;
+/// Initial PPS draws per round on quiet layers (audible layers start at `AUDIBLE_CERTAIN_STEP`).
+const QUIET_INITIAL_DRAWS: usize = PROVEN_ROUND_LIMIT / 8;
+/// Maximum PPS draws in the last round per ring on audible vs quiet layers (487-building check:
+/// holds headline Lden within 0.037 dB P95 / 0.095 dB max while bounding dense-city tail work).
+const AUDIBLE_MAX_DRAWS: usize = 4 * PROVEN_ROUND_LIMIT;
+const QUIET_MAX_DRAWS: usize = 2 * PROVEN_ROUND_LIMIT;
 
-/// Checks whether cumulative variance across all rings so far satisfies `2 * SE <= tol * answer`
-/// in every period.
-fn cumulative_converged(
-    prior_variance: [f64; PERIODS],
-    current_variance: [f64; PERIODS],
-    answer: [f64; PERIODS],
-    tol: f64,
-) -> bool {
-    (0..PERIODS).all(|period| {
-        let cumulative_var = prior_variance[period] + current_variance[period];
-        2.0 * cumulative_var.sqrt() <= tol * answer[period]
-    })
+/// Checks whether this ring's Hansen-Hurwitz 2*SE satisfies `2 * SE <= tol * answer` in every
+/// period. Stopping per ring avoids forcing outer rings to the draw cap when an inner ring's
+/// variance already sits near tolerance, while `PlaceLayer::mean_uncertainty` sums variances
+/// across rings.
+fn ring_converged(variance: [f64; PERIODS], answer: [f64; PERIODS], tol: f64) -> bool {
+    (0..PERIODS).all(|period| 2.0 * variance[period].sqrt() <= tol * answer[period])
 }
 
 /// Records the remaining unproved bound into `omitted_carry` for every period that stopped at the
-/// draw cap without satisfying tolerance, so published uncertainty reflects the cap.
+/// draw cap without satisfying this ring's tolerance, so published uncertainty reflects the cap.
 fn record_cap_uncertainty(
     omitted_carry: &mut [f64; PERIODS],
-    prior_variance: [f64; PERIODS],
-    current_variance: [f64; PERIODS],
+    variance: [f64; PERIODS],
     mean: [f64; PERIODS],
     answer: [f64; PERIODS],
     remaining_bound: [f64; PERIODS],
     tol: f64,
 ) {
     for period in 0..PERIODS {
-        let cumulative_var = prior_variance[period] + current_variance[period];
-        if 2.0 * cumulative_var.sqrt() > tol * answer[period] {
+        if 2.0 * variance[period].sqrt() > tol * answer[period] {
             omitted_carry[period] += (remaining_bound[period] - mean[period]).max(0.0);
         }
     }
 }
 
 /// Evaluates individual certain pairs from `queue` and takes PPS draws from remaining heap pairs
-/// and unexpanded pieces (one wall per unexpanded draw, zero bulk `M`-wall expansion) until the
-/// cumulative Hansen-Hurwitz 2*SE across all rings falls within `tol`, or the draw cap is reached.
+/// and unexpanded pieces (one wall per unexpanded draw, zero bulk `M`-wall expansion) until this
+/// ring's Hansen-Hurwitz 2*SE falls within `tol`, or the draw cap is reached.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sample_place_rest(
     layer: &mut PlaceLayer,
+    retained_base: usize,
     queue: &mut LazyPairQueue<'_>,
     place: &Place,
     receivers: &[Receiver<'_, '_>],
@@ -100,7 +92,7 @@ pub(crate) fn sample_place_rest(
     let mut draw_count = if quiet {
         QUIET_INITIAL_DRAWS
     } else {
-        AUDIBLE_INITIAL_DRAWS
+        AUDIBLE_CERTAIN_STEP
     };
     let mut max_draws = if quiet {
         QUIET_MAX_DRAWS
@@ -134,7 +126,11 @@ pub(crate) fn sample_place_rest(
                 .collect();
             for ((piece, rx), result) in todo.into_iter().zip(evals) {
                 layer.evaluated_pairs += 1;
-                cache.insert((piece, rx), result?);
+                let value = result?;
+                if let Some((_, received)) = &value {
+                    layer.pair_cache[rx].insert(retained_base + piece, *received);
+                }
+                cache.insert((piece, rx), value);
             }
         }
         for pair in promoted {
@@ -212,7 +208,11 @@ pub(crate) fn sample_place_rest(
                 .collect();
             for ((piece, rx), result) in todo.into_iter().zip(evals) {
                 layer.evaluated_pairs += 1;
-                cache.insert((piece, rx), result?);
+                let value = result?;
+                if let Some((_, received)) = &value {
+                    layer.pair_cache[rx].insert(retained_base + piece, *received);
+                }
+                cache.insert((piece, rx), value);
             }
         }
 
@@ -257,12 +257,11 @@ pub(crate) fn sample_place_rest(
                 max_draws = QUIET_MAX_DRAWS;
             }
         }
-        let converged = cumulative_converged(layer.mean_variance, variance, answer, tol);
+        let converged = ring_converged(variance, answer, tol);
         if converged || draw_count >= max_draws {
             if !converged {
                 record_cap_uncertainty(
                     &mut layer.omitted_carry,
-                    layer.mean_variance,
                     variance,
                     mean,
                     answer,
@@ -299,33 +298,21 @@ pub(crate) fn sample_place_rest(
 mod tests {
     use super::*;
 
-    /// Defect 8: stopping must decide on cumulative variance across all rings so far, and hitting
-    /// the draw cap without convergence must record the unproved tail into `omitted_carry`.
+    /// Stopping at the draw cap without convergence must record the unproved tail bound into
+    /// `omitted_carry` so published uncertainty reflects the cap.
     #[test]
-    fn cumulative_variance_stop_and_draw_cap_uncertainty() {
+    fn draw_cap_records_unproved_tail_uncertainty() {
         let answer = [100.0; PERIODS];
         let tol = 0.05;
-        // Each ring alone has 2*SE = 4.0 <= 5.0 (0.05 * 100), but together 2*sqrt(4 + 4) = 5.66 > 5.0.
-        let prior_var = [4.0; PERIODS];
-        let current_var = [4.0; PERIODS];
-        assert!(cumulative_converged(
-            [0.0; PERIODS],
-            current_var,
-            answer,
-            tol
-        ));
-        assert!(
-            !cumulative_converged(prior_var, current_var, answer, tol),
-            "cumulative variance across rings exceeds tolerance"
-        );
+        assert!(ring_converged([4.0; PERIODS], answer, tol));
+        assert!(!ring_converged([9.0; PERIODS], answer, tol));
 
         let mut omitted_carry = [0.0; PERIODS];
         let mean = [10.0; PERIODS];
         let remaining_bound = [45.0; PERIODS];
         record_cap_uncertainty(
             &mut omitted_carry,
-            prior_var,
-            current_var,
+            [9.0; PERIODS],
             mean,
             answer,
             remaining_bound,

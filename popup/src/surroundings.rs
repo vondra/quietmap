@@ -117,15 +117,26 @@ impl Boundary {
         }
     }
 
-    fn distance_m(&self, point: [f64; 2]) -> f64 {
+    fn distance_within(&self, point: [f64; 2], limit_m: f64) -> Option<f64> {
+        let limit_sq = limit_m * limit_m;
         if self.segments.is_empty() {
-            return point[0].hypot(point[1]);
+            let d_sq = point[0] * point[0] + point[1] * point[1];
+            return (d_sq < limit_sq).then(|| d_sq.sqrt());
         }
-        let mut best_sq = f64::INFINITY;
+        let gx = (self.low[0] - point[0])
+            .max(point[0] - self.high[0])
+            .max(0.0);
+        let gy = (self.low[1] - point[1])
+            .max(point[1] - self.high[1])
+            .max(0.0);
+        if gx * gx + gy * gy >= limit_sq {
+            return None;
+        }
+        let mut best_sq = limit_sq;
         for segment in &self.segments {
             best_sq = best_sq.min(segment.distance_sq(point));
         }
-        best_sq.sqrt()
+        (best_sq < limit_sq).then(|| best_sq.sqrt())
     }
 }
 
@@ -193,13 +204,27 @@ fn load_tiles(
 ) -> Result<HashMap<(u32, u32), Vec<u8>>, String> {
     let archive = match PmTilesArchive::open(path) {
         Ok(archive) => archive,
-        Err(_) if !path.exists() => return Ok(HashMap::new()),
+        Err(_) if !path.exists() => {
+            eprintln!("qm-popup: surroundings archive missing: {}", path.display());
+            return Ok(HashMap::new());
+        }
         Err(error) => return Err(error),
     };
+    type DecodedTile = Option<((u32, u32), Vec<u8>)>;
+    let decoded: Vec<Result<DecodedTile, String>> = coords
+        .par_iter()
+        .map(|&(tx, ty)| match archive.read_tile(zoom, tx, ty)? {
+            Some(raw) => Ok(Some((
+                (tx, ty),
+                decode_metric_tile(&raw, TOTAL_LAYER, metric)?,
+            ))),
+            None => Ok(None),
+        })
+        .collect();
     let mut tiles = HashMap::with_capacity(coords.len());
-    for &(tx, ty) in coords {
-        if let Some(raw) = archive.read_tile(zoom, tx, ty)? {
-            tiles.insert((tx, ty), decode_metric_tile(&raw, TOTAL_LAYER, metric)?);
+    for entry in decoded {
+        if let Some((coord, data)) = entry? {
+            tiles.insert(coord, data);
         }
     }
     Ok(tiles)
@@ -259,23 +284,25 @@ pub fn compute(
         }
     }
 
-    let nden_tiles = match load_tiles(&archives.nden, archives.zoom, Metric::Nden, &tile_coords) {
-        Ok(tiles) => tiles,
-        Err(error) => {
-            eprintln!("qm-popup: surroundings nden archive failed: {error}");
-            HashMap::new()
-        }
-    };
-    let lden_tiles = match &archives.lden {
-        Some(path) => match load_tiles(path, archives.zoom, Metric::Lden, &tile_coords) {
+    let (nden_tiles, lden_tiles) = rayon::join(
+        || match load_tiles(&archives.nden, archives.zoom, Metric::Nden, &tile_coords) {
             Ok(tiles) => tiles,
             Err(error) => {
-                eprintln!("qm-popup: surroundings lden archive failed: {error}");
+                eprintln!("qm-popup: surroundings nden archive failed: {error}");
                 HashMap::new()
             }
         },
-        None => HashMap::new(),
-    };
+        || match &archives.lden {
+            Some(path) => match load_tiles(path, archives.zoom, Metric::Lden, &tile_coords) {
+                Ok(tiles) => tiles,
+                Err(error) => {
+                    eprintln!("qm-popup: surroundings lden archive failed: {error}");
+                    HashMap::new()
+                }
+            },
+            None => HashMap::new(),
+        },
+    );
     if nden_tiles.is_empty() && lden_tiles.is_empty() {
         return Ok(None);
     }
@@ -294,10 +321,9 @@ pub fn compute(
                     x: merc_x,
                     y: merc_y,
                 });
-                let dist_m = boundary.distance_m(pos_m);
-                if dist_m >= SURROUNDINGS_RADIUS_M {
+                let Some(dist_m) = boundary.distance_within(pos_m, SURROUNDINGS_RADIUS_M) else {
                     continue;
-                }
+                };
                 if obstacles.in_enclosed_building(pos_m)? {
                     continue;
                 }

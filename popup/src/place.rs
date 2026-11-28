@@ -1,6 +1,7 @@
 //! A clicked place: one outdoor receiver of weight 1, or every exposed façade receiver of an
 //! enclosing building anchored to its physical exterior on the global step lattice.
 
+pub(crate) mod census;
 pub(crate) mod complete_wall;
 pub(crate) mod io;
 pub(crate) mod outdoor;
@@ -9,6 +10,7 @@ pub(crate) mod queue;
 pub(crate) mod reduce;
 pub(crate) mod ring;
 pub(crate) mod rows;
+pub(crate) mod run;
 pub(crate) mod sample;
 pub(crate) mod select;
 pub(crate) mod setup;
@@ -202,8 +204,9 @@ impl Place {
                 }),
             });
         }
-        let (mut rx_low, mut rx_high) =
-            (facade_receivers[0].position, facade_receivers[0].position);
+        // Include the exterior anchor at `[0.0, 0.0]` so terrain horizons and flight searches
+        // evaluated at the anchor never fall outside the tiles loaded for exposed façades.
+        let (mut rx_low, mut rx_high) = ([0.0f64, 0.0], [0.0f64, 0.0]);
         for r in &facade_receivers {
             for axis in 0..2 {
                 rx_low[axis] = rx_low[axis].min(r.position[axis]);

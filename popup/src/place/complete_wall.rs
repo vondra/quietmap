@@ -18,23 +18,24 @@ use std::collections::HashMap;
 use tiles::sources::Layer;
 
 /// Proven prefix per primary layer before `BoundSample` so intermittent road/rail sources stay in
-/// `Line` passes rather than steady rest (487-building check: 256 gave +5.56 % Nden bias; 768
-/// keeps Nden within 0.96 % P95 / 2.74 % max).
-const COMPLETE_WALL_PROVEN_AUDIBLE: usize = 768;
-/// Proven prefix and draw cap on secondary (-11..-30 dB) layers on completed walls.
-const COMPLETE_WALL_SECONDARY_LIMIT: usize = 128;
+/// `Line` passes rather than steady rest (487-building sweep: 256 gave +5.56 % Nden bias; 512
+/// holds Nden <= 1.1 % P95 while cutting dense-city complete-wall rays by a third vs 768).
+const COMPLETE_WALL_PROVEN_AUDIBLE: usize = 512;
+/// Proven prefix and draw cap on secondary (-11..-30 dB) layers on completed walls (487-building
+/// check: halving 128 -> 64 holds L90 <= 0.8 / 2.3 dB and top-5 >= 90.6 % while saving ~100 ms
+/// on dense multi-layer buildings).
+const COMPLETE_WALL_SECONDARY_LIMIT: usize = 64;
 /// Complete-wall per-layer 2*SE tolerance (~0.15 dB, paired with `OMITTED_ENERGY_FRACTION` on
 /// wall total so dominant walls converge inside 0.1 dB).
 const COMPLETE_WALL_TOL_AUDIBLE: f64 = 0.035;
-/// Initial `BoundSample` draw count on completed walls (converges in 1-2 rounds).
-const COMPLETE_WALL_INITIAL_DRAWS: usize = 64;
-/// Maximum `BoundSample` draws on a primary layer of one completed wall.
-const COMPLETE_WALL_MAX_DRAWS: usize = 512;
+/// Maximum `BoundSample` draws on a primary layer of one completed wall after the 512-ray proven
+/// prefix (halving 512 -> 256 bounds dense-city tail work after > 95 % of energy is proved).
+const COMPLETE_WALL_MAX_DRAWS: usize = 256;
 
 /// Evaluates one complete wall `rx` using pre-sorted `prepared` candidates, resuming directly
 /// from `resumed` pilot selections and sorted near-candidate cursors when available.
 /// Only `wall_active` layers (>= -30 dB of building total) run per-wall selection; quieter layers
-/// reuse Job 1's per-receiver selection plus place-mean rest estimate directly.
+/// reuse place selection's per-receiver selection plus proportional place-mean rest directly.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn complete_wall_selections(
     layers: &[PlaceLayer],
@@ -48,6 +49,7 @@ pub(crate) fn complete_wall_selections(
     attributes: &Attributes,
     seed: u64,
     resumed: Option<PilotWallState>,
+    parallel_inner: bool,
 ) -> Result<Vec<LayerSelection>, String> {
     let gain = receiver_bound(
         place.weather.favourable.maximum(),
@@ -65,14 +67,16 @@ pub(crate) fn complete_wall_selections(
         }
     };
     let mut other_energy = flight_energy;
+    let mut seq_scratch = Scratch::default();
 
     for layer_kind in LAYER_EVAL_ORDER {
         let layer_index = layer_kind as usize;
+        let layer_prepared = &prepared[layer_index];
         if !wall_active[layer_index] {
             if !has_resumed {
                 copy_inactive_layer(
                     &layers[layer_index],
-                    place,
+                    &layer_prepared.mean_direct,
                     rx,
                     &mut selections[layer_index],
                 );
@@ -88,7 +92,6 @@ pub(crate) fn complete_wall_selections(
             }
             continue;
         }
-        let layer_prepared = &prepared[layer_index];
         if layer_prepared.near.is_empty() && layer_prepared.far.is_empty() {
             continue;
         }
@@ -135,18 +138,31 @@ pub(crate) fn complete_wall_selections(
             }
         };
 
+        // `selections[Aircraft]` already holds `flight_energy`, so exclude it from `other_energy`
+        // when stopping aircraft ground selection or sampling against wall total.
+        let other_without_self: [f64; PERIODS] = if layer_kind == Layer::Aircraft {
+            std::array::from_fn(|p| (other_energy[p] - flight_energy[p]).max(0.0))
+        } else {
+            other_energy
+        };
         let selection = &mut selections[layer_index];
+        let cached = layer_prepared.pair_cache.get(rx);
         let mut sampled = false;
         while near_cursor < near_items.len() || far_cursor < layer_prepared.far.len() {
             let answer = selection.answer_energy();
-            if (0..PERIODS).all(|p| remaining_bound[p] <= omitted_fraction * answer[p]) {
+            if (0..PERIODS).all(|p| {
+                remaining_bound[p] <= omitted_fraction * answer[p]
+                    || (!primary
+                        && taken >= MINIMUM_BATCH
+                        && remaining_bound[p] <= 0.004 * (answer[p] + other_without_self[p]))
+            }) {
                 break;
             }
             if taken >= proven_limit {
                 sampled = true;
                 break;
             }
-            let mut batch: Vec<(&Candidate, f64)> = Vec::with_capacity(MINIMUM_BATCH);
+            let mut batch: Vec<(usize, &Candidate, f64)> = Vec::with_capacity(MINIMUM_BATCH);
             while batch.len() < MINIMUM_BATCH
                 && taken + batch.len() < proven_limit
                 && (near_cursor < near_items.len() || far_cursor < layer_prepared.far.len())
@@ -155,7 +171,7 @@ pub(crate) fn complete_wall_selections(
                     near_items.get(near_cursor),
                     layer_prepared.far.get(far_cursor),
                 ) {
-                    (Some(n), Some(f)) => n.order >= f.order,
+                    (Some(n), Some((_, f))) => n.order >= f.order,
                     (Some(_), None) => true,
                     (None, Some(_)) => false,
                     (None, None) => break,
@@ -166,36 +182,65 @@ pub(crate) fn complete_wall_selections(
                     for (sum, val) in remaining_bound.iter_mut().zip(item.bound) {
                         *sum = (*sum - val).max(0.0);
                     }
-                    batch.push((&layer_prepared.near[item.near_index], item.distance_m));
+                    let (idx, cand) = &layer_prepared.near[item.near_index];
+                    batch.push((*idx, cand, item.distance_m));
                 } else {
-                    let cand = &layer_prepared.far[far_cursor];
+                    let (idx, cand) = &layer_prepared.far[far_cursor];
                     far_cursor += 1;
                     for (sum, val) in remaining_bound.iter_mut().zip(cand.bound) {
                         *sum = (*sum - val).max(0.0);
                     }
                     let dist = cand.distance_from(receiver.position);
                     if dist <= GROUND_REACH_M {
-                        batch.push((cand, dist));
+                        batch.push((*idx, cand, dist));
                     }
                 }
             }
             if batch.is_empty() {
                 continue;
             }
-            let evals: Vec<Result<(Candidate, Received), String>> = batch
-                .par_iter()
-                .map_init(Scratch::default, |scratch, &(candidate, dist)| {
+            if parallel_inner {
+                let evals: Vec<Result<(Candidate, Received), String>> = batch
+                    .par_iter()
+                    .map_init(
+                        Scratch::default,
+                        |scratch, &(retained_idx, candidate, dist)| {
+                            let mut local = candidate.clone();
+                            local.distance_m = dist;
+                            let received = match cached.and_then(|map| map.get(&retained_idx)) {
+                                Some(&hit) => hit,
+                                None => received_bands(
+                                    receiver,
+                                    &local,
+                                    &attributes[local.attribute],
+                                    scratch,
+                                )?,
+                            };
+                            Ok((local, received))
+                        },
+                    )
+                    .collect();
+                for result in evals {
+                    let (local, received) = result?;
+                    selection.add(&local, &received);
+                    taken += 1;
+                }
+            } else {
+                for (retained_idx, candidate, dist) in batch {
                     let mut local = candidate.clone();
                     local.distance_m = dist;
-                    let received =
-                        received_bands(receiver, &local, &attributes[local.attribute], scratch)?;
-                    Ok((local, received))
-                })
-                .collect();
-            for result in evals {
-                let (local, received) = result?;
-                selection.add(&local, &received);
-                taken += 1;
+                    let received = match cached.and_then(|map| map.get(&retained_idx)) {
+                        Some(&hit) => hit,
+                        None => received_bands(
+                            receiver,
+                            &local,
+                            &attributes[local.attribute],
+                            &mut seq_scratch,
+                        )?,
+                    };
+                    selection.add(&local, &received);
+                    taken += 1;
+                }
             }
         }
 
@@ -203,15 +248,18 @@ pub(crate) fn complete_wall_selections(
             sample_wall_tail(
                 selection,
                 layer_prepared,
+                cached,
                 &near_items[near_cursor..],
                 far_cursor,
                 receiver,
                 attributes,
-                other_energy,
+                other_without_self,
                 tolerance,
                 max_draws,
                 seed ^ ((rx as u64) << 16)
                     ^ (layer_index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
+                parallel_inner,
+                &mut seq_scratch,
             )?;
         }
         let answer = selection.answer_energy();
@@ -231,6 +279,7 @@ pub(crate) fn complete_wall_selections(
 fn sample_wall_tail(
     selection: &mut LayerSelection,
     layer_prepared: &PreparedRetained,
+    cached: Option<&HashMap<usize, Received>>,
     remaining_near: &[NearScored],
     far_start: usize,
     receiver: &Receiver<'_, '_>,
@@ -239,17 +288,19 @@ fn sample_wall_tail(
     tolerance: f64,
     max_draws: usize,
     seed: u64,
+    parallel_inner: bool,
+    seq_scratch: &mut Scratch,
 ) -> Result<(), String> {
     let remaining_far = &layer_prepared.far[far_start..];
     let mut rest_refs: Vec<(bool, usize, f64)> =
         Vec::with_capacity(remaining_near.len() + remaining_far.len());
     let (mut near_i, mut far_i) = (0usize, 0usize);
     while near_i < remaining_near.len() && far_i < remaining_far.len() {
-        if remaining_near[near_i].order >= remaining_far[far_i].order {
+        if remaining_near[near_i].order >= remaining_far[far_i].1.order {
             rest_refs.push((true, near_i, remaining_near[near_i].order));
             near_i += 1;
         } else {
-            rest_refs.push((false, far_i, remaining_far[far_i].order));
+            rest_refs.push((false, far_i, remaining_far[far_i].1.order));
             far_i += 1;
         }
     }
@@ -258,13 +309,36 @@ fn sample_wall_tail(
         near_i += 1;
     }
     while far_i < remaining_far.len() {
-        rest_refs.push((false, far_i, remaining_far[far_i].order));
+        rest_refs.push((false, far_i, remaining_far[far_i].1.order));
         far_i += 1;
     }
     let orders: Vec<f64> = rest_refs.iter().map(|entry| entry.2).collect();
-    let mut sample = BoundSample::starting_at(seed, COMPLETE_WALL_INITIAL_DRAWS);
+    let mut sample = BoundSample::starting_at(seed, COMPLETE_WALL_SECONDARY_LIMIT);
     type SampledWallCandidate = Option<(Candidate, [f64; PERIODS], Received)>;
     let mut evaluated: HashMap<usize, SampledWallCandidate> = HashMap::new();
+    let eval_one = |scratch: &mut Scratch, idx: usize| -> Result<SampledWallCandidate, String> {
+        let (is_near, sub_idx, _) = rest_refs[idx];
+        let (retained_idx, candidate, dist) = if is_near {
+            let item = remaining_near[sub_idx];
+            let (r_idx, cand) = &layer_prepared.near[item.near_index];
+            (*r_idx, cand, item.distance_m)
+        } else {
+            let (r_idx, cand) = &remaining_far[sub_idx];
+            (*r_idx, cand, cand.distance_from(receiver.position))
+        };
+        if dist <= GROUND_REACH_M {
+            let mut local = candidate.clone();
+            local.distance_m = dist;
+            let received = match cached.and_then(|map| map.get(&retained_idx)) {
+                Some(&hit) => hit,
+                None => received_bands(receiver, &local, &attributes[local.attribute], scratch)?,
+            };
+            let energy = period_sums(&received.bands);
+            Ok(Some((local, energy, received)))
+        } else {
+            Ok(None)
+        }
+    };
     loop {
         let round = sample.round(&orders);
         let mut missing: Vec<usize> = (round.certain.start..round.certain.end)
@@ -274,37 +348,22 @@ fn sample_wall_tail(
         missing.sort_unstable();
         missing.dedup();
         if !missing.is_empty() {
-            let evals: Vec<Result<(usize, SampledWallCandidate), String>> = missing
-                .par_iter()
-                .map_init(Scratch::default, |scratch, &idx| {
-                    let (is_near, sub_idx, _) = rest_refs[idx];
-                    let (candidate, dist) = if is_near {
-                        let item = remaining_near[sub_idx];
-                        (&layer_prepared.near[item.near_index], item.distance_m)
-                    } else {
-                        let cand = &remaining_far[sub_idx];
-                        (cand, cand.distance_from(receiver.position))
-                    };
-                    let item = if dist <= GROUND_REACH_M {
-                        let mut local = candidate.clone();
-                        local.distance_m = dist;
-                        let received = received_bands(
-                            receiver,
-                            &local,
-                            &attributes[local.attribute],
-                            scratch,
-                        )?;
-                        let energy = period_sums(&received.bands);
-                        Some((local, energy, received))
-                    } else {
-                        None
-                    };
-                    Ok((idx, item))
-                })
-                .collect();
-            for result in evals {
-                let (idx, item) = result?;
-                evaluated.insert(idx, item);
+            if parallel_inner {
+                let evals: Vec<Result<(usize, SampledWallCandidate), String>> = missing
+                    .par_iter()
+                    .map_init(Scratch::default, |scratch, &idx| {
+                        Ok((idx, eval_one(scratch, idx)?))
+                    })
+                    .collect();
+                for result in evals {
+                    let (idx, item) = result?;
+                    evaluated.insert(idx, item);
+                }
+            } else {
+                for idx in missing {
+                    let item = eval_one(seq_scratch, idx)?;
+                    evaluated.insert(idx, item);
+                }
             }
         }
         for idx in round.certain.start..round.certain.end {
@@ -328,7 +387,6 @@ fn sample_wall_tail(
                 let se2 = 2.0 * variance[p].sqrt();
                 se2 <= tolerance * layer_total[p] || se2 <= OMITTED_ENERGY_FRACTION * wall_total[p]
             })
-            || sample.converged(&round, variance, layer_total)
         {
             for period in 0..PERIODS {
                 selection.estimate[period] += estimate[period];

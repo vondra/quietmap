@@ -1,5 +1,5 @@
-//! Per-ring aircraft state accumulation, outer ring reading and lazy building horizon building
-//! extracted from `answer::answer` so the top-level ring loop stays concise and readable.
+//! Per-ring aircraft state accumulation, outer-ring tile reading and post-ring-1 place
+//! construction shared by `place::run::PlaceRun`.
 
 use crate::aircraft::boxes::{AIRCRAFT_REACH_M, AircraftReceiver, FLIGHT_KINDS};
 use crate::aircraft::flights::FlightTotals;
@@ -8,24 +8,19 @@ use crate::aircraft::place::evaluate_ring_aircraft;
 use crate::aircraft::rolls::{HeardPath, ROLL_REACH_M, RollSums, roll_sums};
 use crate::aircraft::{FlightPasses, RingTile, reads_fine_boxes};
 use crate::answer::Options;
-use crate::candidates::{Attributes, Candidate, GROUND_REACH_M};
-use crate::evaluate::Receiver;
+use crate::candidates::GROUND_REACH_M;
 use crate::obstacles::Scene;
 use crate::place::Place;
-use crate::place::io::DisplayCache;
-use crate::place::reduce::{finalize_place, partial_place};
-use crate::place::rows::{attach_row_lines, evaluate_opened_source};
 use crate::place::select::PlaceLayer;
 use crate::place::setup::{ResolvedRing1, compute_surroundings};
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
 use crate::selection::LayerSelection;
-use crate::update::{Statistics, Update, empty_answer};
+use crate::update::{Update, empty_answer};
 use physics::bands::PERIODS;
 use rayon::prelude::*;
-use std::sync::OnceLock;
+use std::time::Instant;
 use tiles::Kind;
-use tiles::aircraft_events::EventCell;
 use tiles::geo::{Mercator, TileId};
 use tiles::sources::Layer;
 
@@ -81,9 +76,14 @@ impl AircraftState {
         } else {
             vec![RollSums::default(); receivers.len()]
         };
-        for (dst_var, val) in aircraft_layer.mean_variance.iter_mut().zip(sample_variance) {
+        for (dst_var, val) in aircraft_layer
+            .flight_variance
+            .iter_mut()
+            .zip(sample_variance)
+        {
             *dst_var += val;
         }
+        let mut ring_heard_max = 0usize;
         for (rx, (boxes, rolls)) in box_results.into_iter().zip(roll_results).enumerate() {
             for ((ac_e, fl_e), (box_e, roll_e)) in aircraft_layer.receivers[rx]
                 .energy
@@ -104,17 +104,23 @@ impl AircraftState {
                 *kind += box_k + roll_k;
             }
             let count = boxes.heard + rolls.heard;
+            ring_heard_max = ring_heard_max.max(count);
             aircraft_layer.receivers[rx].evaluated += count;
             aircraft_layer.receivers[rx].covered += count;
         }
-        aircraft_layer.candidates_seen = aircraft_layer
-            .receivers
-            .iter()
-            .map(|r| r.covered)
-            .max()
-            .unwrap_or(0);
+        aircraft_layer.candidates_seen += ring_heard_max;
         aircraft_layer.evaluated_pairs = aircraft_layer.receivers.iter().map(|r| r.evaluated).sum();
     }
+}
+
+/// Counters updated across rings and emitted inside `Update::statistics`.
+pub(crate) struct RunStats {
+    pub reads: usize,
+    pub bytes: u64,
+    pub read_seconds: f64,
+    pub candidate_seconds: f64,
+    pub evaluate_seconds: f64,
+    pub started: Instant,
 }
 
 /// Reads ring `ring > 1` tiles needed for ground and aircraft reaches.
@@ -161,7 +167,7 @@ pub(crate) fn build_place(
     options: &Options,
     ground: &Ground,
     obstacles: &mut Scene<'_>,
-    io: (usize, u64, f64, std::time::Instant),
+    io: (usize, u64, f64, Instant),
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<Option<Place>, String> {
     if let Some((anchor, exterior_seed)) = setup.anchor_info {
@@ -218,145 +224,4 @@ pub(crate) fn build_place(
             obstacles,
         )?))
     }
-}
-
-/// Counters updated across rings and emitted inside `Update::statistics`.
-pub(crate) struct RunStats {
-    pub reads: usize,
-    pub bytes: u64,
-    pub read_seconds: f64,
-    pub candidate_seconds: f64,
-    pub evaluate_seconds: f64,
-    pub started: std::time::Instant,
-}
-
-/// Finalises (on `last_ring`) or summarises (on partial rings) and emits one ring `Update`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn emit_ring_update(
-    release: &Release,
-    lat: f64,
-    lon: f64,
-    ring: u32,
-    last_ring: bool,
-    place: &Place,
-    anchor_altitude_m: f64,
-    aircraft_events: EventCell,
-    options: &Options,
-    layers: &mut [PlaceLayer],
-    eval_receivers: &[Receiver<'_, '_>],
-    kept_source_candidates: &[Candidate],
-    aircraft: &AircraftState,
-    attributes: &Attributes,
-    cache: &DisplayCache<'_>,
-    ring1_files: &RingFiles,
-    outer_rings: &[OnceLock<RingFiles>],
-    ground: &Ground,
-    obstacles: &Scene<'_>,
-    stats: &mut RunStats,
-    emit: &mut dyn FnMut(&Update) -> Result<(), String>,
-) -> Result<(), String> {
-    let (pieces, arrival) = if last_ring && !options.source.is_empty() {
-        evaluate_opened_source(
-            layers,
-            place,
-            eval_receivers,
-            kept_source_candidates,
-            &options.source,
-            options.piece,
-            attributes,
-        )?
-    } else {
-        (Vec::new(), None)
-    };
-
-    let mut listed_flights = aircraft.flights.loudest();
-    let mut out = if !last_ring {
-        partial_place(layers, place)
-    } else {
-        let mut fin = finalize_place(
-            layers,
-            place,
-            eval_receivers,
-            &listed_flights,
-            &aircraft.energy,
-            &aircraft.passes,
-            &aircraft.kinds,
-            attributes,
-            cache,
-            options.exact,
-            place.ring_seed(lat, lon, ring),
-        )?;
-        if options.source.is_empty() {
-            let track_started = std::time::Instant::now();
-            let mut read_rings: Vec<&RingFiles> = vec![ring1_files];
-            read_rings.extend(outer_rings.iter().filter_map(OnceLock::get));
-            let (lines_res, tracks_res) = rayon::join(
-                || attach_row_lines(&mut fin.rows, &read_rings, place, obstacles),
-                || {
-                    crate::aircraft::tracks::attach(
-                        &release.year_root,
-                        &mut listed_flights,
-                        [place.anchor_lat, place.anchor_lon],
-                    )
-                },
-            );
-            lines_res?;
-            let (track_files, track_bytes) = tracks_res?;
-            stats.reads += track_files;
-            stats.bytes += track_bytes;
-            stats.read_seconds += track_started.elapsed().as_secs_f64();
-        }
-        fin
-    };
-
-    let surroundings_out = if last_ring {
-        compute_surroundings(
-            &place.frame,
-            obstacles,
-            place.building.as_ref().map(|b| &b.footprint),
-            options.surroundings.as_ref(),
-        )
-    } else {
-        None
-    };
-
-    let display_record = |display, layer| cache.record(display, layer);
-    let (fine_tiles, fine_bytes) = ground.fine_read();
-    let update = Update {
-        partial: !last_ring,
-        percentiles: out.percentiles,
-        loudness: out.loudness,
-        rest_share: out.rest_share,
-        aircraft_kinds: out.aircraft_kinds,
-        aircraft_events: Some(aircraft_events),
-        lat,
-        lon,
-        frame: place.frame,
-        receiver_altitude_m: anchor_altitude_m,
-        reflection_db: if place.is_outdoor() {
-            place.receivers[0].reflection_db
-        } else {
-            0.0
-        },
-        weather: last_ring.then_some(place.weather),
-        building: place.building.as_ref().map(|b| b.click),
-        surroundings: surroundings_out,
-        layers: std::mem::take(&mut out.layers),
-        rows: std::mem::take(&mut out.rows),
-        flights: listed_flights,
-        unmodelled: &place.unmodelled,
-        pieces,
-        arrival,
-        statistics: Statistics {
-            rings_read: ring,
-            reads: stats.reads + fine_tiles as usize,
-            bytes: stats.bytes + fine_bytes,
-            read_seconds: stats.read_seconds,
-            candidate_seconds: stats.candidate_seconds,
-            evaluate_seconds: stats.evaluate_seconds,
-            elapsed_seconds: stats.started.elapsed().as_secs_f64(),
-        },
-        display_record: &display_record,
-    };
-    emit(&update)
 }

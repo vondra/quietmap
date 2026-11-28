@@ -1,33 +1,30 @@
 //! Partial and final answer reduction for a place: exact single-receiver reduction outdoors, full
-//! census under `--exact` or `<= 8` receivers, and stratified paired-difference estimation above.
+//! census under `--exact` or `<= 8` receivers (`place::census`), and stratified paired-difference
+//! estimation above (`place::stratify`).
 
 use crate::aircraft::FlightPasses;
 use crate::aircraft::boxes::FLIGHT_KINDS;
 use crate::aircraft::flights::LoudFlight;
 use crate::candidates::Attributes;
-use crate::distribution::Distribution;
 use crate::evaluate::Receiver;
 use crate::loudness::Loudness;
 use crate::percentiles::{Group, Percentiles, Resolution};
 use crate::place::Place;
-use crate::place::complete_wall::complete_wall_selections;
+use crate::place::census::census_reduce;
 use crate::place::io::DisplayCache;
 use crate::place::outdoor::finalize_single;
-use crate::place::pilot::{ReducedBuilding, WallFinal, finish_wall};
 use crate::place::rows::{merge_contributors, score_building_rows};
 use crate::place::select::{PlaceLayer, QUIET_LAYER_RATIO};
 use crate::place::stratify::stratified_estimate;
 use crate::place::stratify_plan::{PERIMETER_STRATA, ROUND_ONE_PICKS_PER_STRATUM};
 use crate::place::walls::{WALL_ACTIVE_RATIO, prepare_retained};
 use crate::rows::Row;
-use crate::selection::LayerSelection;
 use crate::update::{
     CONTRIBUTORS_SHOWN, Contributor, LayerAnswer, listed, ranked_contributors, set_unlisted,
 };
 use physics::bands::{PERIODS, lden_energy};
 use physics::doc29::atmosphere::place_rates_db_per_m;
-use rayon::prelude::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use tiles::sources::Layer;
 
 /// Small buildings (`<= 8` walls, matching Round 1's stratified sample size) run a full census in
@@ -42,6 +39,17 @@ pub(crate) struct FinalPlace {
     pub rest_share: Option<f64>,
     pub aircraft_kinds: Option<[f64; 5]>,
     pub layers: Vec<LayerAnswer>,
+}
+
+/// Sums shares for group keys absent from `merged` in deterministic `BTreeMap` order so
+/// `rows + aircraft + rest` never drifts in the last bit across runs.
+pub(crate) fn orphan_group_share(group_shares: &BTreeMap<u64, f64>, merged: &[Contributor]) -> f64 {
+    let assigned: BTreeSet<u64> = merged.iter().map(|c| c.group_key).collect();
+    group_shares
+        .iter()
+        .filter(|(key, _)| !assigned.contains(key))
+        .map(|(_, &share)| share)
+        .sum()
 }
 
 /// Ranks `contributors` by Lden energy, moves quiet and overflowing rows to `unlisted`, and
@@ -149,21 +157,41 @@ pub(crate) fn finalize_place(
         .map(|v| 10.0 * v.log10());
 
     let mut layer_answers = build_layer_answers(layers, place);
+    let mean_flight_energy: [f64; PERIODS] = std::array::from_fn(|period| {
+        place
+            .receivers
+            .iter()
+            .enumerate()
+            .map(|(rx, r)| r.weight * flight_energy[rx][period])
+            .sum()
+    });
+    let ac_mean_total = layers[Layer::Aircraft as usize].mean_energy(place);
+    let airport_ground_mean: [f64; PERIODS] =
+        std::array::from_fn(|period| (ac_mean_total[period] - mean_flight_energy[period]).max(0.0));
     let total_mean_e: [f64; PERIODS] =
         std::array::from_fn(|p| layers.iter().map(|l| l.mean_energy(place)[p]).sum());
     let total_mean_lden = lden_energy(&total_mean_e);
+    // Airborne flights are already evaluated per wall by `AircraftState`; per-wall ground
+    // selection for `Layer::Aircraft` only needs to run when airport ground sources themselves
+    // clear the active/primary ratio against building total.
+    let ground_energy_of = |li: usize| {
+        if li == Layer::Aircraft as usize {
+            airport_ground_mean
+        } else {
+            layers[li].mean_energy(place)
+        }
+    };
     let wall_active: [bool; 6] = std::array::from_fn(|li| {
-        let e = layers[li].mean_energy(place);
-        lden_energy(&e) >= WALL_ACTIVE_RATIO * total_mean_lden
+        lden_energy(&ground_energy_of(li)) >= WALL_ACTIVE_RATIO * total_mean_lden
     });
     let wall_primary: [bool; 6] = std::array::from_fn(|li| {
-        let e = layers[li].mean_energy(place);
-        lden_energy(&e) >= QUIET_LAYER_RATIO * total_mean_lden
+        lden_energy(&ground_energy_of(li)) >= QUIET_LAYER_RATIO * total_mean_lden
     });
     let prepared = if !exact {
         Some(prepare_retained(
             layers,
             &wall_active,
+            place,
             2.0 * place.receiver_radius_m() + 50.0,
         ))
     } else {
@@ -215,9 +243,7 @@ pub(crate) fn finalize_place(
             )
         }),
     );
-    let assigned_group_share: f64 = merged.iter().filter_map(|c| c.share).sum();
-    let total_group_share: f64 = reduced.group_shares.values().sum();
-    let orphan_share = (total_group_share - assigned_group_share).max(0.0);
+    let orphan_share = orphan_group_share(&reduced.group_shares, &merged);
     let (heard, quiet): (Vec<_>, Vec<_>) = merged.iter().partition(|c| listed(c));
     let quiet_share: f64 = quiet.iter().filter_map(|c| c.share).sum();
     let fields_fn = |g: &Group| cache.record(g.display, g.layer);
@@ -234,11 +260,15 @@ pub(crate) fn finalize_place(
     let rest_share = reduced.rest_share_base + quiet_share + unlisted_share + orphan_share;
     rows.truncate(shown);
 
+    let place_weights: Vec<f64> = place.receivers.iter().map(|r| r.weight).collect();
     score_building_rows(
         &mut rows,
         &displays,
         &reduced.complete_walls,
         &reduced.wall_weights,
+        &reduced.pilots,
+        &reduced.pilot_layer_curves,
+        &place_weights,
         if exact {
             Resolution::CLICK
         } else {
@@ -257,17 +287,6 @@ pub(crate) fn finalize_place(
     }
 
     let mut kinds_avg = [0.0; 5];
-    let mean_flight_energy: [f64; PERIODS] = std::array::from_fn(|period| {
-        place
-            .receivers
-            .iter()
-            .enumerate()
-            .map(|(rx, r)| r.weight * flight_energy[rx][period])
-            .sum()
-    });
-    let ac_mean_total = layers[Layer::Aircraft as usize].mean_energy(place);
-    let airport_ground_mean: [f64; PERIODS] =
-        std::array::from_fn(|period| (ac_mean_total[period] - mean_flight_energy[period]).max(0.0));
     for (rx, pr) in place.receivers.iter().enumerate() {
         let alpha = pr.weight;
         for (dst, &val) in kinds_avg[..FLIGHT_KINDS].iter_mut().zip(&flight_kinds[rx]) {
@@ -286,170 +305,38 @@ pub(crate) fn finalize_place(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn census_reduce(
-    layers: &[PlaceLayer],
-    prepared: Option<&[crate::place::walls::PreparedRetained]>,
-    wall_active: &[bool; 6],
-    wall_primary: &[bool; 6],
-    place: &Place,
-    receivers: &[Receiver<'_, '_>],
-    flight_energy: &[[f64; PERIODS]],
-    flight_passes: &[FlightPasses],
-    flight_spec_db: [f64; 24],
-    attributes: &Attributes,
-    cache: &DisplayCache<'_>,
-    exact: bool,
-    seed: u64,
-) -> Result<ReducedBuilding, String> {
-    let m = place.receivers.len();
-    let walls: Vec<WallFinal> = (0..m)
-        .into_par_iter()
-        .map(|rx| -> Result<WallFinal, String> {
-            let selections: Vec<LayerSelection> = if exact {
-                layers
-                    .iter()
-                    .map(|l| LayerSelection {
-                        layer: l.layer,
-                        pending: Vec::new(),
-                        energy: l.receivers[rx].energy,
-                        estimate: l.receivers[rx].estimate,
-                        variance: l.receivers[rx].variance,
-                        evaluated: l.receivers[rx].evaluated,
-                        covered: l.receivers[rx].covered,
-                        contributors: l.receivers[rx].contributors.clone(),
-                        pieces: Vec::new(),
-                        spectrum: l.receivers[rx].spectrum,
-                    })
-                    .collect()
-            } else {
-                complete_wall_selections(
-                    layers,
-                    prepared.expect("prepared"),
-                    wall_active,
-                    wall_primary,
-                    place,
-                    &receivers[rx],
-                    rx,
-                    flight_energy[rx],
-                    attributes,
-                    seed,
-                    None,
-                )?
-            };
-            finish_wall(
-                rx,
-                &selections,
-                flight_energy[rx],
-                &flight_passes[rx],
-                flight_spec_db,
-                cache,
-            )
-        })
-        .collect::<Result<_, _>>()?;
-
-    let mut mean_sone = [0.0; PERIODS];
-    let mut nden_sone = 0.0;
-    let mut mix = std::array::from_fn(|_| Distribution::empty(Resolution::CLICK.bin_db));
-    let mut layer_nden_sum = [0.0; 6];
-    let mut layer_heard = [false; 6];
-    let mut total_sone_weight = 0.0;
-    let mut aircraft_amount = 0.0;
-    let mut rest_amount = 0.0;
-    let mut group_amounts: BTreeMap<u64, f64> = BTreeMap::new();
-    let mut group_energies: HashMap<u64, [f64; PERIODS]> = HashMap::new();
-
-    for wall in &walls {
-        let alpha = place.receivers[wall.rx].weight;
-        let weighted_sone = alpha * wall.loudness.nden_sone;
-        total_sone_weight += weighted_sone;
-        nden_sone += weighted_sone;
-        for period in 0..PERIODS {
-            mean_sone[period] += alpha * wall.loudness.mean_sone[period];
-            mix[period].add_scaled(&wall.distributions[period], alpha);
-        }
-        for (layer_idx, opt) in wall.layer_ndens.iter().enumerate() {
-            if let Some(value) = opt {
-                layer_heard[layer_idx] = true;
-                layer_nden_sum[layer_idx] += alpha * value;
-            }
-        }
-        aircraft_amount += weighted_sone * wall.aircraft_share;
-        rest_amount += weighted_sone * wall.rest_share;
-        for (&key, &share) in &wall.group_shares {
-            *group_amounts.entry(key).or_default() += weighted_sone * share;
-        }
-        for (&key, &energy) in &wall.group_energies {
-            let slot = group_energies.entry(key).or_insert([0.0; PERIODS]);
-            for (sum, val) in slot.iter_mut().zip(energy) {
-                *sum += alpha * val;
-            }
-        }
-    }
-    let normalise = |value: f64| {
-        if total_sone_weight > 0.0 {
-            value / total_sone_weight
-        } else {
-            0.0
-        }
-    };
-    let group_shares: HashMap<u64, f64> = group_amounts
-        .into_iter()
-        .map(|(key, value)| (key, normalise(value)))
-        .collect();
-    let layer_ndens: [Option<f64>; 6] = std::array::from_fn(|layer_idx| {
-        layer_heard[layer_idx].then_some(layer_nden_sum[layer_idx])
-    });
-    let wall_weights: HashMap<usize, f64> = walls
-        .iter()
-        .map(|wall| (wall.rx, place.receivers[wall.rx].weight))
-        .collect();
-    Ok(ReducedBuilding {
-        percentiles: Percentiles::of(&mix),
-        loudness: Loudness {
-            mean_sone,
-            nden_sone,
-        },
-        layer_ndens,
-        group_shares,
-        aircraft_share: normalise(aircraft_amount),
-        rest_share_base: normalise(rest_amount),
-        complete_walls: walls,
-        pilot_contributors: Vec::new(),
-        wall_weights,
-        energy_override: (!exact).then_some(group_energies),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::percentiles::tests::contributor;
+    use std::collections::HashMap;
 
-    /// Defect 5: a contributor present in `group_shares` only from an unselected wall's pilot must
-    /// either appear in `merged` (via `pilot_contributors`) or fold into `orphan_share` so
-    /// `rows + aircraft + rest == 1.0`.
+    /// Absent keys are summed deterministically in `BTreeMap` order (zero cancellation drift when
+    /// every key is assigned, exact sum when a pilot-only key is absent), and `pilot_contributors`
+    /// metadata retains pilot-only sources in `merge_contributors`.
     #[test]
-    fn pilot_only_contributor_never_leaves_share_sum_under_one() {
-        let mut group_shares = HashMap::new();
+    fn orphan_share_is_exact_deterministic_and_pilot_metadata_preserves_key() {
+        let mut group_shares = BTreeMap::new();
         group_shares.insert(1, 0.70);
-        group_shares.insert(2, 0.10); // pilot-only key absent from layers and complete_walls
-        let aircraft_share = 0.15;
-        let rest_share_base = 0.05;
+        group_shares.insert(2, 0.10);
+        group_shares.insert(3, 1e-16);
 
-        // Without pilot_contributors metadata, orphan_share recovers the 0.10 into rest.
-        let mut seen = contributor(1, Layer::Road, 65.0, 20.0);
-        seen.share = Some(0.70);
-        let merged_without = [seen.clone()];
-        let assigned: f64 = merged_without.iter().filter_map(|c| c.share).sum();
-        let total_group: f64 = group_shares.values().sum();
-        let orphan = (total_group - assigned).max(0.0);
-        let sum = assigned + aircraft_share + rest_share_base + orphan;
-        assert!((sum - 1.0).abs() < 1e-12, "share sum={sum}");
-        assert!((orphan - 0.10).abs() < 1e-12);
+        let mut c1 = contributor(1, Layer::Road, 65.0, 20.0);
+        c1.share = Some(0.70);
+        let mut c3 = contributor(3, Layer::Road, 45.0, 20.0);
+        c3.share = Some(1e-16);
+        assert_eq!(
+            orphan_group_share(&group_shares, &[c1.clone(), c3.clone()]),
+            0.10
+        );
 
-        // With pilot_contributors metadata passed to merge_contributors, key 2 stays listed.
-        let pilot_only = contributor(2, Layer::Road, 55.0, 30.0);
+        let mut c2 = contributor(2, Layer::Road, 55.0, 30.0);
+        c2.share = Some(0.10);
+        assert_eq!(
+            orphan_group_share(&group_shares, &[c1, c2.clone(), c3]),
+            0.0
+        );
+
         let layers: Vec<PlaceLayer> = Layer::ALL.iter().map(|&l| PlaceLayer::new(l, 1)).collect();
         let origin = tiles::geo::Mercator::from_degrees(50.0, 14.0);
         let place = Place {
@@ -476,12 +363,12 @@ mod tests {
             rx_high: [0.0, 0.0],
             building: None,
         };
-        let energies = HashMap::from([(2u64, pilot_only.energy)]);
+        let energies = HashMap::from([(2u64, c2.energy)]);
         let merged = merge_contributors(
             &layers,
             &place,
             Some(&group_shares),
-            Some((&energies, &[], &[pilot_only])),
+            Some((&energies, &[], &[c2])),
         );
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].group_key, 2);

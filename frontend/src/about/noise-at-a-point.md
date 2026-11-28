@@ -259,7 +259,9 @@ sending the whole answer again
 after each ring. Once the receiver is placed, it skips ground-source tiles lying wholly beyond
 12 km; every source within reach still counts.
 
-Every flight uses the same horizon, built once from that terrain and the nearby buildings.
+For an outdoor click, every flight uses one horizon built once from that terrain and the nearby
+buildings. Inside a building, each exposed façade builds its own horizon for flight energy, and the
+building's anchor builds one without the building's own footprint to rank the top flights.
 
 <figure style="margin: 1.75rem 0; color: var(--foreground)">
 <svg viewBox="0 0 400 268" role="img" aria-label="Seven by seven tiles around a point in London: the inner three by three and terrain out to 8 km give the first answer, five by five cover the ground sources within 12 km, seven by seven the flights within 16 km" style="display: block; width: 100%; max-width: 440px; height: auto; margin: 0 auto" font-size="12">

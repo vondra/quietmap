@@ -21,12 +21,15 @@ use std::collections::BinaryHeap;
 use tiles::aircraft::{Aircraft, AircraftBox, Group};
 use tiles::geo::{LocalFrame, TileId};
 
-/// Highest-ceiling boxes per ring promoted to exact all-wall evaluation (M2 measurement showed
-/// top 1,024 boxes cover the dominant flights while keeping Pass 2 small across 129 walls).
+/// Highest-ceiling boxes per ring promoted to exact all-wall evaluation (487-building study:
+/// top 1,024 boxes cover the dominant flights within 0.03 dB while keeping Pass 2 small across
+/// 129 walls).
 const CERTAIN_BOXES_PER_RING: usize = 1_024;
-/// Box chunk size per Rayon task in Pass 1 to bound parallel reduction memory.
+/// Box chunk size per Rayon task in Pass 1 (keeps work balanced across 8 threads with bounded
+/// per-chunk accumulator memory).
 const PASS_ONE_BOX_CHUNK: usize = 2_048;
-/// Promoted-box batch size in Pass 2 to bound peak per-wall accumulation memory.
+/// Promoted-box batch size in Pass 2 (bounds peak per-wall accumulation memory to ~1.5 MB on
+/// 129-wall buildings).
 const PROMOTED_BATCH: usize = 128;
 
 /// Unscreened Lden ceiling of one box at the closest slant to `area` using `physics::doc29::npd`.
@@ -83,8 +86,8 @@ fn kinds_of(group: Group, energy: &[f64; PERIODS], fractions: &[[f64; 3]; PERIOD
 }
 
 /// Evaluates one ring's aircraft tiles for a place, returning per-receiver `RingAircraft` totals
-/// and the conservative variance `[f64; PERIODS]` of the unpromoted one-wall sample on the place
-/// mean energy:
+/// and the drawn walls' second moment `[f64; PERIODS]` of the unpromoted one-wall sample on the
+/// place mean energy (zero when the drawn wall hears nothing):
 /// - `is_outdoor == true`: exact `ring_aircraft`, zero sample variance.
 /// - `exact == true` or a 1-wall building: exact `ring_aircraft_building` with anchor flight list.
 /// - fast multi-wall building (`count >= 2`): Pass 1 evaluates every in-reach box at one
@@ -355,6 +358,14 @@ pub(crate) fn evaluate_ring_aircraft(
                 let record = ring_tile.heard.aircraft_box(promoted.box_index);
                 (0..count)
                     .map(|rx| {
+                        if rx == promoted.sampled_wall {
+                            return (
+                                promoted.in_reach_at_sampled,
+                                promoted.sampled_energy,
+                                promoted.sampled_kinds,
+                                promoted.passing,
+                            );
+                        }
                         let offset = [
                             promoted.box_xy[0] - receivers[rx].position[0],
                             promoted.box_xy[1] - receivers[rx].position[1],

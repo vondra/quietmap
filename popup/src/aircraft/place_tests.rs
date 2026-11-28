@@ -111,6 +111,34 @@ fn promoted_box_heard_counts_only_in_reach_walls_and_removes_pass_cleanly() {
     assert_eq!(totals[0].heard, 1, "in-reach wall must count box once");
     assert_eq!(totals[1].heard, 0, "out-of-reach wall must count 0");
     assert_eq!(variance, [0.0; PERIODS], "all boxes promoted -> 0 variance");
+    // Exact check: totals[0].energy must match exact all-wall evaluation (Pass-1 scaled sample
+    // cleanly removed before Pass-2 exact contribution was added).
+    let mut exact_flights = FlightTotals::default();
+    let (exact_totals, _) = evaluate_ring_aircraft(
+        &ring_tile,
+        &frame,
+        &receivers,
+        &[0.5, 0.5],
+        &horizons,
+        (receivers[0], &Unscreened),
+        &mut exact_flights,
+        false,
+        true,
+        123,
+    );
+    for p in 0..PERIODS {
+        assert!(
+            (totals[0].energy[p] - exact_totals[0].energy[p]).abs()
+                <= 1e-12 * exact_totals[0].energy[p].max(1.0),
+            "period {p}: promoted energy {} != exact {}",
+            totals[0].energy[p],
+            exact_totals[0].energy[p]
+        );
+        assert_eq!(
+            totals[1].energy[p], 0.0,
+            "out-of-reach wall energy must be 0"
+        );
+    }
 }
 
 /// Defect 7: when more than `CERTAIN_BOXES_PER_RING` boxes are present, unpromoted one-wall
