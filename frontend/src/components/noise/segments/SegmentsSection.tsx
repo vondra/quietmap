@@ -124,7 +124,9 @@ export function SegmentsSection({ c, click }: { c: Contributor, click: SegmentsC
   }, [attempt, lat, lng, parts])
 
   const { onFan } = click
-  const [receiverLat, receiverLng] = click.receiver
+  const [receiverLat, receiverLng] = segments?.arrival.facade?.receiver
+    ?? segments?.pieces[0]?.trace?.ray?.[1]
+    ?? click.receiver
   const selected = hovered ?? opened
   const selectedRay = selected === opened ? hoveredRay ?? openedRay : null
   const fan = useMemo(
@@ -169,6 +171,11 @@ export function SegmentsSection({ c, click }: { c: Contributor, click: SegmentsC
       {open && !segments && !error && <div className="animate-pulse">computing…</div>}
       {open && segments && (
         <>
+          {segments.arrival.facade && (
+            <div data-testid="segments-facade" className="text-muted-foreground">
+              Loudest wall: facing {compassPoint(segments.arrival.facade.bearing_deg)}
+            </div>
+          )}
           {segments.arrival.edges.length > 0 && <ArrivalTable arrival={segments.arrival} />}
           {pieces.length > 0 && (
             <div className="-mr-5 grid grid-cols-[minmax(0,1fr)_auto_0.75rem] items-baseline gap-x-2">

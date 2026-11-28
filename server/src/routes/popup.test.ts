@@ -1,7 +1,7 @@
 // The streamed popup route against a fake `qm-popup`: line order and flushing, validation, error
 // lines, killed children on disconnect and timeout, and the full queue.
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request as httpRequest, type IncomingMessage } from 'node:http'
@@ -241,4 +241,50 @@ test('a full queue answers 503 at once; a click that leaves the queue never star
   await eventually(() => !running(second.value.pid as number), 'the second child is gone')
   // Only the first two ever started: neither the refused nor the abandoned click.
   assert.deepEqual((await readFile(spawnLog, 'utf8')).trimEnd().split('\n'), ['3.1', '3.2'])
+})
+
+test('a year-matched heatmap manifest passes resolved per-layer archives for surroundings; another year omits them', async (t) => {
+  const tiles = await mkdtemp(join(tmpdir(), 'popup-surr-tiles-'))
+  t.after(() => rm(tiles, { recursive: true, force: true }))
+  const layers: Record<string, { file: string; build: string }> = {
+    total: { file: 'total.b193.pmtiles', build: 'b193' },
+    road: { file: 'road.b193.pmtiles', build: 'b193' },
+    railway: { file: 'railway.b193.pmtiles', build: 'b193' },
+    industrial: { file: 'industrial.b193.pmtiles', build: 'b193' },
+    building: { file: 'building.b193.pmtiles', build: 'b193' },
+    ship: { file: 'ship.b193.pmtiles', build: 'b193' },
+    aircraft: { file: 'aircraft.b193.pmtiles', build: 'b193' },
+    // Different build id for lden-total to verify per-layer archive resolution rather than manifest.build.
+    'lden-total': { file: 'lden-total.b190.pmtiles', build: 'b190' },
+    'lden-road': { file: 'lden-road.b190.pmtiles', build: 'b190' },
+    'lden-railway': { file: 'lden-railway.b190.pmtiles', build: 'b190' },
+    'lden-industrial': { file: 'lden-industrial.b190.pmtiles', build: 'b190' },
+    'lden-building': { file: 'lden-building.b190.pmtiles', build: 'b190' },
+    'lden-ship': { file: 'lden-ship.b190.pmtiles', build: 'b190' },
+    'lden-aircraft': { file: 'lden-aircraft.b190.pmtiles', build: 'b190' },
+  }
+  await writeFile(join(tiles, 'current.json'), JSON.stringify({
+    year: '2026',
+    hm3_version: 7,
+    build: 'b193',
+    zoom: 13,
+    layers,
+  }))
+  const popup = await listen(t, { tilesDir: tiles })
+  const [matched] = await lines(await popup('lat=1.5&lon=14.25&year=2026'))
+  assert.deepEqual(matched.value.argv, [
+    '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
+    '--surroundings-nden', join(tiles, 'total.b193.pmtiles'),
+    '--surroundings-lden', join(tiles, 'lden-total.b190.pmtiles'),
+    '--surroundings-zoom', '13',
+  ])
+  const [otherYear] = await lines(await popup('lat=1.5&lon=14.25&year=2025'))
+  assert.deepEqual(otherYear.value.argv, [
+    '--prepared', PREPARED, '--year', '2025', '--lat', '1.5', '--lon', '14.25',
+  ])
+  const [sourceRun] = await lines(await popup('lat=1.5&lon=14.25&year=2026&source=9e478fec839d6d5f'))
+  assert.deepEqual(sourceRun.value.argv, [
+    '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
+    '--source', '9e478fec839d6d5f',
+  ])
 })

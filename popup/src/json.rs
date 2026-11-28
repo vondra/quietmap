@@ -227,10 +227,12 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         if let Some(part) = row.share {
             object.insert("share".into(), json!(part));
         }
-        object.insert(
-            "path".into(),
-            path_account(&row.path(), &row.energy(), update.reflection_db),
-        );
+        if update.building.is_none() {
+            object.insert(
+                "path".into(),
+                path_account(&row.path(), &row.energy(), update.reflection_db),
+            );
+        }
         object.insert("metadata".into(), display);
         if let Some(heard) = contributor.heard {
             let rate = |value: f64| (value * 100.0).round() / 100.0;
@@ -294,6 +296,11 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         object.insert("geometry".into(), Value::Array(geometry));
         contributors.push(Value::Object(object));
     }
+    let piece_reflection_db = update
+        .arrival
+        .as_ref()
+        .and_then(|arrival| arrival.facade)
+        .map_or(update.reflection_db, |facade| facade.reflection_db);
     let mut pieces = Vec::new();
     for piece in &update.pieces {
         let ends: Vec<[f64; 2]> = piece
@@ -362,7 +369,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
                 listed
             }).collect::<Vec<_>>(),
             "received": received,
-            "path": path_account(&piece.path, &piece.energy, update.reflection_db),
+            "path": path_account(&piece.path, &piece.energy, piece_reflection_db),
             "emission": emission,
         }));
     }
@@ -398,19 +405,10 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         "center": [update.lat, update.lon],
         "elevation_m": ((update.receiver_altitude_m - crate::answer::RECEIVER_HEIGHT_M) * 10.0).round() / 10.0,
         "building": update.building.map(|click| {
-            let facade = click.facade.map(|facade| {
-                let (lat, lon) = update.frame.to_mercator(facade.position).to_degrees();
-                json!({
-                    "receiver": [(lat * 1e7).round() / 1e7, (lon * 1e7).round() / 1e7],
-                    "bearing_deg": facade.outward_bearing_deg.round(),
-                    "index": facade.index,
-                })
-            });
             json!({
                 "id": format!("{:016x}", click.footprint_id),
                 "height_m": (click.height_m * 10.0).round() / 10.0,
                 "facade_receivers": click.receivers,
-                "facade": facade,
             })
         }),
         "reflection_db": update.reflection_db,
@@ -450,6 +448,13 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         },
     });
     let mut line = line;
+    if let Some(surroundings) = update.surroundings {
+        line["surroundings"] = json!({
+            "radius_m": surroundings.radius_m,
+            "nden_sone": surroundings.nden_sone.map(sone),
+            "lden": surroundings.lden_energy.map(level).unwrap_or(Value::Null),
+        });
+    }
     if !update.unmodelled.is_empty() {
         line["unmodelled"] = Value::Array(
             update
@@ -481,7 +486,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
     // point, bend over a building or wall, or over terrain, and what the screening takes of each.
     if let Some(arrival) = &update.arrival {
         let calm: f64 = arrival.edges.iter().map(|edge| edge[2]).sum();
-        line["arrival"] = json!({
+        let mut arrival_json = json!({
             "pieces": arrival.pieces,
             "edges": crate::listing::EDGES
                 .iter()
@@ -494,6 +499,15 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
                 }))
                 .collect::<Vec<_>>(),
         });
+        if let Some(facade) = arrival.facade {
+            let (lat, lon) = update.frame.to_mercator(facade.position).to_degrees();
+            arrival_json["facade"] = json!({
+                "receiver": [(lat * 1e7).round() / 1e7, (lon * 1e7).round() / 1e7],
+                "bearing_deg": facade.outward_bearing_deg.round(),
+                "index": facade.index,
+            });
+        }
+        line["arrival"] = arrival_json;
     }
     Ok(line.to_string())
 }

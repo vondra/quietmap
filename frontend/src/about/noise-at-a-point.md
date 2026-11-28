@@ -27,16 +27,17 @@ weapon firing and blast noise is not included in the modelled level. At Greenwic
 |---|---|
 | 19 sone Nden | How loud the place sounds over the day |
 | 66.6 dB Lden | The level in decibels, the year's average |
+| Surroundings (200 m) | Outdoor noise within 200 m of the point or building boundary, buildings masked out, weighted linearly toward the nearest rings |
 | Greenwich Church Street | A source heard there: a road as one row, a factory, the aircraft |
 | 590 veh/h | How often it passes: vehicles an hour by day, trains a day, flights a day above 50 dB, how many times a day bells ring, a call sounds or a car parks or leaves; nothing for a steady source |
 | 28 m | How far it is |
 | 39 % | Its share of what is heard there; the shares add up to 100 % |
 | Speed 48 km/h, Traffic 8.8k/day | The source's data: vehicles a day and their mix, speed, a surface other than asphalt; trains a day; the flights and their types |
-| Sound path: Level 62.2 | What distance, air, buildings and terrain, ground and trees take from its sound, and what the buildings around the point add, in calm air and downwind |
+| Sound path: Level 62.2 | What distance, air, buildings and terrain, ground and trees take from its sound, and what the buildings around the point add, in calm air and downwind (at an outdoor point, and per segment when opened) |
 | Alone: 14 sone | How loud it would sound alone |
-| Segments | Its pieces, with the rays they were computed along drawn on the map; a ray opens to its terrain profile |
+| Segments | Its pieces, with the rays they were computed along drawn on the map (for a building, at the single wall where that source is loudest); a ray opens to its terrain profile |
 | Flights a day, Loudest flights | In the aircraft row: the flights of an average day whose loudest moment here reaches 50, 60 and 70 dB, and the ten loudest flights |
-| Detailed calculation | The whole place: each period and layer, the weather, the façade the point is answered at, and the levels exceeded 5 to 90 % of the time |
+| Detailed calculation | The whole place: each period and layer, the weather, the building's façade receivers or nearby wall reflections, and the levels exceeded 5 to 90 % of the time |
 
 **Flights a day** comes from a grid of points about 380 m apart in London and 580 m in Mexico
 City. Halfway between two points on a grid line, the popup shows their average. Between grid
@@ -188,27 +189,45 @@ low.
 
 ## Where the point is
 
-The point is 4 m above the ground, as the END prescribes. Inside a building the popup answers at
-the building's loudest façade, where a noise map's receivers stand. A home's own modelled heat pump
-and air-conditioning emission leaves its own façade's level, so a click on a house answers with the
-noise reaching it from outside; neighbours' homes, shops and restaurants, terraces, church bells
-and industrial sites stay. When one map record groups separate buildings, each has its own façades,
-including its courtyard walls, and keeps any other building's emission. A building with no exposed
-façade gets no answer. No indoor attenuation is applied.
+The point is 4 m above the ground, as the END prescribes. Inside a building the popup answers with
+the wall-length-weighted average over every exposed façade of that building, so every click inside
+the same building gives the same answer. A home's own modelled heat pump and air-conditioning
+emission leaves its own façade's level, so a click on a house answers with the noise reaching it
+from outside; neighbours' homes, shops and restaurants, terraces, church bells and industrial sites
+stay. When one map record groups separate buildings, each has its own façades, including its
+courtyard walls, and keeps any other building's emission. A building with no exposed façade gets no
+building level. No indoor attenuation is applied.
+
+Every click also shows **Surroundings (200 m)**: the outdoor noise within 200 m of the clicked point
+— or of the building's boundary, courtyards included — with all buildings masked out, weighted more
+heavily close by and falling linearly to zero at 200 m. A building with no exposed façade still
+shows its surroundings.
 
 <details>
-<summary>How the façade is chosen</summary>
+<summary>How the building mean and surroundings are computed</summary>
 
-The façade point loudest by Lden from the 100 pieces of ground sources with the highest bound at
-the building (flights do not choose it), among receivers placed as
-<abbr title="Common Noise Assessment Methods in Europe, the EU's method for road, railway and industrial noise">CNOSSOS-EU</abbr>
-places them: every 5 m or less along each façade, 0.1 m in front of the wall and 4 m up, the
-façade's own reflection left out. Quiet Map also leaves a home's own modelled heat-pump and
-air-conditioning plant out when ranking and evaluating its façades.
-
-Sources are ranked first by a cheap ceiling that omits air absorption. A source is skipped only
-when its ceiling falls below the hundredth full bound at the façades; equal bounds keep their
-original source order.
+- **Façade receivers:** Placed along every exposed wall as
+  <abbr title="Common Noise Assessment Methods in Europe, the EU's method for road, railway and industrial noise">CNOSSOS-EU</abbr>
+  places them: every 5 m or less along each façade, 0.1 m in front of the wall and 4 m up, the
+  building's own reflection left out and party walls skipped. The frame, tile rings, weather,
+  candidate bounds and sampling seed are anchored to the physical exterior on the global step
+  lattice, so two clicks inside one building produce the same answer.
+- **Building means:** Every exposed receiver is weighted by the wall length it represents. For Lden
+  and period levels, linear sound energies are averaged per period and per layer before taking the
+  logarithm, preserving period and layer sums. For Nden, each receiver's completed loudness in sone
+  is averaged by wall length. A source's building share weights each receiver's loudness share by
+  `length × receiver sone` (in Lden, by aggregated linear energy), merged across all receivers
+  before cutting to 30 rows. Because propagation paths differ between walls, a building row has no
+  averaged sound path; opening its **Segments** evaluates that source at the single named wall where
+  it is loudest.
+- **Surroundings (200 m):** Read from the served outdoor noise map tiles matching the requested
+  year. Cells whose centre lies inside any mapped building are dropped. Each remaining outdoor cell
+  is placed into one of twenty 10 m rings by its distance to the point or to the building's boundary
+  (courtyards included). Cells average equally within each ring (sone for Nden, linear energy for
+  Lden), and populated rings combine with linear weight `1 − c/200` at ring midpoint `c`,
+  renormalised over populated rings. Coverage is checked independently for Nden and Lden by the ring
+  weight actually covered: assessed silence counts as covered, unpainted cells do not, and a
+  quantity is omitted if covered weight is below 50 %.
 
 </details>
 
@@ -442,7 +461,10 @@ legal noise map or a property certificate.
 - `scene.rs`: the ground under a point and along a ray, at every line of the terrain grid it crosses.
 - `evaluate.rs`: one source at the receiver, its rays through `physics/src/ray.rs`, `line.rs`,
   `cnossos/` and `foliage.rs`, and its sound path.
-- `building.rs`, `facade_sources.rs`: a point inside a building, answered at its loudest façade.
+- `building_mean.rs`, `building.rs`, `facade_sources.rs`: a point inside a building, anchored to its
+  physical exterior and averaged over every exposed façade receiver.
+- `surroundings.rs`, `tiles/src/hm3.rs`, `tiles/src/pmtiles.rs`: 200 m outdoor ring-weighted
+  surroundings read from the served HM3/HMD tile archives.
 - `obstacles/reflection.rs`, `obstacles/reflection_coverage.rs`: the same covered area for the popup
   and the painter, tabulated only where the bounds of tall footprints and reachable receiver windows
   intersect; `physics/src/reflection.rs` turns its share into the receiver bonus.

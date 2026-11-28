@@ -1,6 +1,8 @@
 //! The building around a known indoor point and the courtyards of its exterior ring.
 
-use super::{Footprint, FootprintRing, Scene};
+use super::{Footprint, FootprintRing, Scene, WORLD_STEPS};
+use crate::selection::SplitMix;
+use tiles::geo::{GlobalSteps, LocalFrame, Mercator};
 use tiles::obstacles::OutlineKind;
 
 /// With one complete exterior, the containment walk already identifies the building.
@@ -230,6 +232,65 @@ fn ring_distance_sq(ring: &FootprintRing, point: [f64; 2]) -> f64 {
             ex * ex + ey * ey
         })
         .fold(f64::INFINITY, f64::min)
+}
+
+/// Canonical Mercator anchor and reproducible sampling seed for a physical exterior, derived
+/// strictly from its outer ring's integer global-step vertices so any click inside the same
+/// physical building yields bit-identical geometry, tile rings, weather and sample draws.
+pub fn exterior_anchor_and_seed(
+    frame: &LocalFrame,
+    footprint: &Footprint,
+) -> Option<(Mercator, u64)> {
+    let outer = footprint.rings.first()?;
+    if outer.points.is_empty() {
+        return None;
+    }
+    let steps: Vec<GlobalSteps> = outer
+        .points
+        .iter()
+        .map(|&point| GlobalSteps::nearest(frame.to_mercator(point)))
+        .collect();
+    let base_x = steps[0].x;
+    let (mut min_dx, mut max_dx) = (0i64, 0i64);
+    let (mut min_y, mut max_y) = (steps[0].y, steps[0].y);
+    let mut distinct_vertices = 0u64;
+    let mut prev: Option<GlobalSteps> = None;
+    for &step in &steps {
+        let dx = (step.x - base_x + WORLD_STEPS / 2).rem_euclid(WORLD_STEPS) - WORLD_STEPS / 2;
+        min_dx = min_dx.min(dx);
+        max_dx = max_dx.max(dx);
+        min_y = min_y.min(step.y);
+        max_y = max_y.max(step.y);
+        if prev != Some(step) {
+            distinct_vertices += 1;
+            prev = Some(step);
+        }
+    }
+    if steps.len() > 1 && steps.first() == steps.last() {
+        distinct_vertices = distinct_vertices.saturating_sub(1);
+    }
+    let anchor_x = (base_x + min_dx + (max_dx - min_dx) / 2).rem_euclid(WORLD_STEPS);
+    let anchor_y = min_y + (max_y - min_y) / 2;
+    let anchor = GlobalSteps {
+        x: anchor_x,
+        y: anchor_y,
+    }
+    .to_mercator();
+
+    let min_x_abs = (base_x + min_dx).rem_euclid(WORLD_STEPS) as u64;
+    let max_x_abs = (base_x + max_dx).rem_euclid(WORLD_STEPS) as u64;
+    let mut mix = SplitMix(footprint.id ^ 0x517c_c1b7_2722_0a95);
+    for value in [
+        min_x_abs,
+        max_x_abs,
+        min_y as u64,
+        max_y as u64,
+        distinct_vertices,
+    ] {
+        mix.0 ^= value;
+        let _ = mix.next_u64();
+    }
+    Some((anchor, mix.next_u64()))
 }
 
 /// Intersection with the eastward half-line in south-increasing scene steps, including one

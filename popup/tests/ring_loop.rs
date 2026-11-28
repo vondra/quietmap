@@ -105,8 +105,8 @@ fn write_building(root: &Path) {
 }
 
 /// The last update of a click `east_m` east of the tile centre: road Lden energy and the
-/// chosen façade's bearing, if the click is inside a building.
-fn click(release: &Release, east_m: f64) -> (f64, Option<f64>) {
+/// building's exposed receiver count, if the click is inside a building.
+fn click(release: &Release, east_m: f64) -> (f64, Option<usize>) {
     let frame = LocalFrame::at(TILE.centre());
     let (lat, lon) = frame.to_mercator([east_m, 0.0]).to_degrees();
     let mut last = None;
@@ -118,6 +118,7 @@ fn click(release: &Release, east_m: f64) -> (f64, Option<f64>) {
             exact: true,
             source: Vec::new(),
             piece: None,
+            surroundings: None,
         },
         &mut |update| {
             let road = update
@@ -125,11 +126,8 @@ fn click(release: &Release, east_m: f64) -> (f64, Option<f64>) {
                 .iter()
                 .find(|layer| layer.layer == Layer::Road)
                 .unwrap();
-            let bearing = update
-                .building
-                .and_then(|building| building.facade)
-                .map(|facade| facade.outward_bearing_deg);
-            last = Some((physics::bands::lden_energy(&road.energy), bearing));
+            let receivers = update.building.map(|building| building.receivers);
+            last = Some((physics::bands::lden_energy(&road.energy), receivers));
             Ok(())
         },
     )
@@ -149,6 +147,7 @@ fn road_answer(release: &Release, exact: bool) -> ([f64; PERIODS], usize, usize)
             exact,
             source: Vec::new(),
             piece: None,
+            surroundings: None,
         },
         &mut |update| {
             let road = update
@@ -217,6 +216,7 @@ fn the_last_row_counts_the_sources_the_list_leaves_out() {
             exact: true,
             source: Vec::new(),
             piece: None,
+            surroundings: None,
         },
         &mut |update| {
             let road = update
@@ -258,6 +258,7 @@ fn a_road_on_a_bridge_emits_from_its_deck() {
                 exact: false,
                 source: vec![1],
                 piece: Some(0),
+                surroundings: None,
             },
             &mut |update| {
                 pieces = update.pieces.clone();
@@ -305,6 +306,7 @@ fn an_asked_source_lists_every_piece_of_it() {
             exact: false,
             source: vec![1],
             piece: None,
+            surroundings: None,
         },
         &mut |update| {
             let road = update
@@ -339,7 +341,7 @@ fn an_asked_source_lists_every_piece_of_it() {
 }
 
 #[test]
-fn a_click_inside_a_building_answers_at_the_facade_facing_the_road() {
+fn a_click_inside_a_building_answers_as_the_exterior_anchored_facade_mean() {
     let root = release_root("building");
     write_roads(&root, &[40.0], false);
     write_building(&root);
@@ -350,14 +352,23 @@ fn a_click_inside_a_building_answers_at_the_facade_facing_the_road() {
     )
     .unwrap();
     let release = Release::open(&root, "2026").unwrap();
-    let (inside, bearing) = click(&release, 0.0);
-    let bearing = bearing.expect("the click stands in the building");
-    assert!((bearing - 90.0).abs() < 1.0, "façade bearing {bearing}");
-    // Outdoors 5 m behind the building the road is screened; at the east façade it is not.
-    let (behind, none) = click(&release, -15.0);
-    assert!(none.is_none());
-    let difference = 10.0 * (inside / behind).log10();
-    assert!(difference > 10.0, "façade {difference} dB above the back");
+    let (inside_west, receivers_west) = click(&release, -6.0);
+    let (inside_east, receivers_east) = click(&release, 6.0);
+    let count = receivers_west.expect("the click stands in the building");
+    assert_eq!(receivers_east, Some(count));
+    assert!(count >= 16, "expected all exposed receivers, got {count}");
+    assert_eq!(
+        inside_west, inside_east,
+        "opposite clicks in one building must give bit-identical energy"
+    );
+    // Outdoors behind the building is screened; the building mean lies strictly between back and front.
+    let (behind, none_behind) = click(&release, -15.0);
+    let (front, none_front) = click(&release, 11.0);
+    assert!(none_behind.is_none() && none_front.is_none());
+    assert!(
+        inside_west > behind && inside_west < front,
+        "mean {inside_west} should sit between back {behind} and front {front}"
+    );
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -414,6 +425,7 @@ fn a_source_on_the_edge_of_the_read_block_is_answered() {
             exact: true,
             source: Vec::new(),
             piece: None,
+            surroundings: None,
         },
         &mut |update| {
             let layer = update
@@ -489,6 +501,7 @@ fn the_sampled_answer_is_within_a_twentieth_of_a_decibel_and_reproducible() {
                 exact,
                 source: Vec::new(),
                 piece: None,
+                surroundings: None,
             },
             &mut |update| {
                 let layer = update
@@ -590,6 +603,7 @@ fn a_sampled_layer_sounds_as_the_exact_one() {
                 exact,
                 source: Vec::new(),
                 piece: None,
+                surroundings: None,
             },
             &mut |update| {
                 last = update.loudness.as_ref().map(|loudness| loudness.nden_sone);

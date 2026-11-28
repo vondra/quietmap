@@ -4,7 +4,7 @@ import { ABOUT_WEATHER } from '../../lib/about-paths'
 import type { BuildingAnswer, PopupUpdate } from '../../types/noise'
 import { fmtDbValue as level, fmtInt, fmtSone, wholePercents } from '../../utils/formatters'
 import { SOURCE_LABELS } from '../noise/labels'
-import { CAPTION, compassPoint, DETAIL_TEXT, DetailTable, lineRow, PERIOD_LABELS_DETAIL } from '../noise/shared'
+import { CAPTION, DETAIL_TEXT, DetailTable, lineRow, PERIOD_LABELS_DETAIL } from '../noise/shared'
 import { REFLECTIONS } from '../noise/source/PathTable'
 import { HoverText } from '../ui/info-tip'
 
@@ -47,16 +47,16 @@ function Section({ title, hint, howToRead, children }: {
 }
 
 /** Where every level of the click is computed, when that is not just the clicked point: a
- *  building's façade, and the reflection of walls close behind the receiver. */
+ *  building's façades, and the reflection of walls close behind the receiver. */
 function ReceiverSection({ building, reflectionDb }: { building: BuildingAnswer | null, reflectionDb: number }) {
-  const facade = building?.facade ?? null
+  const receivers = building?.facade_receivers ?? 0
   const reflection = Number(reflectionDb.toFixed(1))
-  if (!facade && reflection <= 0) return null
+  if (receivers <= 0 && reflection <= 0) return null
   return (
     <Section title="Receiver" hint={RECEIVER_EXPLAINED}>
-      {facade && building && lineRow(
-        <HoverText title={'Inside a building the level is computed 0.1 m in front of points along\nits façades; the loudest by Lden is shown'}>Façade</HoverText>,
-        `facing ${compassPoint(facade.bearing_deg)}, loudest of ${building.facade_receivers} façade points`,
+      {receivers > 0 && lineRow(
+        <HoverText title={'Inside a building the level is the wall-length-weighted mean of\npoints 0.1 m in front of every exposed façade'}>Façades</HoverText>,
+        `mean of ${fmtInt(receivers)} façade ${receivers === 1 ? 'point' : 'points'}`,
       )}
       {reflection > 0 && lineRow(
         <HoverText title={REFLECTIONS}>Reflections</HoverText>,

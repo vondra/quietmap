@@ -1,12 +1,14 @@
 //! `qm-popup --prepared DIR --year YYYY --lat LAT --lon LON [--exact 1] [--source KEY,...
-//! [--piece K]]`: answers one click and prints each streamed update as a line of JSON (the
-//! benchmark's and the server's reference); `--source` adds the sound path of the sources with
-//! those group ids (16 hex digits, an opened row's parts) to the final update, `--piece` only its
-//! Kth loudest piece with the ground and walls under each of its rays.
+//! [--piece K]] [--surroundings-nden PATH [--surroundings-lden PATH] [--surroundings-zoom Z]]`:
+//! answers one click and prints each streamed update as a line of JSON (the benchmark's and the
+//! server's reference); `--source` adds the sound path of the sources with those group ids (16 hex
+//! digits, an opened row's parts) to the final update, `--piece` only its Kth loudest piece with
+//! the ground and walls under each of its rays.
 
 use popup::answer::{Options, answer};
 use popup::json::update_line;
 use popup::release::Release;
+use popup::surroundings::SurroundingsArchives;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -25,6 +27,22 @@ fn run(arguments: &[String]) -> Result<(), String> {
             .map_err(|_| format!("--{key} is not a number"))
     };
     let release = Release::open(&PathBuf::from(required("prepared")?), required("year")?)?;
+    let surroundings = value(arguments, "surroundings-nden")
+        .map(|nden| -> Result<SurroundingsArchives, String> {
+            let zoom = value(arguments, "surroundings-zoom")
+                .map(|z| {
+                    z.parse::<u8>()
+                        .map_err(|_| "--surroundings-zoom is not a zoom".to_string())
+                })
+                .transpose()?
+                .unwrap_or(13);
+            Ok(SurroundingsArchives {
+                zoom,
+                nden: PathBuf::from(nden),
+                lden: value(arguments, "surroundings-lden").map(PathBuf::from),
+            })
+        })
+        .transpose()?;
     let options = Options {
         exact: value(arguments, "exact") == Some("1"),
         source: value(arguments, "source")
@@ -39,6 +57,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
         piece: value(arguments, "piece")
             .map(|rank| rank.parse().map_err(|_| "--piece is not a rank"))
             .transpose()?,
+        surroundings,
     };
     let (lat, lon) = (number("lat")?, number("lon")?);
     let mut stdout = std::io::stdout().lock();

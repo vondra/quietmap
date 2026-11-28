@@ -20,7 +20,7 @@ mod tile;
 
 pub use containment::{Footprint, FootprintRing};
 pub use facades::{FACADE_RECEIVER_OFFSET_M, FacadeReceiver};
-pub use footprint_parts::BuildingParts;
+pub use footprint_parts::{BuildingParts, exterior_anchor_and_seed};
 pub use physics::reflection::REFLECTION_MAX_DB;
 
 use tile::SceneTile;

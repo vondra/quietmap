@@ -17,6 +17,7 @@
 pub mod aircraft;
 pub mod answer;
 pub mod building;
+pub mod building_mean;
 pub mod candidates;
 pub mod distribution;
 pub mod evaluate;
@@ -32,4 +33,5 @@ pub mod sampling;
 pub mod scene;
 pub mod selection;
 pub mod shares;
+pub mod surroundings;
 pub mod update;

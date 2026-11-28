@@ -27,14 +27,10 @@ pub(super) fn popup_reference(
                 y: f64::from(tile.y) + ((at / SIDE) as f64 + 0.5) / SIDE as f64,
             }
             .to_degrees();
-            let options = popup::answer::Options {
-                exact: false,
-                source: Vec::new(),
-                piece: None,
-            };
+            let options = popup::answer::Options::default();
             let mut last = None;
             popup::answer::answer(release, lat, lon, &options, &mut |update| {
-                let assessed = (update.building).is_none_or(|building| building.facade.is_some());
+                let assessed = (update.building).is_none_or(|building| building.receivers > 0);
                 if !update.partial && assessed {
                     let mut ndens = [0.0; LAYERS + 1];
                     let mut energy = [0.0; LAYERS];

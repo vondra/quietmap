@@ -6,11 +6,7 @@ use physics::bands::{PERIODS, lden_energy, level_db};
 use rayon::prelude::*;
 use tiles::sources::Layer;
 
-/// A cell not assessed: a building with no exposed façade, or nothing painted there.
-pub const NO_LEVEL: u8 = 255;
-/// A cell assessed and silent: under 0 phon, 1/16 sone (the quiet zones count it quiet, a zoom out
-/// averages it as no loudness).
-pub const SILENCE: u8 = 254;
+pub use tiles::hm3::{NO_LEVEL, SILENCE};
 
 /// Per pixel (row-major from the north-west) its cell per layer and the total's last ([`cell`]),
 /// [`SILENCE`] or [`NO_LEVEL`].

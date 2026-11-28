@@ -86,7 +86,7 @@ export async function buildApp(
     queueLength: config.popupConcurrency * POPUP_QUEUE_PER_SLOT,
     timeoutMs: popupTimeoutMs,
   })
-  await app.register(popupRoutes, { runner, years: config.years })
+  await app.register(popupRoutes, { runner, years: config.years, tilesDir: config.tilesDir })
   await app.register(sourceOutlineRoutes, { preparedDir: config.preparedDir, years: config.years })
   await app.register(searchRoutes, { photonUrl: config.photonUrl })
   await app.register(isochronRoutes, { valhallaUrl: config.valhallaUrl })

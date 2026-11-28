@@ -23,7 +23,7 @@ const PARALLEL_CHUNK: usize = 4_096;
 pub const GROUND_REACH_M: f64 = 12_000.0;
 
 /// Where a candidate's display text lives: ring, tile index in the ring, attribute in the tile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DisplayRef {
     pub ring: u16,
     pub tile: u16,
@@ -216,6 +216,39 @@ impl Candidate {
         self.distance_m <= GROUND_REACH_M
     }
 
+    /// Conservative lower-bound distance from the piece's AABB to the receiver box `[low, high]`
+    /// (guaranteed `<= distance_from(r)` for every `r` in `[low, high]`).
+    pub fn box_gap_from(&self, low: [f64; 2], high: [f64; 2]) -> f64 {
+        let [a, b] = self.ends_m;
+        let gap = |axis: usize| {
+            let (c_min, c_max) = if self.line {
+                (a[axis].min(b[axis]), a[axis].max(b[axis]))
+            } else {
+                (a[axis], a[axis])
+            };
+            (low[axis] - c_max).max(c_min - high[axis]).max(0.0)
+        };
+        gap(0).hypot(gap(1))
+    }
+
+    /// Conservative box-gap bound across all receivers in `[low, high]`; `false` when no receiver
+    /// in the box can lie within [`GROUND_REACH_M`].
+    pub fn bound_for_box(
+        &mut self,
+        low: [f64; 2],
+        high: [f64; 2],
+        source: &SourceAttribute,
+        receiver_bound: &ReceiverBound,
+    ) -> bool {
+        self.distance_m = self.box_gap_from(low, high);
+        if self.distance_m > GROUND_REACH_M {
+            return false;
+        }
+        self.bound = self.bound_at_distance(self.distance_m, source, receiver_bound);
+        self.order = lden_energy(&self.bound);
+        true
+    }
+
     /// The farthest any receiver can find the piece [`loud`]: its bound at the largest gain a
     /// receiver can have (the ground's and the reflection's) reaches the edge, at most
     /// [`GROUND_REACH_M`].
@@ -235,6 +268,13 @@ pub fn loud(bound: &[f64; PERIODS]) -> bool {
     lden_energy(bound) >= energy(REACH_EDGE_LDEN_DB)
 }
 
+/// Receiver target used to filter and bound candidates in [`collect`] / [`collect_for_box`].
+#[derive(Clone, Copy)]
+pub enum CollectTarget {
+    Point([f64; 2]),
+    Box([f64; 2], [f64; 2]),
+}
+
 /// The attributes of one sources file and its pieces within `reach_m` of the receiver at
 /// `receiver` (click metres) as candidates; a candidate's `attribute` indexes the returned
 /// attributes.
@@ -244,6 +284,48 @@ pub fn collect(
     display: (u16, u16),
     frame: &LocalFrame,
     receiver: [f64; 2],
+    reach_m: f64,
+    receiver_bound: &ReceiverBound,
+) -> Result<TileCandidates, String> {
+    collect_target(
+        sources,
+        tile,
+        display,
+        frame,
+        CollectTarget::Point(receiver),
+        reach_m,
+        receiver_bound,
+    )
+}
+
+/// Like [`collect`], keeping every piece whose conservative box gap to `[low, high]` is within
+/// `reach_m` and bounding each piece by that shared box gap.
+pub fn collect_for_box(
+    sources: &Sources<'_>,
+    tile: TileId,
+    display: (u16, u16),
+    frame: &LocalFrame,
+    (low, high): ([f64; 2], [f64; 2]),
+    reach_m: f64,
+    receiver_bound: &ReceiverBound,
+) -> Result<TileCandidates, String> {
+    collect_target(
+        sources,
+        tile,
+        display,
+        frame,
+        CollectTarget::Box(low, high),
+        reach_m,
+        receiver_bound,
+    )
+}
+
+fn collect_target(
+    sources: &Sources<'_>,
+    tile: TileId,
+    display: (u16, u16),
+    frame: &LocalFrame,
+    target: CollectTarget,
     reach_m: f64,
     receiver_bound: &ReceiverBound,
 ) -> Result<TileCandidates, String> {
@@ -294,10 +376,26 @@ pub fn collect(
                 let global = tile.global(local);
                 frame.metres_of_steps([global.x as f64, global.y as f64])
             });
-            let near = if piece.is_line() {
-                distance_from(receiver, ends_m[0], ends_m[1])
-            } else {
-                (ends_m[0][0] - receiver[0]).hypot(ends_m[0][1] - receiver[1])
+            let near = match target {
+                CollectTarget::Point(receiver) => {
+                    if piece.is_line() {
+                        distance_from(receiver, ends_m[0], ends_m[1])
+                    } else {
+                        (ends_m[0][0] - receiver[0]).hypot(ends_m[0][1] - receiver[1])
+                    }
+                }
+                CollectTarget::Box(low, high) => {
+                    let [a, b] = ends_m;
+                    let gap = |axis: usize| {
+                        let (c_min, c_max) = if piece.is_line() {
+                            (a[axis].min(b[axis]), a[axis].max(b[axis]))
+                        } else {
+                            (a[axis], a[axis])
+                        };
+                        (low[axis] - c_max).max(c_min - high[axis]).max(0.0)
+                    };
+                    gap(0).hypot(gap(1))
+                }
             };
             if near > reach_m {
                 return Ok(None);
@@ -328,7 +426,15 @@ pub fn collect(
                 distance_m: near,
                 bound: [0.0; PERIODS],
             };
-            candidate.bound_at(receiver, source, receiver_bound);
+            match target {
+                CollectTarget::Point(receiver) => {
+                    candidate.bound_at(receiver, source, receiver_bound);
+                }
+                CollectTarget::Box(_, _) => {
+                    candidate.bound = candidate.bound_at_distance(near, source, receiver_bound);
+                    candidate.order = lden_energy(&candidate.bound);
+                }
+            }
             Ok(Some(candidate))
         })
         .filter_map(Result::transpose)

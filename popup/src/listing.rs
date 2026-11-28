@@ -138,10 +138,12 @@ fn closest_point(receiver: [f64; 2], a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
 /// How the asked source's sound arrives, over all its pieces: their count, and their rays'
 /// Lden-weighted energy after the air, after the screening and after the boundary, calm, by what
 /// the rays bend over in calm air (`Received::edges`: nothing, a building or wall, terrain).
+/// For a building click, `facade` identifies the single wall where the asked source is loudest.
 #[derive(Clone, Default)]
 pub struct Arrival {
     pub pieces: usize,
     pub edges: [[f64; 3]; 3],
+    pub facade: Option<crate::building::Facade>,
 }
 
 /// The names of [`Arrival`]'s edges, in order.

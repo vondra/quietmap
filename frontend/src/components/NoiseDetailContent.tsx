@@ -40,6 +40,8 @@ const NDEN_SHARE_TOOLTIP = NDEN_TOOLTIP + ' Each row: its share of that loudness
 const LDEN_TOOLTIP = 'All sources together over the day (EU Directive 2002/49): the evening\n'
   + 'counts 5 dB and the night 10 dB louder. Each period in the detailed calculation.'
 const LDEN_SHARE_TOOLTIP = LDEN_TOOLTIP + '\nEach row: its share of the sound energy.'
+const SURROUNDINGS_TOOLTIP = 'Outdoor noise within 200 m of the point or building boundary,\n'
+  + 'buildings masked out, weighted linearly toward the nearest rings.'
 
 export default function NoiseDetailContent({ metric, data, onHighlight, calculationOpen = false, onCalculationToggle, onFan }: NoiseDetailContentProps) {
   const revealCalculation = useRef(false)
@@ -91,7 +93,7 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
     : undefined
   // An opened row's segments are the same click computed again: only once it is answered.
   const click = answered && onFan
-    ? { at: data.center, receiver: data.building?.facade?.receiver ?? data.center, onFan }
+    ? { at: data.center, receiver: data.center, onFan }
     : undefined
   const listRow = (e: ListEntry) => e.contributor
     ? (
@@ -113,6 +115,8 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
     )
   }
   const sone = data.loudness?.nden_sone ?? null
+  const surr = data.surroundings ?? null
+  const surrValue = lden ? (surr?.lden ?? null) : (surr?.nden_sone ?? null)
   // The level in the chosen quantity leads, the other small beneath it; Lden from the first update.
   const headline = lden
     ? { value: data.total_lden, text: (db: number) => db.toFixed(1), unit: ' dB', name: ' Lden', tooltip: LDEN_SHARE_TOOLTIP }
@@ -154,11 +158,19 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
           {data.partial && <div data-testid="popup-refining" className="animate-pulse">refining…</div>}
         </div>
       </div>
+      {surr && surrValue != null && (
+        <div data-testid="surroundings" className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums leading-tight">
+          <span className="inline-block size-2 rounded-full shrink-0" style={{ background: paletteHex(metric, surrValue) }} aria-hidden="true" />
+          <HoverText title={SURROUNDINGS_TOOLTIP}>
+            Surroundings ({surr.radius_m} m): <span className="font-medium text-foreground">{lden ? `${surrValue.toFixed(1)} dB` : `${fmtSone(surrValue)} sone`}</span>
+          </HoverText>
+        </div>
+      )}
       {data.total_lden != null ? (
         <div className="border-t border-border">{shown}</div>
       ) : (
         <div className="text-sm text-muted-foreground mt-1">
-          {data.building?.facade === null
+          {data.building?.facade_receivers === 0
             ? 'Not assessed — this building has no exposed façade'
             : 'No modelled noise source reaches this point.'}
         </div>

@@ -123,7 +123,7 @@ for (const display of [
       silent.total_lden = null
       silent.total = { ld: null, le: null, ln: null, lden: null }
       silent.loudness = null
-      silent.building = { id: 'b1', height_m: 12, floor: 2, facade: null }
+      silent.building = { id: 'b1', height_m: 12, floor: 2, facade_receivers: 0 }
       silent.top_contributors = []
       silent.unmodelled = unmodelled
       await sendPopupLine(page, silent)

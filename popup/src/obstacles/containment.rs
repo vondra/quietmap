@@ -186,7 +186,7 @@ impl<'a> Scene<'a> {
     }
 
     /// Whether `point` (click metres) stands inside an enclosed building.
-    pub(super) fn in_enclosed_building(&self, point: [f64; 2]) -> Result<bool, String> {
+    pub fn in_enclosed_building(&self, point: [f64; 2]) -> Result<bool, String> {
         let mut parities = Vec::new();
         self.footprint_parities(self.lattice.steps(point), 0.0, &mut parities)?;
         Ok(tallest_enclosed(&parities).is_some())

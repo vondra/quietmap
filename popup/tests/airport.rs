@@ -160,6 +160,7 @@ fn aircraft_answer(root: &PathBuf, exact: bool) -> ([f64; PERIODS], usize, serde
             exact,
             source: Vec::new(),
             piece: None,
+            surroundings: None,
         },
         &mut |update| {
             let layer = update

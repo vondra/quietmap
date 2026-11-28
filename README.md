@@ -17,6 +17,7 @@ the code in this repository:
   at its point.
 - [The noise map](https://quietmap.org/about/the-noise-map): how the map is painted.
 - [Validation](https://quietmap.org/about/validation): the model against real measurements.
+- [HTTP API and tiles](https://quietmap.org/about/api): query `/api/popup` and read the map tiles.
 
 Their text is in [`frontend/src/about/`](frontend/src/about/).
 

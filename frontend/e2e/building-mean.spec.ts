@@ -1,0 +1,135 @@
+// Building façade mean, 200 m outdoor surroundings (desktop and 96 px collapsed phone peek),
+// opened-row loudest wall, 0-exposed-façade surroundings retention, and the new API / transition
+// About pages.
+import { expect, test } from '@playwright/test'
+import { computedPiece, popupUpdate, roadContributor } from './answers'
+import {
+  PHONE,
+  POINT,
+  canvasCenter,
+  endPopup,
+  installHermeticMap,
+  mapUrl,
+  popupRequests,
+  sendPopupLine,
+} from './support'
+
+const SIX_SENSES_BUILDING = {
+  id: '011100be0002ec23',
+  height_m: 22,
+  facade_receivers: 54,
+}
+
+const SIX_SENSES_SURROUNDINGS = {
+  radius_m: 200,
+  nden_sone: 14.5,
+  lden: 68.9,
+}
+
+test('desktop: building façade mean, 200 m surroundings, metric switch, loudest wall segments and 0-receiver building', async ({ page }) => {
+  await installHermeticMap(page, POINT)
+  await page.goto(mapUrl(POINT))
+  const { x, y } = await canvasCenter(page)
+  await page.mouse.click(x, y)
+  await expect.poll(() => popupRequests(page)).toHaveLength(1)
+
+  const road = roadContributor(65.1)
+  const buildingUpdate = {
+    ...popupUpdate(1, false, POINT.lat, POINT.lng, 65.8, SIX_SENSES_BUILDING),
+    loudness: { mean_sone: { day: 12.1, evening: 10.9, night: 7.5 }, nden_sone: 12.5 },
+    surroundings: SIX_SENSES_SURROUNDINGS,
+    top_contributors: [{ ...road, share: 0.72 }],
+    rest_share: 0.28,
+  }
+  await sendPopupLine(page, buildingUpdate)
+  await endPopup(page)
+
+  const popup = page.getByTestId('detail-popup').filter({ visible: true })
+  await expect(popup.getByTestId('noise-badge')).toContainText('13')
+  await expect(popup.getByTestId('lden')).toHaveText('65.8 dB Lden')
+  await expect(popup.getByTestId('surroundings')).toHaveText('Surroundings (200 m): 15 sone')
+
+  // Detailed calculation shows the averaged façade receiver count, not a single loudest wall.
+  await popup.getByTestId('calculation-toggle').click()
+  const calculation = popup.getByTestId('calculation')
+  await expect(calculation).toContainText(/Façades\s*mean of 54 façade points/)
+
+  // Opening a row's Segments names the single wall where that source is loudest.
+  await popup.getByRole('button', { name: /Fixture street/ }).click()
+  await popup.getByRole('button', { name: /^Segments/ }).click()
+  await expect.poll(() => popupRequests(page)).toHaveLength(2)
+  const piece = computedPiece(road, 65.1, 14)
+  await sendPopupLine(page, {
+    ...buildingUpdate,
+    pieces: [piece],
+    arrival: {
+      pieces: 1,
+      edges: [{ edge: 'open', share: 1, screening_db: 0 }],
+      facade: { bearing_deg: 253, index: 4, receiver: [POINT.lat, POINT.lng - 0.0002] },
+    },
+  })
+  await endPopup(page)
+  await expect(popup.getByTestId('segments-facade')).toHaveText('Loudest wall: facing W')
+
+  // Switching to Lden updates the surroundings line from sone to dB.
+  await page.getByRole('button', { name: 'Open', exact: true }).click()
+  await page.getByRole('button', { name: 'Advanced' }).filter({ visible: true }).click()
+  await page.getByTestId('metric-lden').filter({ visible: true }).click()
+  await expect(popup.getByTestId('surroundings')).toHaveText('Surroundings (200 m): 68.9 dB')
+
+  // A building with zero exposed façades still displays its 200 m outdoor surroundings.
+  await page.mouse.click(x + 40, y - 40)
+  await expect.poll(() => popupRequests(page)).toHaveLength(3)
+  await sendPopupLine(page, {
+    ...popupUpdate(1, false, POINT.lat, POINT.lng, null, {
+      id: '011100be0002ffff',
+      height_m: 14,
+      facade_receivers: 0,
+    }),
+    surroundings: SIX_SENSES_SURROUNDINGS,
+  })
+  await endPopup(page)
+  await expect(popup).toContainText('Not assessed — this building has no exposed façade')
+  await expect(popup.getByTestId('surroundings')).toHaveText('Surroundings (200 m): 68.9 dB')
+
+  // New public API documentation and noise-map transition wording are reachable.
+  await page.goto('/about/api')
+  await expect(page.getByRole('heading', { name: 'HTTP API and tiles' })).toBeVisible()
+  await expect(page.locator('main')).toContainText('/api/popup')
+  await expect(page.locator('main')).toContainText('/api/heatmap/hm3-v7/manifest.json')
+  await page.goto('/about/the-noise-map')
+  await expect(page.locator('main')).toContainText('already painted squares still colour each building by its loudest façade')
+})
+
+test.describe('phone peek', () => {
+  test.use(PHONE)
+
+  test('phone: surroundings line stays visible inside the 96 px collapsed peek', async ({ page }) => {
+    await installHermeticMap(page, POINT)
+    await page.goto(mapUrl(POINT))
+    const { x, y } = await canvasCenter(page)
+    await page.touchscreen.tap(x, y + 140)
+    await expect.poll(() => popupRequests(page)).toHaveLength(1)
+
+    const [tapped] = await popupRequests(page)
+    await sendPopupLine(page, {
+      ...popupUpdate(1, false, tapped.lat, tapped.lng, 65.8, SIX_SENSES_BUILDING),
+      loudness: { mean_sone: { day: 12.1, evening: 10.9, night: 7.5 }, nden_sone: 12.5 },
+      surroundings: SIX_SENSES_SURROUNDINGS,
+    })
+    await endPopup(page)
+
+    const sheet = page.getByTestId('mobile-detail-sheet')
+    const surr = sheet.getByTestId('surroundings')
+    await expect(surr).toHaveText('Surroundings (200 m): 15 sone')
+
+    // Collapse the sheet to its 96 px peek and verify the surroundings line is not clipped out.
+    await sheet.getByRole('button', { name: 'Collapse', exact: true }).tap()
+    await expect(sheet.getByRole('button', { name: 'Expand', exact: true })).toBeVisible()
+    const scrollBox = await sheet.locator('div.max-h-24').boundingBox()
+    const surrBox = await surr.boundingBox()
+    expect(scrollBox).not.toBeNull()
+    expect(surrBox).not.toBeNull()
+    expect(surrBox!.y + surrBox!.height).toBeLessThanOrEqual(scrollBox!.y + scrollBox!.height + 1)
+  })
+})

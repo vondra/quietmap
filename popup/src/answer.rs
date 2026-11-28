@@ -2,7 +2,8 @@
 //!
 //! The ring loop: read the clicked tile, ring 1 and the aircraft horizon's terrain, answer, then
 //! ring after ring until the reach is covered. Each ring joins its layer's selection.
-//! A click inside a building is answered at its loudest façade ([`crate::building`]).
+//! A click inside a building is answered as the wall-length-weighted mean of every exposed façade
+//! receiver, anchored to the physical exterior ([`crate::building_mean`]).
 
 use crate::aircraft::boxes::{AIRCRAFT_REACH_M, AircraftReceiver};
 use crate::aircraft::flights::FlightTotals;
@@ -12,10 +13,8 @@ use crate::aircraft::{
     FlightPasses, RingTile, holds_boxes_in_reach, holds_rolls_in_reach, reads_fine_boxes,
     ring_aircraft,
 };
-use crate::building::{BuildingClick, is_own_home_plant, loudest_facade};
-use crate::candidates::{
-    Attributes, Candidate, DisplayRef, GROUND_REACH_M, TileCandidates, collect,
-};
+use crate::building_mean::answer_building;
+use crate::candidates::{Attributes, DisplayRef, GROUND_REACH_M, TileCandidates, collect};
 use crate::evaluate::Receiver;
 use crate::lines::whole_lines;
 use crate::listing::list_source;
@@ -25,8 +24,9 @@ use crate::percentiles::Resolution;
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
 use crate::selection::{LayerSelection, select};
+use crate::surroundings::{self, SurroundingsArchives};
 use crate::update::{
-    CONTRIBUTORS_SHOWN, Statistics, Update, all_contributors, empty_answer, layer_answers, listed,
+    CONTRIBUTORS_SHOWN, Statistics, Update, all_contributors, layer_answers, listed,
     ranked_contributors, set_unlisted,
 };
 use physics::bands::{PERIODS, lden_energy};
@@ -46,6 +46,7 @@ use tiles::{Kind, obstacles::Obstacles};
 /// Receiver height above the ground (END assessment height).
 pub const RECEIVER_HEIGHT_M: f64 = 4.0;
 
+#[derive(Default)]
 pub struct Options {
     /// Evaluate every candidate (the benchmark reference); the stop rule is off.
     pub exact: bool,
@@ -54,6 +55,8 @@ pub struct Options {
     pub source: Vec<u64>,
     /// Of those, list only the piece of this rank (loudest first) with each ray's ground and walls.
     pub piece: Option<usize>,
+    /// Resolved heatmap PMTiles archives for computing the 200 m outdoor surroundings mean.
+    pub surroundings: Option<SurroundingsArchives>,
 }
 
 /// Where the click is answered: the click itself or a building's façade.
@@ -87,7 +90,12 @@ fn covered_radius_m(frame: &LocalFrame, centre: TileId, ring: u32, receiver: [f6
 }
 
 /// The rings to read for a receiver at `receiver`: until `reach_m` is covered.
-fn rings_needed(frame: &LocalFrame, centre: TileId, receiver: [f64; 2], reach_m: f64) -> u32 {
+pub(crate) fn rings_needed(
+    frame: &LocalFrame,
+    centre: TileId,
+    receiver: [f64; 2],
+    reach_m: f64,
+) -> u32 {
     (1..)
         .find(|&ring| covered_radius_m(frame, centre, ring, receiver) >= reach_m)
         .unwrap_or(1)
@@ -125,8 +133,8 @@ pub fn answer(
     // read to the ground reach, aircraft to theirs.
     let most_ground_rings = rings_needed(&frame, centre, [0.0, 0.0], GROUND_REACH_M) + 1;
     let most_aircraft_rings = rings_needed(&frame, centre, [0.0, 0.0], AIRCRAFT_REACH_M) + 1;
-    let mut ground_rings = most_ground_rings - 1;
-    let mut aircraft_rings = most_aircraft_rings - 1;
+    let ground_rings = most_ground_rings - 1;
+    let aircraft_rings = most_aircraft_rings - 1;
     let rings: Vec<OnceCell<RingFiles>> = (0..=most_ground_rings.max(most_aircraft_rings))
         .map(|_| OnceCell::new())
         .collect();
@@ -171,8 +179,6 @@ pub fn answer(
     let (mut candidate_seconds, mut evaluate_seconds) = (0.0f64, 0.0f64);
     let mut station: Option<Station> = None;
     let mut aircraft_events = None;
-    let mut building: Option<BuildingClick> = None;
-    let mut enclosing_footprint: Option<crate::obstacles::Footprint> = None;
     let mut attributes = Attributes::default();
     let mut ring = 0;
     while ring < ground_rings.max(aircraft_rings) {
@@ -305,53 +311,19 @@ pub fn answer(
         }
         obstacles.insert_all(ring_obstacles);
         if ring == 1 {
-            enclosing_footprint = obstacles.enclosing_building([0.0, 0.0])?;
-        }
-        let enclosing = if ring == 1 {
-            enclosing_footprint.as_ref()
-        } else {
-            None
-        };
-        let facade_receivers = match enclosing {
-            Some(footprint) => obstacles.facade_receivers(footprint)?,
-            None => Vec::new(),
-        };
-        if let Some(footprint) = enclosing
-            && facade_receivers.is_empty()
-        {
-            // No exposed façade: the building is not assessed.
-            let click = BuildingClick {
-                footprint_id: footprint.id,
-                height_m: footprint.height_m,
-                receivers: 0,
-                facade: None,
-            };
-            return empty_answer(
-                lat,
-                lon,
-                frame,
-                &ground,
-                click,
-                &selections,
-                &unmodelled,
-                (reads, bytes, read_seconds, started),
-                emit,
-            );
-        }
-        if ring == 1 {
-            let first = facade_receivers
-                .first()
-                .map_or([0.0; 2], |receiver| receiver.position);
-            let (mut low, mut high) = (first, first);
-            for receiver in &facade_receivers {
-                for axis in 0..2 {
-                    low[axis] = low[axis].min(receiver.position[axis]);
-                    high[axis] = high[axis].max(receiver.position[axis]);
-                }
+            if let Some(footprint) = obstacles.enclosing_building([0.0, 0.0])? {
+                return answer_building(
+                    release,
+                    (lat, lon),
+                    frame,
+                    read,
+                    footprint,
+                    options,
+                    (reads, bytes, read_seconds, started),
+                    emit,
+                );
             }
-            obstacles.prepare_reflection_coverage(low, high)?;
-        }
-        if ring == 1 && enclosing.is_none() {
+            obstacles.prepare_reflection_coverage([0.0, 0.0], [0.0, 0.0])?;
             station = Some(Station {
                 position: [0.0, 0.0],
                 altitude_m: ground.at([0.0, 0.0])?.height_m + RECEIVER_HEIGHT_M,
@@ -359,23 +331,10 @@ pub fn answer(
                 reflection_db: obstacles.reflection_db([0.0, 0.0], None)?,
             });
         }
-        // Before a building's façade is chosen the candidates are collected around the click,
-        // wide enough for any of its façades, and bounded again at the chosen one.
-        let (collect_at, reach, reflection_db) = match station {
-            Some(station) => (station.position, GROUND_REACH_M, station.reflection_db),
-            None => (
-                [0.0, 0.0],
-                GROUND_REACH_M
-                    + facade_receivers
-                        .iter()
-                        .map(|facade| facade.position[0].hypot(facade.position[1]))
-                        .fold(0.0, f64::max),
-                0.0,
-            ),
-        };
+        let station = station.expect("chosen after the first read");
         let collect_gain = receiver_bound(
             weather.favourable.maximum(),
-            reflection_db,
+            station.reflection_db,
             weather.alpha_db_per_km,
         );
         let collected: Vec<Result<TileCandidates, String>> = ring_sources
@@ -386,8 +345,8 @@ pub fn answer(
                     *tile,
                     (ring as u16, *tile_index as u16),
                     &ground.frame,
-                    collect_at,
-                    reach,
+                    station.position,
+                    GROUND_REACH_M,
                     &collect_gain,
                 )
             })
@@ -397,64 +356,11 @@ pub fn answer(
             let list = attributes.push(tile_attributes);
             for mut candidate in candidates {
                 candidate.attribute.list = list;
-                if enclosing_footprint.as_ref().is_some_and(|footprint| {
-                    is_own_home_plant(
-                        footprint,
-                        &attributes[candidate.attribute],
-                        candidate.ends_m[0],
-                        &obstacles,
-                    )
-                }) {
-                    continue;
-                }
                 selections[candidate.layer as usize].pending.push(candidate);
             }
         }
         candidate_seconds += candidates_started.elapsed().as_secs_f64();
         let evaluate_started = std::time::Instant::now();
-        if let Some(footprint) = enclosing {
-            let everything: Vec<&Candidate> = selections
-                .iter()
-                .flat_map(|selection| selection.pending.iter())
-                .collect();
-            let facade = loudest_facade(
-                footprint,
-                &facade_receivers,
-                &everything,
-                &attributes,
-                &ground,
-                &obstacles,
-                weather,
-            )?;
-            building = Some(BuildingClick {
-                footprint_id: footprint.id,
-                height_m: footprint.height_m,
-                receivers: facade_receivers.len(),
-                facade: Some(facade),
-            });
-            let chosen = Station {
-                position: facade.position,
-                altitude_m: facade.altitude_m,
-                weather,
-                reflection_db: facade.reflection_db,
-            };
-            let gain = receiver_bound(
-                weather.favourable.maximum(),
-                chosen.reflection_db,
-                weather.alpha_db_per_km,
-            );
-            for selection in &mut selections {
-                selection.pending.retain_mut(|candidate| {
-                    candidate.bound_at(chosen.position, &attributes[candidate.attribute], &gain)
-                });
-            }
-            ground_rings = rings_needed(&frame, centre, chosen.position, GROUND_REACH_M)
-                .min(most_ground_rings);
-            aircraft_rings = rings_needed(&frame, centre, chosen.position, AIRCRAFT_REACH_M)
-                .min(most_aircraft_rings);
-            station = Some(chosen);
-        }
-        let station = station.expect("chosen after the first read");
         if aircraft_events.is_none() {
             let (events, event_reads, event_bytes) = crate::aircraft::events::events_at(
                 &release.year_root,
@@ -548,10 +454,9 @@ pub fn answer(
         // The asked source's pieces, each evaluated with certainty, so its sound path lists all.
         if !options.source.is_empty() {
             for selection in &mut selections {
-                let (asked, rest): (Vec<Candidate>, Vec<Candidate>) =
-                    std::mem::take(&mut selection.pending)
-                        .into_iter()
-                        .partition(|candidate| options.source.contains(&candidate.group_key));
+                let (asked, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut selection.pending)
+                    .into_iter()
+                    .partition(|candidate| options.source.contains(&candidate.group_key));
                 selection.pending = rest;
                 selection.evaluate_kept(asked, &evaluation, &attributes)?;
             }
@@ -710,17 +615,8 @@ pub fn answer(
                         .collect()
                 };
                 let read: Vec<&RingFiles> = rings.iter().filter_map(OnceCell::get).collect();
-                let excluded_home = enclosing_footprint
-                    .as_ref()
-                    .map(|footprint| (footprint, &obstacles));
-                let lines = whole_lines(
-                    &read,
-                    &frame,
-                    &keys,
-                    station.position,
-                    GROUND_REACH_M,
-                    excluded_home,
-                )?;
+                let lines =
+                    whole_lines(&read, &frame, &keys, station.position, GROUND_REACH_M, None)?;
                 let parts = rows.iter_mut().flat_map(|row| row.parts.iter_mut());
                 for (part, lines) in parts.zip(lines) {
                     part.lines = lines;
@@ -744,6 +640,14 @@ pub fn answer(
             (reads, bytes) = (reads + track_files, bytes + track_bytes);
             read_seconds += read_started.elapsed().as_secs_f64();
         }
+        let surroundings_out = if last_ring {
+            match &options.surroundings {
+                Some(archives) => surroundings::compute(&frame, &obstacles, None, archives)?,
+                None => None,
+            }
+        } else {
+            None
+        };
         let (fine_tiles, fine_bytes) = ground.fine_read();
         let update = Update {
             partial: !last_ring,
@@ -758,7 +662,8 @@ pub fn answer(
             receiver_altitude_m: station.altitude_m,
             reflection_db: station.reflection_db,
             weather: last_ring.then_some(weather),
-            building,
+            building: None,
+            surroundings: surroundings_out,
             layers,
             rows,
             flights: listed_flights,

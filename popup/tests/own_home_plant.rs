@@ -65,7 +65,7 @@ fn building_attr(
 }
 
 struct ClickResult {
-    bearing: Option<f64>,
+    receivers: Option<usize>,
     building_energy: f64,
     road_energy: f64,
     industry_energy: f64,
@@ -85,6 +85,7 @@ fn click_at(release: &Release, east_m: f64, north_m: f64) -> ClickResult {
             exact: true,
             source: Vec::new(),
             piece: None,
+            surroundings: None,
         },
         &mut |update| {
             let energy_of = |layer: Layer| {
@@ -100,10 +101,7 @@ fn click_at(release: &Release, east_m: f64, north_m: f64) -> ClickResult {
                 }
             }
             result = Some(ClickResult {
-                bearing: update
-                    .building
-                    .and_then(|b| b.facade)
-                    .map(|f| f.outward_bearing_deg),
+                receivers: update.building.map(|b| b.receivers),
                 building_energy: energy_of(Layer::Building),
                 road_energy: energy_of(Layer::Road),
                 industry_energy: energy_of(Layer::Industry),
@@ -236,11 +234,7 @@ fn a_home_excludes_its_own_plant_at_its_facade_while_keeping_external_sources() 
 
     let release = Release::open(&root, "2026").unwrap();
     let inside = click_at(&release, 0.0, 0.0);
-    let bearing = inside.bearing.expect("inside home H");
-    assert!(
-        (bearing - 90.0).abs() < 1.0,
-        "east road should win over excluded west own plant, got bearing {bearing}"
-    );
+    assert!(inside.receivers.is_some_and(|n| n > 0), "inside home H");
     assert!(
         !inside.contributor_keys.contains(&101),
         "own ring-1 home plant must be excluded"
@@ -259,7 +253,7 @@ fn a_home_excludes_its_own_plant_at_its_facade_while_keeping_external_sources() 
 
     // Outdoors west of H: H's own home plant IS heard, and H screens the east road behind it.
     let outside_west = click_at(&release, -18.0, 0.0);
-    assert!(outside_west.bearing.is_none());
+    assert!(outside_west.receivers.is_none());
     assert!(
         outside_west.contributor_keys.contains(&101),
         "outdoor click beside home H must still hear H's plant"
@@ -318,7 +312,7 @@ fn non_home_buildings_keep_their_own_plant_at_their_facade() {
 
     let release = Release::open(&root, "2026").unwrap();
     let inside = click_at(&release, 0.0, 0.0);
-    assert!(inside.bearing.is_some());
+    assert!(inside.receivers.is_some_and(|n| n > 0));
     assert!(inside.contributor_keys.contains(&201));
     assert!(inside.contributor_keys.contains(&202));
     assert!(inside.building_energy > 0.0);
@@ -407,7 +401,7 @@ fn multi_part_home_excludes_only_its_own_part_and_courtyard_home_still_excludes_
     let release = Release::open(&root, "2026").unwrap();
     // Click inside Home A: keeps B's piece of group 301 (1 point highlighted, not 2!).
     let in_a = click_at(&release, -30.0, 0.0);
-    assert!(in_a.bearing.is_some());
+    assert!(in_a.receivers.is_some_and(|n| n > 0));
     assert!(
         in_a.contributor_keys.contains(&301),
         "Home A must still hear Home B's piece of multi-part record 10"
@@ -426,7 +420,7 @@ fn multi_part_home_excludes_only_its_own_part_and_courtyard_home_still_excludes_
     // Click inside the north wing of single-part courtyard home 11 at (0, -51) (tile y grows south):
     // its centroid plant at (0, +60 steps = -60 m north) inside the courtyard hole must still be excluded!
     let in_courtyard_home = click_at(&release, 0.0, -51.0);
-    assert!(in_courtyard_home.bearing.is_some());
+    assert!(in_courtyard_home.receivers.is_some_and(|n| n > 0));
     assert!(
         !in_courtyard_home.contributor_keys.contains(&302),
         "single-part courtyard home must exclude its own centroid source inside the courtyard"

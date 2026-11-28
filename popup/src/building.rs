@@ -37,15 +37,13 @@ pub struct Facade {
     pub reflection_db: f64,
 }
 
-/// The building a click stands in and where it is answered.
+/// The building a click stands in.
 #[derive(Clone, Copy, Debug)]
 pub struct BuildingClick {
     pub footprint_id: u64,
     pub height_m: f64,
-    /// Exposed façade receivers of the building.
+    /// Exposed façade receivers of the building (0: not assessed).
     pub receivers: usize,
-    /// `None`: no façade is exposed and the building is not assessed.
-    pub facade: Option<Facade>,
 }
 
 /// A façade receiver standing at `receiver`, as the evaluation sees it.

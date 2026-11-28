@@ -232,11 +232,11 @@ test('desktop: an error line replaces the partial answer, a new click aborts the
   await expect(page.locator('[data-testid="detail-popup-skeleton"]:visible')).toBeVisible()
 })
 
-// Inside a building the popup shows the level at the building's loudest façade receiver; where
-// that receiver is reads in the detailed calculation, not above the sources, with the levels
+// Inside a building the popup shows the wall-length-weighted mean over every exposed façade
+// receiver; that count reads in the detailed calculation, not above the sources, with the levels
 // exceeded in each period. The weather's hover leads to the About section that tells how to read
 // its tables, opened on that section.
-test('desktop: the detailed calculation tells the façade receiver, the percentile levels and how to read the weather', async ({ page }) => {
+test('desktop: the detailed calculation tells the façade receivers, the percentile levels and how to read the weather', async ({ page }) => {
   await installHermeticMap(page, POINT)
   await page.goto(mapUrl(POINT))
   const { x, y } = await canvasCenter(page)
@@ -245,7 +245,6 @@ test('desktop: the detailed calculation tells the façade receiver, the percenti
   const building = {
     id: '011400ad000668eb',
     height_m: 29,
-    facade: { bearing_deg: 140, index: 2, receiver: [POINT.lat, POINT.lng + 0.0001] as [number, number] },
     facade_receivers: 12,
     storeys: 8,
   }
@@ -258,7 +257,7 @@ test('desktop: the detailed calculation tells the façade receiver, the percenti
   await expect(page.locator('[data-testid="building-exposure"]')).toHaveCount(0)
   await page.locator('[data-testid="calculation-toggle"]:visible').click()
   const calculation = page.locator('[data-testid="calculation"]:visible')
-  await expect(calculation).toContainText(/Façade\s*facing SE, loudest of 12 façade points/)
+  await expect(calculation).toContainText(/Façades\s*mean of 12 façade points/)
   const periods = calculation.getByRole('table').filter({ hasText: 'Sone' })
   await expect(periods.locator('tbody tr td:first-child')).toHaveText(['Day (07–19)', 'Evening (19–23)', 'Night (23–07)'])
   const percentiles = calculation.getByRole('table').filter({ hasText: 'Percentile levels' })

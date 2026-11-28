@@ -111,7 +111,7 @@ export interface Contributor {
   heard?: { per_hour: { day: number; evening: number; night: number }; steady: boolean }
 }
 
-/** The façade receiver a building click is answered at. */
+/** One façade receiver of a building, e.g. the wall where an opened row's segments are evaluated. */
 export interface FacadeReceiver {
   /** The façade's outward direction, degrees clockwise from north. */
   bearing_deg: number
@@ -121,16 +121,22 @@ export interface FacadeReceiver {
   receiver: [number, number]
 }
 
-/** A click inside a building answers for its loudest façade receiver. The answer keeps gaining
- *  fields; the popup lists the ones it has no words for by name. */
+/** A click inside a building answers as the wall-length-weighted mean of every exposed façade
+ *  receiver. */
 export interface BuildingAnswer {
   id: string
   height_m: number
-  /** The loudest façade receiver; null when no façade is exposed (the building is not assessed). */
-  facade?: FacadeReceiver | null
-  /** Exposed façade receivers compared. */
-  facade_receivers?: number
+  /** Exposed façade receivers averaged (0 when the building has no exposed façade). */
+  facade_receivers: number
   [field: string]: unknown
+}
+
+/** Outdoor noise within `radius_m` (200 m), weighted linearly across 10 m rings from the clicked
+ *  point or the building's boundary, with indoor cells masked out. */
+export interface PopupSurroundings {
+  radius_m: number
+  nden_sone: number | null
+  lden: Level
 }
 
 /** A line of a flight's track: its points as [lat, lon]. */
@@ -231,6 +237,8 @@ export interface SegmentFan {
 export interface PieceArrival {
   pieces: number
   edges: { edge: 'open' | 'buildings' | 'terrain', share: number, screening_db: number }[]
+  /** On a building click, the single wall where this source is loudest. */
+  facade?: FacadeReceiver
 }
 
 /** One of an opened row's loudest pieces (asked with `source=`). */
@@ -292,6 +300,8 @@ export interface PopupUpdate {
    *  the air's absorption per octave band, 63 Hz to 8 kHz (dB/km). */
   weather?: { favourable_percent: number[][], alpha_db_per_km: number[] } | null
   building: BuildingAnswer | null
+  /** Outdoor surroundings within 200 m (final update, when matching heatmap tiles exist). */
+  surroundings?: PopupSurroundings | null
   total_lden: Level
   total: PeriodLevels
   sources: LayerLevels[]

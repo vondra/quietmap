@@ -33,7 +33,7 @@ Each source layer â€” roads, railways, aircraft, ships, industrial, buildings â€
 
 ## In depth
 
-Five pages, each from the simple to the exact, down to the code:
+Six pages, each from the simple to the exact, down to the code:
 
 - [Data sources](/about/data-sources): where every number comes from, and what is counted or
   estimated in your country.
@@ -43,6 +43,7 @@ Five pages, each from the simple to the exact, down to the code:
   [what the weather does to it](/about/noise-at-a-point#the-weather).
 - [The noise map](/about/the-noise-map): what the colours mean, and how they are painted.
 - [Validation](/about/validation): how close the model comes to real measurements.
+- [HTTP API and tiles](/about/api): query `/api/popup` and read the painted map tiles.
 
 ## FAQ
 

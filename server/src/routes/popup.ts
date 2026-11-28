@@ -4,10 +4,16 @@
 // per update (application/x-ndjson), each line flushed as `qm-popup` writes it. A failed
 // computation ends the stream with one line `{"error": "..."}`; the updates before it are
 // incomplete and must not be shown as the level.
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import type { FastifyInstance } from 'fastify'
 import { EXPENSIVE_ROUTE_RATE_LIMIT } from '../rate-limit.ts'
-import type { PopupRequest, PopupRunner } from '../popup-runner.ts'
+import type { PopupRequest, PopupRunner, SurroundingsArchives } from '../popup-runner.ts'
+import {
+  ManifestMissingError,
+  manifestBaseZoom,
+  readValidatedPmtilesManifest,
+} from './heatmap-manifest.ts'
 import { coordinate, MAX_LATITUDE, wrappedLongitude } from '../../../frontend/src/lib/coordinates.ts'
 
 /** An opened row's parts: one to 32 group ids of 16 hex digits. */
@@ -41,9 +47,37 @@ export function parsePopupQuery(
   }
 }
 
+/** Resolves immutable per-layer heatmap archives from the published manifest when its year matches. */
+async function resolveSurroundings(
+  tilesDir: string | undefined,
+  year: string,
+  log: FastifyInstance['log'],
+): Promise<SurroundingsArchives | undefined> {
+  if (!tilesDir) return undefined
+  try {
+    const manifest = await readValidatedPmtilesManifest(tilesDir, year)
+    const ndenFile = manifest.layers?.total?.file
+    if (typeof ndenFile !== 'string') return undefined
+    const ldenFile = manifest.layers?.['lden-total']?.file
+    return {
+      zoom: manifestBaseZoom(manifest),
+      nden: join(tilesDir, ndenFile),
+      ...(typeof ldenFile === 'string' ? { lden: join(tilesDir, ldenFile) } : {}),
+    }
+  } catch (error) {
+    if (error instanceof ManifestMissingError) return undefined
+    const message = error instanceof Error ? error.message : String(error)
+    // A manifest published for another year is expected on multi-year trees until each year is painted.
+    if (!message.includes(' is for year ')) {
+      log.warn({ err: error, year }, 'surroundings manifest unavailable')
+    }
+    return undefined
+  }
+}
+
 export async function popupRoutes(
   app: FastifyInstance,
-  { runner, years }: { runner: PopupRunner; years: readonly string[] },
+  { runner, years, tilesDir }: { runner: PopupRunner; years: readonly string[]; tilesDir?: string },
 ): Promise<void> {
   app.get<{ Querystring: { lat?: string; lon?: string; year?: string; source?: string; piece?: string } }>('/api/popup', {
     // Never compressed: a compressor holds lines back until its buffer fills.
@@ -54,9 +88,11 @@ export async function popupRoutes(
   }, async (request, reply) => {
     const parsed = parsePopupQuery(request.query, years)
     if (typeof parsed === 'string') return reply.code(400).send({ error: parsed })
+    const surroundings = parsed.source ? undefined : await resolveSurroundings(tilesDir, parsed.year, request.log)
+    const popupRequest: PopupRequest = surroundings ? { ...parsed, surroundings } : parsed
 
     const stream = new PassThrough()
-    const cancel = runner.submit(parsed, {
+    const cancel = runner.submit(popupRequest, {
       onLine: (line) => {
         if (!stream.destroyed) stream.write(`${line}\n`)
       },

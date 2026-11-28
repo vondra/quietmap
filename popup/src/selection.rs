@@ -25,10 +25,10 @@ use tiles::sources::Layer;
 /// The omitted energy may reach this fraction of the evaluated energy: 0.1 dB.
 pub const OMITTED_ENERGY_FRACTION: f64 = 0.023_292_992_280_754_13;
 /// The fewest candidates one round evaluates per layer, so the pool stays busy.
-const MINIMUM_BATCH: usize = 16;
+pub(crate) const MINIMUM_BATCH: usize = 16;
 /// When the proven rule would take a layer's evaluations in one call past this, the rest of the
 /// layer is sampled.
-const PROVEN_ROUND_LIMIT: usize = 1_024;
+pub(crate) const PROVEN_ROUND_LIMIT: usize = 1_024;
 
 /// One layer's account across the rings.
 pub struct LayerSelection {
@@ -115,7 +115,7 @@ impl LayerSelection {
     }
 
     /// Adds one evaluated piece to the certain energy and its contributor group.
-    fn add(&mut self, candidate: &Candidate, received: &Received) {
+    pub(crate) fn add(&mut self, candidate: &Candidate, received: &Received) {
         let energy = period_sums(&received.bands);
         self.evaluated += 1;
         self.covered += 1;
@@ -145,7 +145,7 @@ impl LayerSelection {
         Ok(())
     }
 
-    fn add_spectrum(&mut self, bands: &Bands) {
+    pub(crate) fn add_spectrum(&mut self, bands: &Bands) {
         for (total, period) in self.spectrum.iter_mut().zip(bands) {
             for (sum, value) in total.iter_mut().zip(period) {
                 *sum += value;
@@ -205,7 +205,7 @@ pub fn loudest_pieces(pieces: &mut Vec<([[f64; 2]; 2], f64)>) {
 }
 
 /// Ascending bound, ties broken by the source itself so every run evaluates in the same order.
-fn evaluation_order(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {
+pub(crate) fn evaluation_order(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {
     a.order
         .total_cmp(&b.order)
         .then(a.attribute.list.cmp(&b.attribute.list))

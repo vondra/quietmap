@@ -111,8 +111,10 @@ pub struct Update<'u> {
     /// The place's weather (the final update's): favourable propagation by period and direction,
     /// and the air's absorption.
     pub weather: Option<physics::weather::PlaceWeather>,
-    /// The building the click stands in, and its chosen façade.
+    /// The building the click stands in.
     pub building: Option<BuildingClick>,
+    /// Outdoor surroundings mean out to 200 m (final update, when heatmap archives are supplied).
+    pub surroundings: Option<crate::surroundings::Surroundings>,
     pub layers: Vec<LayerAnswer>,
     /// The visitor's list, its rows.
     pub rows: Vec<crate::rows::Row>,
@@ -215,6 +217,7 @@ pub fn empty_answer(
     click: BuildingClick,
     selections: &[LayerSelection],
     unmodelled: &[tiles::unmodelled::NearbySite],
+    surroundings: Option<crate::surroundings::Surroundings>,
     (reads, bytes, read_seconds, started): (usize, u64, f64, std::time::Instant),
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -235,6 +238,7 @@ pub fn empty_answer(
         reflection_db: 0.0,
         weather: None,
         building: Some(click),
+        surroundings,
         layers: layer_answers(selections),
         rows: Vec::new(),
         flights: Vec::new(),

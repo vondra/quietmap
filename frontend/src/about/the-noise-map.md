@@ -109,7 +109,9 @@ removes it. A place without a quote is excluded by a price limit. The quiet filt
 where the noise map has no value; clicking the map still calculates noise at that point.
 
 The noise filter reads the map at its finest resolution, even when zoomed out. It describes outdoor
-noise averaged over the year, not the room or the dates of the stay. Open a stay for the detailed
+noise averaged over the year, not the room or the dates of the stay. Until a square is repainted
+with the building-mean painter, a stay pin inside a building reads that building's earlier
+loudest-façade tile colour. Open a stay for the detailed
 calculation at its point. The offers returned for each view are a selection, not a complete list.
 
 ## How close it comes to the popup
@@ -183,7 +185,11 @@ at least 1 sone for roads, 0.70 % for railways, 1.67 % for industry and 3.81 % f
 ## How it is painted
 
 The map is painted ahead of time from the popup's data and physics, at pixels 6 m apart in London.
-A pixel inside a building shows the building's loudest façade, as the popup does.
+While the popup now answers a click inside a building with the wall-length-weighted mean of every
+exposed façade, already painted squares still colour each building by its loudest façade until those
+squares are repainted. Quiet zones and the places-to-stay noise filter read the painted map colour,
+so buildings on older squares keep their loudest-façade level there meanwhile; outdoor surroundings
+mask buildings out and stay valid across the transition.
 
 <details>
 <summary>How a tile is painted</summary>

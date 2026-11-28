@@ -6,34 +6,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tiles::sources::Layer;
 
-pub const TILE_PX: usize = 512;
-pub const HEADER: [u8; 5] = *b"HM3 \x07";
-
 pub use crate::hm3_square::{PaintedSquare, painted, read_nden, verify, write};
-
-/// The two quantities a square holds: Nden in half-phon cells, Lden in half-decibel cells.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Metric {
-    Nden,
-    Lden,
-}
-
-impl Metric {
-    fn header(self) -> [u8; 5] {
-        match self {
-            Self::Nden => HEADER,
-            Self::Lden => *b"HMD \x01",
-        }
-    }
-
-    /// A layer's archive name, `lden-road` beside `road`: one manifest names both quantities.
-    pub fn archive_layer(self, layer: &str) -> String {
-        match self {
-            Self::Nden => layer.to_string(),
-            Self::Lden => format!("lden-{layer}"),
-        }
-    }
-}
+pub use tiles::hm3::{HEADER, Metric, TILE_PX, decode_metric_tile, paeth_prediction};
 // Quality 10 preserves every cell with less encoding work than 11, at the cost of larger streams.
 const NDEN_BROTLI_QUALITY: u8 = 10;
 // Lden uses quality 9: the same cells for much less of the painter's processor, which bounds the run.
@@ -62,34 +36,6 @@ pub(crate) fn tiles_per_side(zoom: u32) -> Result<usize, String> {
     match zoom {
         12 | 13 => Ok(1 << (zoom - 12)),
         _ => Err("the painted zoom is 12 or 13".into()),
-    }
-}
-
-/// PNG's Paeth predictor, including its left/above/corner tie order (PNG specification, filter 4).
-fn paeth_prediction(cells: &[u8], at: usize) -> u8 {
-    let has_left_pixel = !at.is_multiple_of(TILE_PX);
-    let has_above_pixel = at >= TILE_PX;
-    let left = if has_left_pixel { cells[at - 1] } else { 0 };
-    let above = if has_above_pixel {
-        cells[at - TILE_PX]
-    } else {
-        0
-    };
-    let upper_left = if has_above_pixel && has_left_pixel {
-        cells[at - TILE_PX - 1]
-    } else {
-        0
-    };
-    let estimate = i16::from(left) + i16::from(above) - i16::from(upper_left);
-    let left_distance = (estimate - i16::from(left)).abs();
-    let above_distance = (estimate - i16::from(above)).abs();
-    let corner_distance = (estimate - i16::from(upper_left)).abs();
-    if left_distance <= above_distance && left_distance <= corner_distance {
-        left
-    } else if above_distance <= corner_distance {
-        above
-    } else {
-        upper_left
     }
 }
 
@@ -123,50 +69,6 @@ pub(crate) fn encode_metric_tile(
     let mut encoded = brotlic::CompressorWriter::with_encoder(encoder, Vec::new());
     encoded.write_all(&predicted).map_err(|e| e.to_string())?;
     encoded.into_inner().map_err(|e| e.to_string())
-}
-
-pub(crate) fn decode_metric_tile(
-    encoded: &[u8],
-    layer: usize,
-    metric: Metric,
-) -> Result<Vec<u8>, String> {
-    if layer > LAYERS {
-        return Err("unknown HM3 layer".into());
-    }
-    let expected = HEADER.len() + 1 + TILE_PX * TILE_PX;
-    let mut bytes = vec![0; expected + 1];
-    let (mut available_in, mut input_offset) = (encoded.len(), 0);
-    let (mut available_out, mut output_offset, mut written) = (bytes.len(), 0, 0);
-    let mut state = brotli::BrotliState::new(
-        brotli::HeapAlloc::default(),
-        brotli::HeapAlloc::default(),
-        brotli::HeapAlloc::default(),
-    );
-    let result = brotli::BrotliDecompressStream(
-        &mut available_in,
-        &mut input_offset,
-        encoded,
-        &mut available_out,
-        &mut output_offset,
-        &mut bytes,
-        &mut written,
-        &mut state,
-    );
-    // Buffered readers can consume trailing garbage; the streaming API proves the exact range.
-    if !matches!(result, brotli::BrotliResult::ResultSuccess)
-        || input_offset != encoded.len()
-        || output_offset != expected
-        || bytes[..HEADER.len()] != metric.header()
-        || bytes[HEADER.len()] as usize != layer
-    {
-        return Err("not this layer's HM3 tile".into());
-    }
-    bytes.truncate(expected);
-    bytes.drain(..HEADER.len() + 1);
-    for at in 0..bytes.len() {
-        bytes[at] = bytes[at].wrapping_add(paeth_prediction(&bytes, at));
-    }
-    Ok(bytes)
 }
 
 fn listed(path: &Path) -> Result<Vec<PathBuf>, String> {

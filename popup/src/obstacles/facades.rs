@@ -25,6 +25,8 @@ pub struct FacadeReceiver {
     pub position: [f64; 2],
     /// Outward normal of the façade, degrees clockwise from north.
     pub outward_bearing_deg: f64,
+    /// Exposed wall length represented by this receiver (m).
+    pub segment_m: f64,
 }
 
 impl Scene<'_> {
@@ -65,7 +67,7 @@ pub(super) fn facade_receiver_positions(
     if receivers.is_empty()
         && let Some(edge) = longest
     {
-        receivers.push(edge.receiver_at(0.5 * edge.length_m));
+        receivers.push(edge.receiver_at(0.5 * edge.length_m, edge.length_m));
     }
     receivers
 }
@@ -81,7 +83,7 @@ struct Edge {
 
 impl Edge {
     /// The receiver `along_m` from the edge start, 0.1 m along the right-hand (outward) normal.
-    fn receiver_at(&self, along_m: f64) -> FacadeReceiver {
+    fn receiver_at(&self, along_m: f64, segment_m: f64) -> FacadeReceiver {
         let t = along_m / self.length_m;
         let [dx, dy] = [self.end[0] - self.start[0], self.end[1] - self.start[1]];
         let outward = [dy / self.length_m, -dx / self.length_m];
@@ -91,6 +93,7 @@ impl Edge {
                 self.start[1] + t * dy + FACADE_RECEIVER_OFFSET_M * outward[1],
             ],
             outward_bearing_deg: outward[0].atan2(outward[1]).to_degrees().rem_euclid(360.0),
+            segment_m,
         }
     }
 }
@@ -186,6 +189,6 @@ fn place_along(polyline: &[Edge], resolution_m: f64, receivers: &mut Vec<FacadeR
             edge_start_m += polyline[edge_index].length_m;
             edge_index += 1;
         }
-        receivers.push(polyline[edge_index].receiver_at(at_m - edge_start_m));
+        receivers.push(polyline[edge_index].receiver_at(at_m - edge_start_m, interval_m));
     }
 }

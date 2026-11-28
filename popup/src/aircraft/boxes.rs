@@ -503,3 +503,150 @@ pub fn tile_energy(
     }
     answer
 }
+
+/// Exact per-receiver tile aircraft totals for a building's façade receivers: decodes each box,
+/// transforms its centroid and computes `box_passing` once, then evaluates exact `box_at` with
+/// every receiver's own `horizons`.
+pub struct ReceiverTileEnergy {
+    pub energy: [f64; PERIODS],
+    pub kinds: [f64; FLIGHT_KINDS],
+    pub passes: FlightPasses,
+    pub boxes: usize,
+}
+
+impl Default for ReceiverTileEnergy {
+    fn default() -> Self {
+        Self {
+            energy: [0.0; PERIODS],
+            kinds: [0.0; FLIGHT_KINDS],
+            passes: FlightPasses::default(),
+            boxes: 0,
+        }
+    }
+}
+
+pub fn tile_energy_many(
+    aircraft: &Aircraft<'_>,
+    tile: TileId,
+    frame: &LocalFrame,
+    receivers: &[AircraftReceiver],
+    horizons: &[impl ReceiverHorizons + Sync],
+) -> Vec<ReceiverTileEnergy> {
+    let count = receivers.len();
+    if count == 0 || aircraft.box_count() == 0 {
+        return (0..count).map(|_| ReceiverTileEnergy::default()).collect();
+    }
+    let area = ReceiverArea::from_points(receivers.iter().map(|r| (r.position, r.altitude_m)));
+    let impedance_gains: Vec<f64> = receivers
+        .iter()
+        .map(|r| energy(receiver_impedance_db(r.altitude_m)))
+        .collect();
+    let tile_m = [frame.east_m_per_unit, frame.north_m_per_unit];
+    const CHUNK: usize = 2_048;
+    let total_boxes = aircraft.box_count();
+    let chunks: Vec<Vec<ReceiverTileEnergy>> = (0..total_boxes.div_ceil(CHUNK))
+        .into_par_iter()
+        .map(|chunk_idx| {
+            let start = chunk_idx * CHUNK;
+            let end = (start + CHUNK).min(total_boxes);
+            let mut local: Vec<ReceiverTileEnergy> =
+                (0..count).map(|_| ReceiverTileEnergy::default()).collect();
+            for index in start..end {
+                let centroid = aircraft.box_centroid(index);
+                let global = tile.global(centroid);
+                let box_xy = frame.metres_of_steps([global.x as f64, global.y as f64]);
+                let gx = (area.low[0] - box_xy[0])
+                    .max(box_xy[0] - area.high[0])
+                    .max(0.0);
+                let gy = (area.low[1] - box_xy[1])
+                    .max(box_xy[1] - area.high[1])
+                    .max(0.0);
+                if gx.hypot(gy) > AIRCRAFT_REACH_M {
+                    continue;
+                }
+                let record = aircraft.aircraft_box(index);
+                let passing = box_passing(aircraft, &record, tile_m);
+                let group = record.place.group;
+                for rx in 0..count {
+                    let offset = [
+                        box_xy[0] - receivers[rx].position[0],
+                        box_xy[1] - receivers[rx].position[1],
+                    ];
+                    if offset[0].hypot(offset[1]) > AIRCRAFT_REACH_M {
+                        continue;
+                    }
+                    let (energy, sel) = box_at(
+                        &record,
+                        offset,
+                        receivers[rx].altitude_m,
+                        &horizons[rx],
+                        impedance_gains[rx],
+                    );
+                    let slot = &mut local[rx];
+                    slot.boxes += 1;
+                    for period in 0..PERIODS {
+                        let e = energy[period];
+                        slot.energy[period] += e;
+                        slot.passes.add_pass(period, e, passing[period]);
+                    }
+                    for kind in 0..FLIGHT_KINDS {
+                        let mut ksum = 0.0;
+                        for period in 0..PERIODS {
+                            let mut alone = [0.0; PERIODS];
+                            alone[period] = energy[period];
+                            let share = match (group, kind) {
+                                (Group::FixedWing, 0..=2) => {
+                                    sel.installation_fractions[period][kind]
+                                }
+                                (Group::Helicopter, 3) => 1.0,
+                                _ => 0.0,
+                            };
+                            ksum += share * lden_energy(&alone);
+                        }
+                        slot.kinds[kind] += ksum;
+                    }
+                }
+            }
+            local
+        })
+        .collect();
+    let mut out: Vec<ReceiverTileEnergy> =
+        (0..count).map(|_| ReceiverTileEnergy::default()).collect();
+    for chunk in chunks {
+        for (dst, src) in out.iter_mut().zip(chunk) {
+            dst.boxes += src.boxes;
+            for p in 0..PERIODS {
+                dst.energy[p] += src.energy[p];
+            }
+            dst.passes.add(&src.passes);
+            for k in 0..FLIGHT_KINDS {
+                dst.kinds[k] += src.kinds[k];
+            }
+        }
+    }
+    out
+}
+
+/// Top-10 flight LAmax bounds for one tile at a single receiver without re-evaluating box energies.
+pub fn tile_lamax_bounds(
+    aircraft: &Aircraft<'_>,
+    tile: TileId,
+    frame: &LocalFrame,
+    receiver: AircraftReceiver,
+) -> Vec<(usize, f64)> {
+    let impedance_db = receiver_impedance_db(receiver.altitude_m);
+    let area = ReceiverArea::of(receiver);
+    (0..aircraft.box_count())
+        .into_par_iter()
+        .with_min_len(1_024)
+        .filter_map(|index| {
+            let offset = centroid_offset_m(aircraft.box_centroid(index), tile, frame, receiver);
+            if offset[0].hypot(offset[1]) > AIRCRAFT_REACH_M {
+                return None;
+            }
+            let place = aircraft.box_place(index);
+            lamax_bound(aircraft, (tile, index), &place, frame, area, impedance_db)
+                .map(|bound| (index, bound))
+        })
+        .collect()
+}

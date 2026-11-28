@@ -2,6 +2,12 @@
 // them, and every child killed as soon as its request goes away or it runs too long.
 import { spawn } from 'node:child_process'
 
+export interface SurroundingsArchives {
+  zoom: number
+  nden: string
+  lden?: string
+}
+
 export interface PopupRequest {
   year: string
   lat: number
@@ -10,6 +16,8 @@ export interface PopupRequest {
   source?: string[]
   /** Of that source, only its piece of this rank (loudest first) with every ray's ground. */
   piece?: number
+  /** Year-matched heatmap archives for the 200 m outdoor surroundings mean. */
+  surroundings?: SurroundingsArchives
 }
 
 export interface PopupRunHandlers {
@@ -46,6 +54,13 @@ export function popupArguments(preparedDir: string, request: PopupRequest): stri
     '--lon', String(request.lon),
     ...(request.source ? ['--source', request.source.join(',')] : []),
     ...(request.piece !== undefined ? ['--piece', String(request.piece)] : []),
+    ...(request.surroundings
+      ? [
+        '--surroundings-nden', request.surroundings.nden,
+        ...(request.surroundings.lden ? ['--surroundings-lden', request.surroundings.lden] : []),
+        '--surroundings-zoom', String(request.surroundings.zoom),
+      ]
+      : []),
   ]
 }
 
