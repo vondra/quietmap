@@ -55,7 +55,7 @@ much less about quiet roads. The national table does not identify each microphon
 height or window correction.
 
 In Zurich, the four points use the mast positions in [Empa's survey, table 12](https://www.aramis.admin.ch/Default?DocumentID=70193&Load=true).
-Three fall on buildings, where the map uses a façade. The airport's [December 2024 bulletin](https://media.flughafen-zuerich.ch/-/jssmedia/airport/portal/dokumente/das-unternehmen/politics-and-responsibility/noise-and-sound-insulation/2412_lrmbulletin_dezember.pdf)
+Three fall on buildings; there we compare at the building's loudest façade. The airport's [December 2024 bulletin](https://media.flughafen-zuerich.ch/-/jssmedia/airport/portal/dokumente/das-unternehmen/politics-and-responsibility/noise-and-sound-insulation/2412_lrmbulletin_dezember.pdf)
 shows the sites and lists 9 to 12 months of daytime readings per mast during equipment replacement.
 
 ## Poland's road-noise register
@@ -93,10 +93,11 @@ For the same hours, 06:00–22:00, the 2026 map gives 64.4 dB. [GIOŚ field repo
 <summary>Two nearby monitoring points in Gdańsk</summary>
 
 In 2020 the reported night levels on Słowackiego Street were 53.2 dB at
-[number 253](/#lat=54.38515&lng=18.429874&z=18&d=54.38515,18.429874&m=lden&calc=1)
+[number 253](/#lat=54.3851177&lng=18.42999&z=18&d=54.3851177,18.42999&m=lden&calc=1)
 and 69.1 dB at [253D](/#lat=54.385109&lng=18.429993&z=18&d=54.385109,18.429993&m=lden&calc=1).
-The links open at 69.5 and 70.8 dB Lden. The published coordinates are 9 m apart. The first falls inside a mapped building, so the map
-calculates at its loudest façade, about 1 m from the second point. To estimate 22:00–06:00 we
+The links open at 69.5 and 70.8 dB Lden. The published coordinates are 9 m apart. The first falls inside a mapped building. A click
+inside a building answers the mean of its façades, and a microphone hangs on one, so we compare at the building's loudest façade,
+about 1 m from the second point; the first link opens there. To estimate 22:00–06:00 we
 combine one hour at the map's evening level with seven at its night level. This gives 61.8 and
 63.4 dB from all mapped sources, including aircraft. Roads alone give 60.8 and 61.2 dB.
 The register gives the campaign purpose as “other”. The method, height and mounting position at
