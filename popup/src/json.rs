@@ -452,7 +452,10 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         line["surroundings"] = json!({
             "radius_m": surroundings.radius_m,
             "nden_sone": surroundings.nden_sone.map(sone),
-            "lden": surroundings.lden_energy.map(level).unwrap_or(Value::Null),
+            "lden": surroundings
+                .lden_energy
+                .map(|value| if value > 0.0 { level(value) } else { json!(0.0) })
+                .unwrap_or(Value::Null),
         });
     }
     if !update.unmodelled.is_empty() {

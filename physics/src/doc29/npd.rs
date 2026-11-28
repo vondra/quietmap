@@ -154,6 +154,14 @@ impl NpdPosition {
     }
 }
 
+/// Unabsorbed NPD level (dB) of `curve` at `slant_m`, using Doc 29 log-distance interpolation
+/// clamped at [`NPD_NEAREST_SLANT_M`] (100 ft) and spherical spreading past [`NPD_LAST_DISTANCE_M`]
+/// (zero tail absorption, so the result is an upper bound for box ceiling ranking).
+pub fn npd_ceiling_db(curve: &[f64; NPD_DISTANCES], slant_m: f64) -> f64 {
+    let position = NpdPosition::at(slant_m);
+    position.level(curve, 0.0)
+}
+
 /// The tail's absorption alpha (dB/m) of a SEL curve (dev4): after removing spherical divergence
 /// from its last three distances, the least-squares slope of the residual in metres, floored at
 /// 0. It reproduces the curve's own tail and is not an ISO 9613-1 coefficient; LAmax shares the

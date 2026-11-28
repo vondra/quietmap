@@ -1,13 +1,19 @@
 //! A clicked place: one outdoor receiver of weight 1, or every exposed façade receiver of an
 //! enclosing building anchored to its physical exterior on the global step lattice.
 
+pub(crate) mod complete_wall;
 pub(crate) mod io;
+pub(crate) mod outdoor;
 pub(crate) mod pilot;
+pub(crate) mod queue;
 pub(crate) mod reduce;
+pub(crate) mod ring;
 pub(crate) mod rows;
 pub(crate) mod sample;
 pub(crate) mod select;
+pub(crate) mod setup;
 pub(crate) mod stratify;
+pub(crate) mod stratify_plan;
 pub(crate) mod walls;
 
 use crate::aircraft::boxes::AIRCRAFT_REACH_M;
@@ -53,9 +59,9 @@ pub(crate) struct Place {
 }
 
 impl Place {
-    /// True for an ordinary outdoor click (1 receiver of weight 1 at the click origin).
-    pub fn is_single(&self) -> bool {
-        self.building.is_none() && self.receivers.len() == 1
+    /// True for an ordinary outdoor click (no enclosing building).
+    pub fn is_outdoor(&self) -> bool {
+        self.building.is_none()
     }
 
     /// Reproducible sampling seed for `ring` (click-based outdoors, exterior-based indoors).
@@ -69,7 +75,7 @@ impl Place {
 
     /// Minimum horizontal distance (m) from `tile` to the receiver bounding box.
     pub fn tile_gap_m(&self, tile: TileId) -> f64 {
-        if self.is_single() {
+        if self.is_outdoor() {
             return self.frame.tile_gap_m(tile, self.receivers[0].position);
         }
         let nw = self.frame.to_metres(Mercator {
@@ -92,7 +98,7 @@ impl Place {
 
     /// Rings needed around `self.centre` so every receiver reaches `reach_m`.
     pub fn rings_needed(&self, reach_m: f64) -> u32 {
-        if self.is_single() {
+        if self.is_outdoor() {
             return rings_needed(
                 &self.frame,
                 self.centre,

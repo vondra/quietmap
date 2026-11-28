@@ -232,3 +232,44 @@ fn screening_edge_rectangles_keep_walls_and_require_an_outdoor_sample() {
         });
     }
 }
+
+#[test]
+fn reframe_matches_fresh_scene_layout_and_queries() {
+    let mut stock = Stock::new();
+    stock.building(11, 14.0, &[square(12.0, -8.0, 15.0)]);
+    stock.building(12, 9.0, &[square(-40.0, 25.0, 10.0)]);
+    let files = stock.files();
+    let shifted_origin = stock.frame.to_mercator([37.5, -21.25]);
+    let shifted_frame = LocalFrame::at(shifted_origin);
+
+    let mut reframed = Scene::new(stock.frame);
+    reframed.insert_all(parsed(&files));
+    reframed.reframe(shifted_frame);
+
+    let mut fresh = Scene::new(shifted_frame);
+    fresh.insert_all(parsed(&files));
+
+    let lr = reframed.layout();
+    let lf = fresh.layout();
+    assert_eq!(lr.origin_cell, lf.origin_cell);
+    assert_eq!(lr.origin, lf.origin);
+    assert_eq!(lr.centre, lf.centre);
+    assert_eq!(lr.origin_cell_in_centre, lf.origin_cell_in_centre);
+    assert_eq!(lr.radius, lf.radius);
+    assert_eq!(lr.slots.len(), lf.slots.len());
+    for (a, b) in lr.slots.iter().zip(&lf.slots) {
+        assert_eq!(
+            a.as_ref().map(|s| (s.tile, s.offset)),
+            b.as_ref().map(|s| (s.tile, s.offset))
+        );
+    }
+    let probe = shifted_frame.to_metres(stock.frame.to_mercator([12.0, -8.0]));
+    assert_eq!(
+        reframed.enclosing_building_id(probe).unwrap(),
+        fresh.enclosing_building_id(probe).unwrap()
+    );
+    assert_eq!(
+        crossings_of(&reframed, [-80.0, -40.0], [60.0, 50.0]),
+        crossings_of(&fresh, [-80.0, -40.0], [60.0, 50.0])
+    );
+}

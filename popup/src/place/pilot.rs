@@ -12,7 +12,7 @@ use crate::percentiles::{Group, Line, Percentiles, Resolution, click_lines};
 use crate::place::Place;
 use crate::place::io::DisplayCache;
 use crate::place::select::PlaceLayer;
-use crate::place::walls::{PreparedRetained, pilot_wall_selections};
+use crate::place::walls::{PilotWallState, PreparedRetained, pilot_wall_selections};
 use crate::selection::LayerSelection;
 use crate::shares::{row_shares, row_shares_at_bin_db};
 use crate::update::{Contributor, all_contributors, listed};
@@ -44,24 +44,28 @@ pub(crate) struct ReducedBuilding {
     pub aircraft_share: f64,
     pub rest_share_base: f64,
     pub complete_walls: Vec<WallFinal>,
+    pub pilot_contributors: Vec<Contributor>,
     pub wall_weights: HashMap<usize, f64>,
     pub energy_override: Option<HashMap<u64, [f64; PERIODS]>>,
 }
 
-/// MAP-resolution loudness and share pilot computed at every wall `0..M-1`.
+/// MAP-resolution loudness, distribution and share pilot computed at every wall `0..M-1`.
 pub(crate) struct WallPilot {
     pub total_nden: f64,
     pub mean_sone: [f64; PERIODS],
+    pub distributions: [Distribution; PERIODS],
     pub layer_nden: [f64; 6],
     pub group_amount: BTreeMap<u64, f64>,
     pub group_energy: BTreeMap<u64, [f64; PERIODS]>,
+    pub group_displays: BTreeMap<u64, (crate::candidates::DisplayRef, Layer)>,
+    pub contributors: BTreeMap<u64, Contributor>,
     pub aircraft_amount: f64,
     pub rest_amount: f64,
 }
 
-pub(crate) fn finish_wall_from_sels(
+pub(crate) fn finish_wall(
     rx: usize,
-    sels: &[LayerSelection],
+    selections: &[LayerSelection],
     flight_energy: [f64; PERIODS],
     flight_passes: &FlightPasses,
     flight_spec_db: [f64; 24],
@@ -69,15 +73,15 @@ pub(crate) fn finish_wall_from_sels(
 ) -> Result<WallFinal, String> {
     let flight_lines = Line::flight_passes(flight_passes);
     let passes_fn = |g: &Group| cache.passes(g);
-    let (lines, steady) = click_lines(sels, &flight_lines, &passes_fn)?;
+    let (lines, steady) = click_lines(selections, &flight_lines, &passes_fn)?;
     let flight_sound = FlightSound {
         energy: flight_energy,
         spectrum_db: Some(flight_spec_db),
     };
-    let sounds = layer_sounds(sels);
+    let sounds = layer_sounds(selections);
     let place_curves = curves(&sounds, &flight_sound);
     let own_layer_curves = layer_curves(&sounds, &flight_sound);
-    let mut groups: Vec<Group> = sels
+    let mut groups: Vec<Group> = selections
         .iter()
         .flat_map(|s| s.contributors.values())
         .map(Contributor::group)
@@ -91,17 +95,17 @@ pub(crate) fn finish_wall_from_sels(
         &passes_fn,
         Resolution::CLICK,
     )?;
-    let mut heard: Vec<&Contributor> = all_contributors(sels).filter(|c| listed(c)).collect();
+    let mut heard: Vec<&Contributor> = all_contributors(selections).filter(|c| listed(c)).collect();
     heard.sort_unstable_by_key(|c| c.group_key);
-    let shares = row_shares(sels, &heard, (&lines, steady), &place_curves);
+    let shares = row_shares(selections, &heard, (&lines, steady), &place_curves);
     let mut group_shares = BTreeMap::new();
     for (c, s) in heard.iter().zip(shares.listed) {
         group_shares.insert(c.group_key, s);
     }
     let mut group_energies = BTreeMap::new();
     let mut contributors = BTreeMap::new();
-    for s in sels.iter().filter(|s| s.layer != Layer::Aircraft) {
-        for (&key, c) in &s.contributors {
+    for sel in selections.iter().filter(|s| s.layer != Layer::Aircraft) {
+        for (&key, c) in &sel.contributors {
             group_energies.insert(key, c.energy);
             contributors.insert(key, c.clone());
         }
@@ -137,9 +141,9 @@ pub(crate) fn build_wall_pilots(
     flight_spec_db: [f64; 24],
     attributes: &Attributes,
     cache: &DisplayCache<'_>,
-) -> Result<Vec<WallPilot>, String> {
-    let m = place.receivers.len();
-    let mut local_sels: Vec<Vec<LayerSelection>> = (0..m)
+) -> Result<(Vec<WallPilot>, Vec<Option<PilotWallState>>), String> {
+    let wall_count = place.receivers.len();
+    let mut pilot_states: Vec<PilotWallState> = (0..wall_count)
         .into_par_iter()
         .map(|rx| {
             pilot_wall_selections(
@@ -150,16 +154,17 @@ pub(crate) fn build_wall_pilots(
                 place,
                 &receivers[rx],
                 rx,
+                flight_energy[rx],
                 attributes,
             )
         })
         .collect::<Result<_, _>>()?;
 
-    let bldg_sounds: Vec<LayerSound> = layers
+    let building_sounds: Vec<LayerSound> = layers
         .iter()
-        .map(|l| {
-            let mut spec = l.mean_spectrum;
-            for (rx, sel) in l.receivers.iter().enumerate() {
+        .map(|layer| {
+            let mut spec = layer.mean_spectrum;
+            for (rx, sel) in layer.receivers.iter().enumerate() {
                 let w = place.receivers[rx].weight;
                 for (dst, src) in spec.iter_mut().zip(sel.spectrum) {
                     for (s, v) in dst.iter_mut().zip(src) {
@@ -168,59 +173,67 @@ pub(crate) fn build_wall_pilots(
                 }
             }
             LayerSound {
-                layer: l.layer,
-                energy: l.mean_energy(place),
+                layer: layer.layer,
+                energy: layer.mean_energy(place),
                 spectrum: spec,
             }
         })
         .collect();
-    let mean_fl_e: [f64; PERIODS] = std::array::from_fn(|p| {
+    let mean_flight_energy: [f64; PERIODS] = std::array::from_fn(|period| {
         place
             .receivers
             .iter()
             .enumerate()
-            .map(|(rx, r)| r.weight * flight_energy[rx][p])
+            .map(|(rx, r)| r.weight * flight_energy[rx][period])
             .sum()
     });
-    let bldg_fl = FlightSound {
-        energy: mean_fl_e,
+    let building_flight = FlightSound {
+        energy: mean_flight_energy,
         spectrum_db: Some(flight_spec_db),
     };
-    let bldg_curves = curves(&bldg_sounds, &bldg_fl);
-    let bldg_layer_curves = layer_curves(&bldg_sounds, &bldg_fl);
+    let building_curves = curves(&building_sounds, &building_flight);
+    let building_layer_curves = layer_curves(&building_sounds, &building_flight);
 
-    let far_floor: [[f64; PERIODS]; 6] = std::array::from_fn(|li| {
-        if li == Layer::Aircraft as usize || !wall_active[li] {
+    let mut pilot_means = [[0.0; PERIODS]; 6];
+    let far_deficit: [[f64; PERIODS]; 6] = std::array::from_fn(|li| {
+        if !wall_active[li] {
             return [0.0; PERIODS];
         }
         let target = layers[li].mean_energy(place);
         let mut pilot_mean = [0.0; PERIODS];
         for (rx, r) in place.receivers.iter().enumerate() {
-            let e = local_sels[rx][li].answer_energy();
+            let e = pilot_states[rx].selections[li].answer_energy();
             for p in 0..PERIODS {
                 pilot_mean[p] += r.weight * e[p];
             }
         }
+        pilot_means[li] = pilot_mean;
         std::array::from_fn(|p| (target[p] - pilot_mean[p]).max(0.0))
     });
-    for (rx, sels) in local_sels.iter_mut().enumerate() {
-        for (li, sel) in sels.iter_mut().enumerate() {
-            if li == Layer::Aircraft as usize {
-                sel.energy = flight_energy[rx];
-            } else if wall_active[li] {
-                sel.estimate = far_floor[li];
+    for state in &mut pilot_states {
+        for (li, sel) in state.selections.iter_mut().enumerate() {
+            if wall_active[li] {
+                let wall_e = sel.answer_energy();
+                sel.estimate = std::array::from_fn(|p| {
+                    if pilot_means[li][p] > 0.0 {
+                        far_deficit[li][p] * (wall_e[p] / pilot_means[li][p])
+                    } else {
+                        far_deficit[li][p]
+                    }
+                });
             }
         }
     }
 
-    local_sels
-        .into_par_iter()
+    let pilots: Vec<WallPilot> = pilot_states
+        .par_iter()
         .enumerate()
-        .map(|(rx, sels)| -> Result<WallPilot, String> {
+        .map(|(rx, state)| -> Result<WallPilot, String> {
+            let selections = &state.selections;
             let flight_lines = Line::flight_passes(&flight_passes[rx]);
             let passes_fn = |g: &Group| cache.passes(g);
-            let (lines, steady) = click_lines(&sels, &flight_lines, &passes_fn)?;
-            let sounds: Vec<LayerSound> = sels
+            let (lines, steady) = click_lines(selections, &flight_lines, &passes_fn)?;
+            let sounds: Vec<LayerSound> = selections
                 .iter()
                 .enumerate()
                 .map(|(li, s)| LayerSound {
@@ -229,11 +242,11 @@ pub(crate) fn build_wall_pilots(
                     spectrum: if s.spectrum.iter().flatten().any(|&v| v > 0.0) {
                         s.spectrum
                     } else {
-                        bldg_sounds[li].spectrum
+                        building_sounds[li].spectrum
                     },
                 })
                 .collect();
-            let mut groups: Vec<Group> = sels
+            let mut groups: Vec<Group> = selections
                 .iter()
                 .flat_map(|s| s.contributors.values())
                 .map(Contributor::group)
@@ -242,7 +255,7 @@ pub(crate) fn build_wall_pilots(
             let pl = place_loudness(
                 &groups,
                 &sounds,
-                (&bldg_curves, &bldg_layer_curves),
+                (&building_curves, &building_layer_curves),
                 &flight_lines,
                 &passes_fn,
                 Resolution::MAP,
@@ -254,13 +267,13 @@ pub(crate) fn build_wall_pilots(
                 }
             }
             let mut heard: Vec<&Contributor> =
-                all_contributors(&sels).filter(|c| listed(c)).collect();
+                all_contributors(selections).filter(|c| listed(c)).collect();
             heard.sort_unstable_by_key(|c| c.group_key);
             let shares = row_shares_at_bin_db(
-                &sels,
+                selections,
                 &heard,
                 (&lines, steady),
-                &bldg_curves,
+                &building_curves,
                 Resolution::MAP.bin_db,
             );
             let nden = pl.place.nden_sone;
@@ -269,20 +282,36 @@ pub(crate) fn build_wall_pilots(
                 group_amount.insert(c.group_key, nden * s);
             }
             let mut group_energy = BTreeMap::new();
-            for sel in sels.iter().filter(|s| s.layer != Layer::Aircraft) {
+            let mut group_displays = BTreeMap::new();
+            let mut contributors = BTreeMap::new();
+            for sel in selections.iter().filter(|s| s.layer != Layer::Aircraft) {
                 for (&key, c) in &sel.contributors {
                     group_energy.insert(key, c.energy);
+                    group_displays.insert(key, (c.display, c.layer));
+                    contributors.insert(key, c.clone());
                 }
             }
             Ok(WallPilot {
                 total_nden: nden,
                 mean_sone: pl.place.mean_sone,
+                distributions: pl.distributions,
                 layer_nden,
                 group_amount,
                 group_energy,
+                group_displays,
+                contributors,
                 aircraft_amount: nden * shares.aircraft,
                 rest_amount: nden * shares.rest,
             })
         })
-        .collect()
+        .collect::<Result<_, _>>()?;
+
+    for state in &mut pilot_states {
+        for (li, sel) in state.selections.iter_mut().enumerate() {
+            if wall_active[li] {
+                sel.estimate = [0.0; PERIODS];
+            }
+        }
+    }
+    Ok((pilots, pilot_states.into_iter().map(Some).collect()))
 }

@@ -161,6 +161,38 @@ impl Distribution {
         f64::NEG_INFINITY
     }
 
+    /// Continuous exceedance curve `G(lo_b) = P(level >= LEVEL_MIN_DB + (b - 0.5) * target_bin_db)`
+    /// sampled onto a grid of step `target_bin_db`, interpolating linearly within coarse bins.
+    pub(crate) fn exceedance_curve(&self, target_bin_db: f64) -> Vec<f64> {
+        let src_len = self.bins.len();
+        let mut suffix = vec![0.0; src_len + 1];
+        for k in (0..src_len).rev() {
+            suffix[k] = suffix[k + 1] + self.bins[k][0];
+        }
+        if (self.bin_db - target_bin_db).abs() < 1e-12 {
+            suffix.pop();
+            return suffix;
+        }
+        let dst_len = (SPAN_DB / target_bin_db).round() as usize;
+        let src_origin = LEVEL_MIN_DB - 0.5 * self.bin_db;
+        let mut curve = Vec::with_capacity(dst_len);
+        for b in 0..dst_len {
+            let level = LEVEL_MIN_DB + (b as f64 - 0.5) * target_bin_db;
+            let pos = (level - src_origin) / self.bin_db;
+            let value = if pos <= 0.0 {
+                suffix[0]
+            } else if pos >= src_len as f64 {
+                0.0
+            } else {
+                let idx = pos.floor() as usize;
+                let frac = pos - idx as f64;
+                suffix[idx + 1] + (1.0 - frac) * self.bins[idx][0]
+            };
+            curve.push(value);
+        }
+        curve
+    }
+
     /// A distribution of given levels (dB, `-inf` silent) with their shares of the time.
     #[cfg(test)]
     pub fn of_levels(levels: &[(f64, f64)]) -> Self {

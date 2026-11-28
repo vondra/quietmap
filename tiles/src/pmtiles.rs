@@ -9,6 +9,10 @@ use std::path::Path;
 const HEADER_SIZE: usize = 127;
 const MAGIC: &[u8; 7] = b"PMTiles";
 const MAX_LEAF_DEPTH: usize = 4;
+/// Upper limit on a single PMTiles directory after decompression (guards against gzip bombs).
+const MAX_DIRECTORY_BYTES: usize = 64 * 1024 * 1024;
+/// Minimum encoded size (bytes) of one PMTiles v3 directory entry (4 varints).
+const MIN_ENTRY_BYTES: usize = 4;
 
 /// Number of tiles in all zoom levels strictly below `z`.
 const PYRAMID_SIZE_BY_ZOOM: [u64; 32] = [
@@ -57,6 +61,7 @@ struct DirEntry {
 /// An opened local PMTiles v3 archive with its parsed root directory.
 pub struct PmTilesArchive {
     file: File,
+    file_len: u64,
     leaf_offset: u64,
     data_offset: u64,
     internal_compression: u8,
@@ -66,6 +71,13 @@ pub struct PmTilesArchive {
 impl PmTilesArchive {
     pub fn open(path: &Path) -> Result<Self, String> {
         let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let file_len = file
+            .metadata()
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .len();
+        if file_len < HEADER_SIZE as u64 {
+            return Err(format!("{}: truncated PMTiles header", path.display()));
+        }
         let mut header = [0u8; HEADER_SIZE];
         file.read_exact_at(&mut header, 0)
             .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -80,10 +92,17 @@ impl PmTilesArchive {
         let leaf_offset = u64_at(40);
         let data_offset = u64_at(56);
         let internal_compression = header[97];
-        let root = read_directory(&file, root_offset, root_length, internal_compression)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let root = read_directory(
+            &file,
+            file_len,
+            root_offset,
+            root_length,
+            internal_compression,
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Self {
             file,
+            file_len,
             leaf_offset,
             data_offset,
             internal_compression,
@@ -101,23 +120,44 @@ impl PmTilesArchive {
                 return Ok(None);
             };
             if entry.run_length == 0 {
+                let offset = self
+                    .leaf_offset
+                    .checked_add(entry.offset)
+                    .ok_or("PMTiles leaf directory offset overflow")?;
                 owned = read_directory(
                     &self.file,
-                    self.leaf_offset + entry.offset,
+                    self.file_len,
+                    offset,
                     u64::from(entry.length),
                     self.internal_compression,
                 )?;
                 dir = &owned;
                 continue;
             }
-            let mut bytes = vec![0u8; entry.length as usize];
+            let offset = self
+                .data_offset
+                .checked_add(entry.offset)
+                .ok_or("PMTiles tile offset overflow")?;
+            let length = check_range(self.file_len, offset, u64::from(entry.length), "tile")?;
+            let mut bytes = vec![0u8; length];
             self.file
-                .read_exact_at(&mut bytes, self.data_offset + entry.offset)
+                .read_exact_at(&mut bytes, offset)
                 .map_err(|e| e.to_string())?;
             return Ok(Some(bytes));
         }
         Err("PMTiles leaf directory depth exceeded".into())
     }
+}
+
+/// Checks that `[offset, offset + length)` fits inside `file_len` before allocating a buffer.
+fn check_range(file_len: u64, offset: u64, length: u64, label: &str) -> Result<usize, String> {
+    let end = offset
+        .checked_add(length)
+        .ok_or_else(|| format!("PMTiles {label} range overflow"))?;
+    if end > file_len {
+        return Err(format!("PMTiles {label} exceeds archive size"));
+    }
+    usize::try_from(length).map_err(|_| format!("PMTiles {label} too large"))
 }
 
 /// Converts `(z, x, y)` to a PMTiles v3 Hilbert tile ID.
@@ -166,11 +206,16 @@ fn find_entry(entries: &[DirEntry], tile_id: u64) -> Option<DirEntry> {
 
 fn read_directory(
     file: &File,
+    file_len: u64,
     offset: u64,
     length: u64,
     compression: u8,
 ) -> Result<Vec<DirEntry>, String> {
-    let mut raw = vec![0u8; usize::try_from(length).map_err(|_| "directory too large")?];
+    let raw_len = check_range(file_len, offset, length, "directory")?;
+    if raw_len > MAX_DIRECTORY_BYTES {
+        return Err("PMTiles directory exceeds size limit".into());
+    }
+    let mut raw = vec![0u8; raw_len];
     file.read_exact_at(&mut raw, offset)
         .map_err(|e| e.to_string())?;
     let bytes = match compression {
@@ -178,8 +223,12 @@ fn read_directory(
         2 => {
             let mut decoded = Vec::new();
             GzDecoder::new(raw.as_slice())
+                .take((MAX_DIRECTORY_BYTES + 1) as u64)
                 .read_to_end(&mut decoded)
                 .map_err(|e| e.to_string())?;
+            if decoded.len() > MAX_DIRECTORY_BYTES {
+                return Err("decompressed PMTiles directory exceeds size limit".into());
+            }
             decoded
         }
         other => return Err(format!("unsupported PMTiles directory compression {other}")),
@@ -208,6 +257,10 @@ fn read_varint(bytes: &[u8], cursor: &mut usize) -> Result<u64, String> {
 fn parse_directory(bytes: &[u8]) -> Result<Vec<DirEntry>, String> {
     let mut cursor = 0;
     let count = usize::try_from(read_varint(bytes, &mut cursor)?).map_err(|_| "directory size")?;
+    let remaining = bytes.len().saturating_sub(cursor);
+    if count > remaining / MIN_ENTRY_BYTES {
+        return Err("PMTiles directory entry count exceeds buffer".into());
+    }
     let mut entries = vec![
         DirEntry {
             tile_id: 0,
@@ -238,7 +291,10 @@ fn parse_directory(bytes: &[u8]) -> Result<Vec<DirEntry>, String> {
             if i == 0 {
                 return Err("first PMTiles entry has relative offset".into());
             }
-            entries[i - 1].offset + u64::from(entries[i - 1].length)
+            entries[i - 1]
+                .offset
+                .checked_add(u64::from(entries[i - 1].length))
+                .ok_or("PMTiles relative offset overflow")?
         } else {
             raw_offset - 1
         };
@@ -271,5 +327,61 @@ mod tests {
             zxy_to_tile_id(31, max_v, 0).unwrap(),
             6_148_914_691_236_517_204
         );
+    }
+
+    #[test]
+    fn rejects_declared_lengths_and_entry_counts_exceeding_file() {
+        // Directory claiming 1,000,000,000 entries inside 6 bytes must be rejected before allocating.
+        let mut bogus_dir = Vec::new();
+        let mut count = 1_000_000_000u64;
+        loop {
+            let mut b = (count & 0x7f) as u8;
+            count >>= 7;
+            if count != 0 {
+                b |= 0x80;
+            }
+            bogus_dir.push(b);
+            if count == 0 {
+                break;
+            }
+        }
+        let err = parse_directory(&bogus_dir).unwrap_err();
+        assert!(err.contains("exceeds buffer"), "unexpected error: {err}");
+
+        // Header whose root directory length exceeds the 127-byte file must fail before allocating.
+        let path =
+            std::env::temp_dir().join(format!("qm-pmtiles-bounds-{}.pmtiles", std::process::id()));
+        let mut header = [0u8; HEADER_SIZE];
+        header[..7].copy_from_slice(MAGIC);
+        header[7] = 3;
+        header[8..16].copy_from_slice(&127u64.to_le_bytes());
+        header[16..24].copy_from_slice(&(1u64 << 40).to_le_bytes());
+        header[97] = 1;
+        std::fs::write(&path, header).unwrap();
+        let open_err = PmTilesArchive::open(&path).err().expect("must fail");
+        assert!(
+            open_err.contains("exceeds archive size"),
+            "unexpected open error: {open_err}"
+        );
+
+        // Archive with a valid 1-entry root directory whose tile length exceeds file size.
+        // Entry: count=1, tile_id_delta=0, run_length=1, length=1_000_000_000 (varint), offset=1 (0).
+        let dir = [1u8, 0, 1, 0x80, 0x94, 0xeb, 0xdc, 0x03, 1];
+        let mut file = vec![0u8; HEADER_SIZE + dir.len()];
+        file[..7].copy_from_slice(MAGIC);
+        file[7] = 3;
+        file[8..16].copy_from_slice(&127u64.to_le_bytes());
+        file[16..24].copy_from_slice(&(dir.len() as u64).to_le_bytes());
+        file[56..64].copy_from_slice(&((HEADER_SIZE + dir.len()) as u64).to_le_bytes());
+        file[97] = 1;
+        file[HEADER_SIZE..].copy_from_slice(&dir);
+        std::fs::write(&path, file).unwrap();
+        let archive = PmTilesArchive::open(&path).unwrap();
+        let tile_err = archive.read_tile(0, 0, 0).unwrap_err();
+        assert!(
+            tile_err.contains("exceeds archive size"),
+            "unexpected tile error: {tile_err}"
+        );
+        let _ = std::fs::remove_file(path);
     }
 }

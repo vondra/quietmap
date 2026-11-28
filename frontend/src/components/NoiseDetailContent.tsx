@@ -162,7 +162,12 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
         <div data-testid="surroundings" className="mb-1.5 flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums leading-tight">
           <span className="inline-block size-2 rounded-full shrink-0" style={{ background: paletteHex(metric, surrValue) }} aria-hidden="true" />
           <HoverText title={SURROUNDINGS_TOOLTIP}>
-            Surroundings ({surr.radius_m} m): <span className="font-medium text-foreground">{lden ? `${surrValue.toFixed(1)} dB` : `${fmtSone(surrValue)} sone`}</span>
+            Surroundings ({surr.radius_m} m):{' '}
+            <span className="font-medium text-foreground">
+              {lden
+                ? (surrValue > 0 ? `${surrValue.toFixed(1)} dB` : '<0 dB')
+                : (surrValue > 0 ? `${fmtSone(surrValue)} sone` : '<0.06 sone')}
+            </span>
           </HoverText>
         </div>
       )}

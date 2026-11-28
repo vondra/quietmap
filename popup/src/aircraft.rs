@@ -86,16 +86,32 @@ impl Default for FlightPasses {
 }
 
 impl FlightPasses {
-    /// Adds passes heard with `energy` (Leq, linear) in `period`, in progress `passing` of it.
-    pub fn add_pass(&mut self, period: usize, energy: f64, passing: f64) {
+    /// Class index (0..PASS_CLASSES) for passes with period `energy` and duration share `passing`.
+    fn pass_class(energy: f64, passing: f64) -> Option<usize> {
         if energy <= 0.0 || passing <= 0.0 {
-            return;
+            return None;
         }
         let level_db = 10.0 * (energy / passing).log10();
-        let class =
-            (((level_db - PASS_LOWEST_DB) / PASS_CLASS_DB).max(0.0) as usize).min(PASS_CLASSES - 1);
-        self.energy[period][class] += energy;
-        self.passing[period][class] += passing;
+        Some(
+            (((level_db - PASS_LOWEST_DB) / PASS_CLASS_DB).max(0.0) as usize).min(PASS_CLASSES - 1),
+        )
+    }
+
+    /// Adds passes heard with `energy` (Leq, linear) in `period`, in progress `passing` of it.
+    pub fn add_pass(&mut self, period: usize, energy: f64, passing: f64) {
+        if let Some(class) = Self::pass_class(energy, passing) {
+            self.energy[period][class] += energy;
+            self.passing[period][class] += passing;
+        }
+    }
+
+    /// Removes passes previously added via [`Self::add_pass`] with the exact same `energy` and
+    /// `passing` (clamped at zero against floating-point cancellation).
+    pub(crate) fn remove_pass(&mut self, period: usize, energy: f64, passing: f64) {
+        if let Some(class) = Self::pass_class(energy, passing) {
+            self.energy[period][class] = (self.energy[period][class] - energy).max(0.0);
+            self.passing[period][class] = (self.passing[period][class] - passing).max(0.0);
+        }
     }
 
     pub fn add(&mut self, other: &FlightPasses) {

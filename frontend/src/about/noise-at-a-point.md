@@ -215,15 +215,16 @@ shows its surroundings.
 - **Building means:** Every exposed receiver is weighted by the wall length it represents. For Lden
   and period levels, linear sound energies are averaged per period and per layer before taking the
   logarithm, preserving period and layer sums, using one place-level pair walk and proportional
-  sampling over the building's façade receivers. For Nden and contributor shares, small buildings
-  (up to eight façade receivers) compute every wall in full; larger buildings compute a fast pilot
-  at every wall and correct it with complete wall evaluations stratified around the perimeter (8, or
-  16 where needed). Aircraft evaluate the loudest boxes at every wall and sample the rest across
-  walls with each wall's own horizon. A source's building share weights each receiver's loudness
-  share by `length × receiver sone` (in Lden, by aggregated linear energy), merged across all
-  receivers before cutting to 30 rows. Because propagation paths differ between walls, a building
-  row has no averaged sound path; opening its **Segments** evaluates that source at the single named
-  wall where it is loudest.
+  sampling over the building's façade receivers. For Nden, percentiles and contributor shares, small
+  buildings (up to eight façade receivers) compute every wall in full; larger buildings compute a
+  fast pilot at every wall and correct it with complete wall evaluations drawn systematically by
+  wall length in perimeter quarters (8, or 16 where needed). Aircraft evaluate the loudest boxes at
+  every wall and sample the rest across one wall per box with each wall's own horizon: unbiased in
+  energy, with a small pass-occupancy approximation in loudness for unpromoted boxes. A source's
+  building share weights each receiver's loudness share by `length × receiver sone` (in Lden, by
+  aggregated linear energy), merged across all receivers before cutting to 30 rows. Because
+  propagation paths differ between walls, a building row has no averaged sound path; opening its
+  **Segments** evaluates that source at the single named wall where it is loudest.
 - **Surroundings (200 m):** Read from the served outdoor noise map tiles matching the requested
   year. Cells whose centre lies inside any mapped building are dropped. Each remaining outdoor cell
   is placed into one of twenty 10 m rings by its distance to the point or to the building's boundary

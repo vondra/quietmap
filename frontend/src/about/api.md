@@ -48,7 +48,7 @@ When `(lat, lon)` falls outdoors, the answer is computed at that point, 4 m abov
 ### Nulls, silence and coverage
 
 - **Levels (`dB`, `sone`):** `null` means no modelled source reaches the receiver in that period, or a building has zero exposed façades (`building.facade_receivers === 0`).
-- **Surroundings:** `nden_sone` and `lden` are evaluated independently over twenty 10 m outdoor rings with linear weight `1 − c/200`. Assessed silence (below the tile scale) counts as covered; unpainted cells do not. Each quantity is `null` if less than 50 % of the ring weight is covered — so on older Nden-only tiles `nden_sone` is returned while `lden` is `null`. A building with zero exposed façades still returns `surroundings` measured from its boundary.
+- **Surroundings:** `nden_sone` and `lden` are evaluated independently over twenty 10 m outdoor rings with linear weight `1 − c/200`. Assessed silence (below the tile scale) counts as covered and returns `0` (not `null`); unpainted cells do not count. Each quantity is `null` if less than 50 % of the ring weight is covered — so on older Nden-only tiles `nden_sone` is returned while `lden` is `null`. A building with zero exposed façades still returns `surroundings` measured from its boundary.
 
 ## Heatmap tiles
 

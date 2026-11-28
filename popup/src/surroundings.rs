@@ -259,9 +259,21 @@ pub fn compute(
         }
     }
 
-    let nden_tiles = load_tiles(&archives.nden, archives.zoom, Metric::Nden, &tile_coords)?;
+    let nden_tiles = match load_tiles(&archives.nden, archives.zoom, Metric::Nden, &tile_coords) {
+        Ok(tiles) => tiles,
+        Err(error) => {
+            eprintln!("qm-popup: surroundings nden archive failed: {error}");
+            HashMap::new()
+        }
+    };
     let lden_tiles = match &archives.lden {
-        Some(path) => load_tiles(path, archives.zoom, Metric::Lden, &tile_coords)?,
+        Some(path) => match load_tiles(path, archives.zoom, Metric::Lden, &tile_coords) {
+            Ok(tiles) => tiles,
+            Err(error) => {
+                eprintln!("qm-popup: surroundings lden archive failed: {error}");
+                HashMap::new()
+            }
+        },
         None => HashMap::new(),
     };
     if nden_tiles.is_empty() && lden_tiles.is_empty() {

@@ -58,8 +58,8 @@ impl Row {
 }
 
 /// The object a row stands for.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Object {
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Object {
     /// The object a part's display names, or a contributor's own group.
     Group(u64),
     /// A road or railway by its layer and name, else its number: OpenStreetMap tags its carriageways
@@ -70,7 +70,7 @@ enum Object {
 
 /// The object a contributor is a part of: the one its display names; a road's or railway's of its
 /// name, else its number; else its own group.
-fn object(contributor: &Contributor, display: &serde_json::Value) -> Object {
+pub(crate) fn row_object(layer: Layer, group_key: u64, display: &serde_json::Value) -> Object {
     if let Some(key) = display
         .get("object")
         .and_then(serde_json::Value::as_str)
@@ -78,7 +78,7 @@ fn object(contributor: &Contributor, display: &serde_json::Value) -> Object {
     {
         return Object::Group(key);
     }
-    if matches!(contributor.layer, Layer::Road | Layer::Railway) {
+    if matches!(layer, Layer::Road | Layer::Railway) {
         let field = |name: &str| {
             display
                 .get(name)
@@ -87,10 +87,14 @@ fn object(contributor: &Contributor, display: &serde_json::Value) -> Object {
                 .filter(|text| !text.is_empty())
         };
         if let Some(name) = field("name").or_else(|| field("ref")) {
-            return Object::Named(contributor.layer, name);
+            return Object::Named(layer, name);
         }
     }
-    Object::Group(contributor.group_key)
+    Object::Group(group_key)
+}
+
+fn object(contributor: &Contributor, display: &serde_json::Value) -> Object {
+    row_object(contributor.layer, contributor.group_key, display)
 }
 
 /// The rows of the `heard` contributors, each object's parts joined (`fields` reads a display,

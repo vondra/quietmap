@@ -13,7 +13,7 @@ use physics::doc29::atmosphere::PlaceAtmosphere;
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use tiles::aircraft::Aircraft;
 use tiles::geo::{LocalFrame, TileId};
 use tiles::sources::{Layer, Sources};
@@ -22,6 +22,49 @@ use tiles::{Kind, obstacles::Obstacles};
 
 /// Parsed sources and aircraft tiles of one ring.
 pub(crate) type ParsedRing<'a> = (Vec<(usize, TileId, Sources<'a>)>, Vec<RingTile<'a>>);
+
+/// True when `anchor_centre` and `anchor_frame` request the exact same ring-1 tile set and fine
+/// aircraft boxes as `click_centre` and `click_frame`, allowing ring-1 buffers and the obstacle
+/// scene to be reused directly with `Scene::reframe`.
+pub(crate) fn ring1_matches_anchor(
+    click_frame: &LocalFrame,
+    click_centre: TileId,
+    anchor_frame: &LocalFrame,
+    anchor_centre: TileId,
+) -> bool {
+    if click_centre != anchor_centre {
+        return false;
+    }
+    let tiles = [anchor_centre.ring(0), anchor_centre.ring(1)].concat();
+    tiles
+        .into_iter()
+        .all(|tile| reads_fine_boxes(click_frame, tile) == reads_fine_boxes(anchor_frame, tile))
+}
+
+/// Parses ring-1 obstacle tiles in parallel into a new `Scene`.
+pub(crate) fn parse_ring1_obstacles<'a>(
+    frame: LocalFrame,
+    read: &'a RingFiles,
+) -> Result<Scene<'a>, String> {
+    let parsed: Vec<Result<(TileId, Option<Obstacles<'a>>), String>> = (0..read.tiles.len())
+        .into_par_iter()
+        .map(|idx| {
+            let obs = read
+                .file(idx, Kind::Obstacles)
+                .map(Obstacles::parse)
+                .transpose()
+                .map_err(|e| e.to_string())?;
+            Ok((read.tiles[idx], obs))
+        })
+        .collect();
+    let mut ring_obs = Vec::with_capacity(parsed.len());
+    for entry in parsed {
+        ring_obs.push(entry?);
+    }
+    let mut scene = Scene::new(frame);
+    scene.insert_all(ring_obs);
+    Ok(scene)
+}
 
 /// Builds ring 1 around `anchor_centre`, reusing already-read files from `click_ring1` whose kind
 /// was requested identically in both frames.
@@ -106,14 +149,14 @@ pub(crate) fn anchor_ring1(
     ))
 }
 
-/// Parses one ring's tiles in parallel into `ground`, `obstacles`, `rolls_read` and returns its
-/// sources and aircraft tiles.
+/// Parses one ring's tiles in parallel into `ground`, `obstacles` (when `parse_obstacles` is true),
+/// `rolls_read` and returns its sources and aircraft tiles.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn parse_ring_into_scene<'a>(
     release: &Release,
     read: &'a RingFiles,
     reads_terrain: bool,
-    reads_ground: bool,
+    parse_obstacles: bool,
     ground: &mut Ground,
     obstacles: &mut Scene<'a>,
     roll_atmospheres: &mut HashMap<tiles::square::Square, PlaceAtmosphere>,
@@ -129,14 +172,20 @@ pub(crate) fn parse_ring_into_scene<'a>(
     let parsed: Vec<Result<Parsed<'a>, String>> = (0..read.tiles.len())
         .into_par_iter()
         .map(|index| {
-            let terrain = read
-                .file(index, Kind::Terrain)
-                .map(Terrain::parse)
-                .transpose();
-            let tile_obs = read
-                .file(index, Kind::Obstacles)
-                .map(Obstacles::parse)
-                .transpose();
+            let terrain = if reads_terrain {
+                read.file(index, Kind::Terrain)
+                    .map(Terrain::parse)
+                    .transpose()
+            } else {
+                Ok(None)
+            };
+            let tile_obs = if parse_obstacles {
+                read.file(index, Kind::Obstacles)
+                    .map(Obstacles::parse)
+                    .transpose()
+            } else {
+                Ok(None)
+            };
             let sources = read
                 .file(index, Kind::Sources)
                 .map(Sources::parse)
@@ -167,7 +216,7 @@ pub(crate) fn parse_ring_into_scene<'a>(
         if reads_terrain {
             ground.insert(tile, terrain);
         }
-        if reads_ground {
+        if parse_obstacles {
             ring_obstacles.push((tile, tile_obstacles));
         }
         if let Some(sources) = sources {
@@ -189,12 +238,14 @@ pub(crate) fn parse_ring_into_scene<'a>(
             rolls_read.extend(prepare_rolls(tile, &rolls, place));
         }
     }
-    obstacles.insert_all(ring_obstacles);
+    if parse_obstacles {
+        obstacles.insert_all(ring_obstacles);
+    }
     Ok((ring_sources, ring_aircraft))
 }
 
-/// Thread-safe cache of decoded display records and parsed pass rates across rings.
-/// Pre-parses each ring's `Sources` slices once so workers never re-parse tile headers under a lock.
+/// Thread-safe persistent cache of decoded display records and parsed pass rates across rings.
+/// Stores each ring's already-parsed `Sources` once so updates never re-parse tile headers.
 pub(crate) struct DisplayCache<'a> {
     parsed: Vec<Vec<Option<Sources<'a>>>>,
     records: Mutex<HashMap<(DisplayRef, Layer), serde_json::Value>>,
@@ -202,27 +253,28 @@ pub(crate) struct DisplayCache<'a> {
 }
 
 impl<'a> DisplayCache<'a> {
-    pub fn new(rings: &'a [OnceLock<RingFiles>]) -> Self {
-        let parsed = rings
-            .iter()
-            .map(|cell| {
-                let Some(read) = cell.get() else {
-                    return Vec::new();
-                };
-                (0..read.tiles.len())
-                    .into_par_iter()
-                    .map(|idx| {
-                        read.file(idx, Kind::Sources)
-                            .and_then(|b| Sources::parse(b).ok())
-                    })
-                    .collect()
-            })
-            .collect();
+    pub fn empty(ring_capacity: usize) -> Self {
         Self {
-            parsed,
+            parsed: (0..ring_capacity).map(|_| Vec::new()).collect(),
             records: Mutex::new(HashMap::new()),
             passes: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn set_ring(
+        &mut self,
+        ring: usize,
+        tile_count: usize,
+        sources: Vec<(usize, TileId, Sources<'a>)>,
+    ) {
+        if ring >= self.parsed.len() {
+            self.parsed.resize_with(ring + 1, Vec::new);
+        }
+        let mut slots: Vec<Option<Sources<'a>>> = (0..tile_count).map(|_| None).collect();
+        for (idx, _, src) in sources {
+            slots[idx] = Some(src);
+        }
+        self.parsed[ring] = slots;
     }
 
     pub fn record(&self, display: DisplayRef, layer: Layer) -> Result<serde_json::Value, String> {

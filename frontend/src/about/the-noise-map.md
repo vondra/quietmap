@@ -185,11 +185,10 @@ at least 1 sone for roads, 0.70 % for railways, 1.67 % for industry and 3.81 % f
 ## How it is painted
 
 The map is painted ahead of time from the popup's data and physics, at pixels 6 m apart in London.
-While the popup now answers a click inside a building with the wall-length-weighted mean of every
-exposed façade, already painted squares still colour each building by its loudest façade until those
-squares are repainted. Quiet zones and the places-to-stay noise filter read the painted map colour,
-so buildings on older squares keep their loudest-façade level there meanwhile; outdoor surroundings
-mask buildings out and stay valid across the transition.
+The popup answers a click inside a building with the wall-length-weighted mean of every exposed
+façade, whereas the painted map colours each building by its loudest façade. Quiet zones and the
+places-to-stay noise filter read the painted map colour; outdoor surroundings mask buildings out and
+read the outdoor cells directly.
 
 <details>
 <summary>How a tile is painted</summary>

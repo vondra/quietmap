@@ -92,13 +92,13 @@ test('desktop: building façade mean, 200 m surroundings, metric switch, loudest
   await expect(popup).toContainText('Not assessed — this building has no exposed façade')
   await expect(popup.getByTestId('surroundings')).toHaveText('Surroundings (200 m): 68.9 dB')
 
-  // New public API documentation and noise-map transition wording are reachable.
+  // New public API documentation and noise-map description are reachable.
   await page.goto('/about/api')
   await expect(page.getByRole('heading', { name: 'HTTP API and tiles' })).toBeVisible()
   await expect(page.locator('main')).toContainText('/api/popup')
   await expect(page.locator('main')).toContainText('/api/heatmap/hm3-v7/manifest.json')
   await page.goto('/about/the-noise-map')
-  await expect(page.locator('main')).toContainText('already painted squares still colour each building by its loudest façade')
+  await expect(page.locator('main')).toContainText('the painted map colours each building by its loudest façade')
 })
 
 test.describe('phone peek', () => {
