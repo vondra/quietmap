@@ -121,7 +121,7 @@ fn part_alone_sone(
 /// Standalone loudness of a multi-part row at one wall from its contributors there.
 fn multi_part_alone_sone(
     parts: &[Contributor],
-    displays: &HashMap<u64, serde_json::Value>,
+    part_passes: &[Passes],
     wall_contributors: &BTreeMap<u64, Contributor>,
     layer_curves: &[(Layer, [crate::loudness::Curve; PERIODS])],
     resolution: Resolution,
@@ -129,12 +129,11 @@ fn multi_part_alone_sone(
     let mut lines = Vec::new();
     let mut steady = [0.0; PERIODS];
     let mut loudest_layer: Option<(f64, Layer)> = None;
-    for part in parts {
+    for (part, passes) in parts.iter().zip(part_passes) {
         let Some(contributor) = wall_contributors.get(&part.group_key) else {
             continue;
         };
-        let display = &displays[&part.group_key];
-        let line = Line::of(&contributor.group(), &Passes::read(part.layer, display));
+        let line = Line::of(&contributor.group(), passes);
         let energy_lden = lden_energy(&contributor.energy);
         if loudest_layer.is_none_or(|(best, _)| energy_lden > best) {
             loudest_layer = Some((energy_lden, part.layer));
@@ -160,10 +159,38 @@ fn multi_part_alone_sone(
     loudness(&dist, curves).nden_sone
 }
 
+/// Fast steady-level loudness proxy (zero Kurze quantile evaluations) for one energy vector using
+/// its layer's building curves; used across all `M` pilot walls for ratio-corrected Alone loudness.
+fn steady_alone_sone(
+    energy: [f64; PERIODS],
+    layer: Layer,
+    layer_curves: &[(Layer, [crate::loudness::Curve; PERIODS])],
+) -> f64 {
+    let Some((_, curves)) = layer_curves.iter().find(|(l, _)| *l == layer) else {
+        return 0.0;
+    };
+    own_nden(None, energy, curves)
+}
+
+/// Ratio-adjusts a stratified `complete_walls` Alone estimate `full_strat` using the all-wall
+/// pilot steady-sone proxy (`pilot_all` / `pilot_strat`), cancelling wall-sampling skew in O(M)
+/// without running Kurze quantiles on unselected walls. Ratios above 4 fall back to additive
+/// difference so a source nearly absent from the sampled walls cannot blow up the estimate.
+fn pilot_ratio_alone(full_strat: f64, pilot_all: f64, pilot_strat: f64) -> f64 {
+    if pilot_strat > 0.0 && pilot_all > 0.0 {
+        let ratio = pilot_all / pilot_strat;
+        if ratio <= 4.0 {
+            return (full_strat * ratio).max(0.0);
+        }
+    }
+    (full_strat + (pilot_all - pilot_strat)).max(0.0)
+}
+
 /// Computes standalone per-row and per-part loudness in sone. On stratified buildings (`pilots`
-/// non-empty), uses the all-wall pilot with paired-difference correction from `walls` to cancel
-/// wall-sampling skew; on census/exact buildings (`pilots` empty), sums directly across `walls`.
-/// Single parts use `own_nden` directly (matching the single-point click path and exact reference).
+/// non-empty), ratio-adjusts the stratified `walls` estimate with the O(1) steady-sone proxy
+/// across all `M` pilot walls to cancel wall-sampling skew; on census/exact buildings (`pilots`
+/// empty), sums directly across `walls`. Single parts use `own_nden` directly (matching the
+/// single-point click path and exact reference).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn score_building_rows(
     rows: &mut [Row],
@@ -177,93 +204,59 @@ pub(crate) fn score_building_rows(
 ) {
     let use_pilot = !pilots.is_empty() && !pilot_layer_curves.is_empty();
     rows.par_iter_mut().for_each(|row| {
+        let mut part_passes = Vec::with_capacity(row.parts.len());
         for part in &mut row.parts {
             let display = &displays[&part.group_key];
             part.heard = passes_at(part, display);
             let passes = Passes::read(part.layer, display);
-            let sum_sone = if use_pilot {
-                let mut total: f64 = pilots
+            let mut sum_sone = 0.0;
+            let mut matched_wall = false;
+            for wall in walls {
+                let Some(contributor) = wall.contributors.get(&part.group_key) else {
+                    continue;
+                };
+                matched_wall = true;
+                let weight = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
+                sum_sone += weight * part_alone_sone(contributor, &passes, &wall.layer_curves);
+            }
+            if !matched_wall
+                && let Some(first_wall) = walls.first()
+                && first_wall
+                    .layer_curves
+                    .iter()
+                    .any(|(layer, _)| *layer == part.layer)
+            {
+                sum_sone = part_alone_sone(part, &passes, &first_wall.layer_curves);
+            }
+            if use_pilot && matched_wall {
+                let pilot_all: f64 = pilots
                     .iter()
                     .zip(place_weights)
                     .map(|(pilot, &w)| {
-                        pilot
-                            .contributors
-                            .get(&part.group_key)
-                            .map_or(0.0, |c| w * part_alone_sone(c, &passes, pilot_layer_curves))
+                        pilot.contributors.get(&part.group_key).map_or(0.0, |c| {
+                            w * steady_alone_sone(c.energy, c.layer, pilot_layer_curves)
+                        })
                     })
                     .sum();
-                for wall in walls {
-                    let draw_w = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
-                    let full_alone = wall
-                        .contributors
-                        .get(&part.group_key)
-                        .map_or(0.0, |c| part_alone_sone(c, &passes, &wall.layer_curves));
-                    let pilot_alone = pilots[wall.rx]
-                        .contributors
-                        .get(&part.group_key)
-                        .map_or(0.0, |c| part_alone_sone(c, &passes, pilot_layer_curves));
-                    total += draw_w * (full_alone - pilot_alone);
-                }
-                total.max(0.0)
-            } else {
-                let mut sum = 0.0;
-                let mut matched_wall = false;
-                for wall in walls {
-                    let Some(contributor) = wall.contributors.get(&part.group_key) else {
-                        continue;
-                    };
-                    matched_wall = true;
-                    let weight = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
-                    sum += weight * part_alone_sone(contributor, &passes, &wall.layer_curves);
-                }
-                if !matched_wall
-                    && let Some(first_wall) = walls.first()
-                    && first_wall
-                        .layer_curves
-                        .iter()
-                        .any(|(layer, _)| *layer == part.layer)
-                {
-                    sum = part_alone_sone(part, &passes, &first_wall.layer_curves);
-                }
-                sum
-            };
+                let pilot_strat: f64 = walls
+                    .iter()
+                    .map(|wall| {
+                        let draw_w = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
+                        pilots[wall.rx]
+                            .contributors
+                            .get(&part.group_key)
+                            .map_or(0.0, |c| {
+                                draw_w * steady_alone_sone(c.energy, c.layer, pilot_layer_curves)
+                            })
+                    })
+                    .sum();
+                sum_sone = pilot_ratio_alone(sum_sone, pilot_all, pilot_strat);
+            }
             part.nden_sone = Some(sum_sone);
+            part_passes.push(passes);
         }
         row.nden_sone = if row.parts.len() == 1 {
             row.parts[0].nden_sone
-        } else if use_pilot {
-            let mut total: f64 = pilots
-                .iter()
-                .zip(place_weights)
-                .map(|(pilot, &w)| {
-                    w * multi_part_alone_sone(
-                        &row.parts,
-                        displays,
-                        &pilot.contributors,
-                        pilot_layer_curves,
-                        Resolution::MAP,
-                    )
-                })
-                .sum();
-            for wall in walls {
-                let draw_w = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
-                let full_alone = multi_part_alone_sone(
-                    &row.parts,
-                    displays,
-                    &wall.contributors,
-                    &wall.layer_curves,
-                    resolution,
-                );
-                let pilot_alone = multi_part_alone_sone(
-                    &row.parts,
-                    displays,
-                    &pilots[wall.rx].contributors,
-                    pilot_layer_curves,
-                    Resolution::MAP,
-                );
-                total += draw_w * (full_alone - pilot_alone);
-            }
-            Some(total.max(0.0))
         } else {
             let mut sum_sone = 0.0;
             for wall in walls {
@@ -271,11 +264,45 @@ pub(crate) fn score_building_rows(
                 sum_sone += weight
                     * multi_part_alone_sone(
                         &row.parts,
-                        displays,
+                        &part_passes,
                         &wall.contributors,
                         &wall.layer_curves,
                         resolution,
                     );
+            }
+            if use_pilot {
+                let row_steady = |contributors: &BTreeMap<u64, Contributor>| -> f64 {
+                    let mut energy = [0.0; PERIODS];
+                    let mut loudest: Option<(f64, Layer)> = None;
+                    for part in &row.parts {
+                        let Some(c) = contributors.get(&part.group_key) else {
+                            continue;
+                        };
+                        let e_lden = lden_energy(&c.energy);
+                        if loudest.is_none_or(|(best, _)| e_lden > best) {
+                            loudest = Some((e_lden, c.layer));
+                        }
+                        for (dst, &val) in energy.iter_mut().zip(&c.energy) {
+                            *dst += val;
+                        }
+                    }
+                    loudest.map_or(0.0, |(_, layer)| {
+                        steady_alone_sone(energy, layer, pilot_layer_curves)
+                    })
+                };
+                let pilot_all: f64 = pilots
+                    .iter()
+                    .zip(place_weights)
+                    .map(|(pilot, &w)| w * row_steady(&pilot.contributors))
+                    .sum();
+                let pilot_strat: f64 = walls
+                    .iter()
+                    .map(|wall| {
+                        let draw_w = wall_weights.get(&wall.rx).copied().unwrap_or(0.0);
+                        draw_w * row_steady(&pilots[wall.rx].contributors)
+                    })
+                    .sum();
+                sum_sone = pilot_ratio_alone(sum_sone, pilot_all, pilot_strat);
             }
             Some(sum_sone)
         };
@@ -472,5 +499,19 @@ mod tests {
             (got - expected).abs() < 1e-12,
             "single-part alone sone must equal own_nden ({expected}), got {got}"
         );
+    }
+
+    #[test]
+    fn pilot_ratio_alone_cancels_wall_sampling_skew_and_caps_extreme_ratios() {
+        // Sampled walls overshot the all-wall pilot steady proxy by 25%: ratio restores true level.
+        let adjusted = pilot_ratio_alone(2.5, 2.0, 2.5);
+        assert!((adjusted - 2.0).abs() < 1e-12, "got {adjusted}");
+        // When a source is nearly absent from sampled walls (ratio > 4), fall back to additive diff
+        // instead of blowing up the sampled value.
+        let capped = pilot_ratio_alone(0.5, 1.0, 0.1);
+        assert!((capped - 1.4).abs() < 1e-12, "got {capped}");
+        // Zero sampled pilot falls back to additive difference, never NaN or negative.
+        assert!((pilot_ratio_alone(0.0, 0.8, 0.0) - 0.8).abs() < 1e-12);
+        assert_eq!(pilot_ratio_alone(0.1, 0.0, 0.5), 0.0);
     }
 }
