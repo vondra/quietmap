@@ -12,8 +12,7 @@ pub use tiles::hm3::{NO_LEVEL, SILENCE};
 /// [`SILENCE`] or [`NO_LEVEL`].
 pub type Cells = Vec<[u8; LAYERS + 1]>;
 
-/// An outdoor point painted: per layer its Lden energy (a building's façade is chosen by it) and its
-/// loudness per layer and in total (sone).
+/// An outdoor point painted: per layer its Lden energy and its loudness per layer and in total (sone).
 pub type Painted = ([f64; LAYERS], [f64; LAYERS + 1]);
 
 /// The cell of a loudness (sone): twice its loudness level in phon (40 + 10 log2 sone), so a step

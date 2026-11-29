@@ -29,7 +29,7 @@ pub(crate) fn paint_passes<T: Send>(
             })
             .collect::<Result<Vec<_>, String>>()
     })?;
-    // Façade ties keep the first candidate, even when its pass finishes after a later one.
+    // The runs in their order, whichever pass finished first.
     completed.sort_unstable_by_key(|(run, _)| run.start);
     Ok(completed)
 }

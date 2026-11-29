@@ -62,7 +62,7 @@ GET /api/tiles/{build}/{layer}/{z}/{x}/{y}.bin
 
 At zoom 13 the Rome coordinate above is in tile `13/4380/3044`, column 13, row 54 (counting from zero at the top left). Choose `total` for loudness in sone or `lden-total` for decibels. A tile uses `Content-Encoding: br` and immutable caching. An empty `200` response means the tile has no assessed cells.
 
-At a building, compare those values with care. The [painted map](/about/the-noise-map#how-it-is-painted) shows its loudest façade. The point API gives the mean across its exposed façades.
+At a building both give the mean across its exposed façades; a tile [painted before that change](/about/the-noise-map#how-it-is-painted) still holds the building's loudest façade.
 
 <details>
 <summary>Tile binary format (HM3 v7 and HMD v1)</summary>

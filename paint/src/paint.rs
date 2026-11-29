@@ -17,11 +17,11 @@
 //! ([`crate::quiet`]); a block no source or screening edge crosses blends from its corners or its
 //! coarse lattice where its quadrants' probes agree, and a patch from its lattice where its probe
 //! does, as far as a visitor sees ([`crate::block_samples`], [`crate::visible`]).
-//! A building's pixels take its loudest façade, painted at its likeliest loudest façade receivers as a
-//! click inside it is answered ([`crate::buildings`]).
+//! A building's pixels take the mean of its façades, each exposed façade receiver painted as a point,
+//! as a click inside it is answered ([`crate::buildings`]).
 
 use crate::blocks::meets;
-use crate::buildings::{building_levels, building_pixels, facade_candidates, fill_buildings};
+use crate::buildings::{building_levels, building_pixels, facade_points, fill_buildings};
 use crate::corner_sources::{Corner, sector_of};
 use crate::exact::{Batch, LAYERS, Point, PointBands, evaluate_all, loud_pairs};
 use crate::flight_spectra::FlightSpectra;
@@ -146,7 +146,7 @@ pub fn metres_at(square: &Square, n: usize, x: f64, y: f64) -> [f64; 2] {
     })
 }
 
-/// The shorter pixel side, shared by façade ranking and the screening-edge protection.
+/// The shorter pixel side (m).
 pub(crate) fn shortest_pixel_side_metres(square: &Square, pixels: usize) -> f64 {
     let [a, b] = [0.0, 1.0].map(|at| metres_at(square, pixels, at, at));
     (b[0] - a[0]).abs().min((b[1] - a[1]).abs())
@@ -450,9 +450,8 @@ pub fn paint_pixels(
         let points: Vec<Point> = (places.par_iter())
             .map(|&(_, at)| Point::at(square, metres((at % n) as f64 + 0.5, (at / n) as f64 + 0.5)))
             .collect::<Result<_, String>>()?;
-        let painted = painter.paint_beside(&pass, &points, &places, &|at, energies| {
-            quiet.loudness_from(&painter, at, energies)
-        })?;
+        let known = |at, energies: &_| quiet.loudness_from(&painter, at, energies);
+        let painted = painter.paint_beside(&pass, &points, &places, &known, None)?;
         let indoor = (points.iter().zip(&places))
             .filter(|(point, _)| point.own_footprint != 0)
             .map(|(point, &(_, at))| (at, point.own_footprint))
@@ -482,7 +481,6 @@ pub fn paint_pixels(
         .collect();
     let painted = painter.in_passes(runs_within(&bounds, PASS_BLOCKS), pass_of)?;
     let mut pixels: Vec<Option<Painted>> = vec![None; n * n];
-    quiet.fill(&painter, &mut pixels);
     let mut indoor = Vec::new();
     for (_, (outdoor, inside)) in painted {
         indoor.extend(inside);
@@ -491,8 +489,15 @@ pub fn paint_pixels(
         }
     }
     let buildings = building_pixels(square, n, indoor);
-    let candidates = facade_candidates(square, n, &pixels, &buildings)?;
-    let levels = building_levels(&painter, &quiet, candidates)?;
+    let facades = facade_points(square, n, &buildings)?;
+    let (receivers, facades_started) = (facades.len(), std::time::Instant::now());
+    let across_the_edge = facades.iter().filter(|facade| facade.exact).count();
+    let levels = building_levels(&painter, &quiet, facades)?;
+    eprintln!(
+        "qm-paint: façades {:.1} s ({receivers} receivers of {} buildings, {across_the_edge} of them of buildings across the edge)",
+        facades_started.elapsed().as_secs_f64(),
+        buildings.len(),
+    );
     fill_buildings(&mut pixels, buildings, &levels);
     let cells = PaintedCells::from_painted(pixels.into_par_iter().enumerate().map(
         |(at, pixel)| match pixel {

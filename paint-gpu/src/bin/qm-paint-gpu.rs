@@ -8,8 +8,8 @@
 //! `--kind`; prints the agreement, the failures, the worst pairs and both times.
 //!
 //! `qm-paint-gpu popup ... --square X,Y --out DIR [--pixels N] [--seed S]`: the popup's loudness
-//! (Nden per layer and in total) at N random pixels of the square (300), a building's at its
-//! loudest façade as a click inside it is answered, written as a sparse reference under DIR (every
+//! (Nden per layer and in total) at N random pixels of the square (300), a building's the mean
+//! of its façades as a click inside it is answered, written as a sparse reference under DIR (every
 //! other cell, and a building without an exposed façade, not assessed), to score a map or an etalon
 //! against with `compare`.
 //!

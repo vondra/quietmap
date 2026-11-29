@@ -100,7 +100,7 @@ test('desktop: building façade mean, 200 m surroundings, metric switch, loudest
   const published = await manifest.evaluate(async link => (await fetch((link as HTMLAnchorElement).href)).json())
   expect(published.layers.road.file).toBe(`road.${published.build}.pmtiles`)
   await page.goto('/about/the-noise-map')
-  await expect(page.locator('main')).toContainText('the painted map colours each building by its loudest façade')
+  await expect(page.locator('main')).toContainText('A building has one colour: the mean of its exposed façades by wall length')
 })
 
 test.describe('phone peek', () => {

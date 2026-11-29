@@ -38,6 +38,39 @@ impl FlightSums {
         }
         self.passes.add(&other.passes);
     }
+
+    /// These flights where obstacles stand: `heard(period, class)` is the share of the energy of
+    /// passes of that class (`popup::aircraft::FlightPasses::pass_class`, by their level) still
+    /// heard, at most all of it, and the share of it that comes past no obstacle. That share of
+    /// such passes stays as it is; the others stay as long and are quieter by what brings them
+    /// to their heard share (a wall does not take the passes behind it away, it lowers them).
+    pub(crate) fn heard_as(&self, heard: &dyn Fn(usize, usize) -> (f64, f64)) -> Self {
+        let mut flights = FlightSums::default();
+        for p in 0..PERIODS {
+            let (mut before, mut after) = (0.0, 0.0);
+            let streams = (self.passes.energy[p].iter()).zip(&self.passes.passing[p]);
+            for (&energy, &passing) in streams {
+                // A stream's place among the classes is not its level once streams are merged
+                // (`flight_streams.rs`).
+                let Some(class) = FlightPasses::pass_class(energy, passing) else {
+                    continue;
+                };
+                let (share, clear) = heard(p, class);
+                let clear = clear.min(share);
+                (flights.passes).add_pass(p, clear * energy, clear * passing);
+                (flights.passes).add_pass(p, (share - clear) * energy, (1.0 - clear) * passing);
+                before += energy;
+                after += share * energy;
+            }
+            // What no class holds (boxes without a share of the time) goes as the classes went.
+            flights.energy[p] = if before > 0.0 {
+                self.energy[p] * after / before
+            } else {
+                self.energy[p]
+            };
+        }
+        flights
+    }
 }
 
 impl From<([f64; PERIODS], FlightPasses)> for FlightSums {
@@ -177,6 +210,10 @@ pub(crate) fn aircraft_sums(square: &Square, point: &Point) -> Result<FlightSums
     Ok(total)
 }
 
+/// Points of one launch of [`aircraft_sums_many`] on the card: each carries its own horizons
+/// (`popup::aircraft::horizons::HORIZON_FLOATS` floats), so a square's façade receivers go in parts.
+const POINTS_A_LAUNCH: usize = 16_384;
+
 /// All flights at every point of `points` within the aircraft reach, evaluating boxes on the card
 /// when `batch` is present and adding the runways' rolls on the cores.
 pub(crate) fn aircraft_sums_many(
@@ -184,6 +221,9 @@ pub(crate) fn aircraft_sums_many(
     points: &[Point],
     batch: Option<&dyn Batch>,
 ) -> Result<Vec<FlightSums>, String> {
+    if !square.has_aircraft_boxes() && square.rolls.is_empty() {
+        return Ok(vec![FlightSums::default(); points.len()]);
+    }
     let Some(batch) = batch.filter(|_| square.has_aircraft_boxes()) else {
         return points
             .par_iter()
@@ -191,17 +231,21 @@ pub(crate) fn aircraft_sums_many(
             .collect();
     };
     let boxes = FlightBoxes::all(square);
-    let requests: Vec<FlightRequest> = points
-        .iter()
-        .map(|point| FlightRequest {
-            point,
-            weights: [boxes.occupied[0].then_some(FlightWeight::One), None],
-            within_m: AIRCRAFT_REACH_M,
-        })
-        .collect();
-    let mut sums = flight_sums(square, &boxes, &requests, Some(batch))?;
-    add_rolls(square, &mut sums, &requests)?;
-    Ok(sums.into_iter().map(|pair| pair[0]).collect())
+    let mut all = Vec::with_capacity(points.len());
+    for points in points.chunks(POINTS_A_LAUNCH) {
+        let requests: Vec<FlightRequest> = points
+            .iter()
+            .map(|point| FlightRequest {
+                point,
+                weights: [boxes.occupied[0].then_some(FlightWeight::One), None],
+                within_m: AIRCRAFT_REACH_M,
+            })
+            .collect();
+        let mut sums = flight_sums(square, &boxes, &requests, Some(batch))?;
+        add_rolls(square, &mut sums, &requests)?;
+        all.extend(sums.into_iter().map(|pair| pair[0]));
+    }
+    Ok(all)
 }
 
 /// The lattices' requests, all block corners: at the hum's points (every `hum / block`th corner)

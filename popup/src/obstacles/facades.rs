@@ -45,6 +45,36 @@ impl Scene<'_> {
         }
         Ok(exposed)
     }
+
+    /// The same receivers by twos, for the painted map: along a wall each two neighbours that
+    /// both stand in the open are one receiver, the first, with the wall length of both. What a
+    /// click assesses stays assessed, with all its exposed wall length.
+    pub fn facade_receivers_by_twos(
+        &self,
+        footprint: &Footprint,
+    ) -> Result<Vec<FacadeReceiver>, String> {
+        let resolution_m = self.lattice.metres_per_step[0].max(self.lattice.metres_per_step[1]);
+        let (receivers, wall_ends) = facade_walls(footprint, resolution_m);
+        let mut exposed: Vec<FacadeReceiver> = Vec::new();
+        let mut wall_start = 0;
+        for wall_end in wall_ends {
+            // Whether the receiver before, on this wall and in the open, still stands alone.
+            let mut alone = false;
+            for receiver in &receivers[wall_start..wall_end] {
+                if self.in_enclosed_building(receiver.position)? {
+                    alone = false;
+                    continue;
+                }
+                match exposed.last_mut() {
+                    Some(before) if alone => before.segment_m += receiver.segment_m,
+                    _ => exposed.push(*receiver),
+                }
+                alone = !alone;
+            }
+            wall_start = wall_end;
+        }
+        Ok(exposed)
+    }
 }
 
 /// Every 2.8 receiver of a footprint in canonical order, before the party-wall test.
@@ -52,7 +82,14 @@ pub(super) fn facade_receiver_positions(
     footprint: &Footprint,
     resolution_m: f64,
 ) -> Vec<FacadeReceiver> {
+    facade_walls(footprint, resolution_m).0
+}
+
+/// Every 2.8 receiver of a footprint in canonical order, with where each wall's receivers end
+/// among them (a wall: one long edge, or one run of short edges).
+fn facade_walls(footprint: &Footprint, resolution_m: f64) -> (Vec<FacadeReceiver>, Vec<usize>) {
     let mut receivers = Vec::new();
+    let mut wall_ends = Vec::new();
     let mut longest: Option<Edge> = None;
     for ring in &footprint.rings {
         let edges = canonical_ring_edges(&ring.points, !ring.hole, resolution_m);
@@ -61,14 +98,15 @@ pub(super) fn facade_receiver_positions(
                 longest = Some(*edge);
             }
         }
-        place_ring_receivers(&edges, resolution_m, &mut receivers);
+        place_ring_receivers(&edges, resolution_m, (&mut receivers, &mut wall_ends));
     }
     if receivers.is_empty()
         && let Some(edge) = longest
     {
         receivers.push(edge.receiver_at(0.5 * edge.length_m, edge.length_m));
+        wall_ends.push(1);
     }
-    receivers
+    (receivers, wall_ends)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -152,11 +190,16 @@ fn canonical_ring_edges(points: &[[f64; 2]], exterior: bool, resolution_m: f64) 
 
 /// 2.8 case 1 over one ring: long edges alone, runs of short edges as polylines when together
 /// longer than 5 m.
-fn place_ring_receivers(edges: &[Edge], resolution_m: f64, receivers: &mut Vec<FacadeReceiver>) {
+fn place_ring_receivers(
+    edges: &[Edge],
+    resolution_m: f64,
+    (receivers, wall_ends): (&mut Vec<FacadeReceiver>, &mut Vec<usize>),
+) {
     let mut index = 0;
     while index < edges.len() {
         if edges[index].long {
             place_along(&edges[index..=index], resolution_m, receivers);
+            wall_ends.push(receivers.len());
             index += 1;
             continue;
         }
@@ -168,6 +211,7 @@ fn place_ring_receivers(edges: &[Edge], resolution_m: f64, receivers: &mut Vec<F
         let run_length_m: f64 = run.iter().map(|edge| edge.length_m).sum();
         if run_length_m > FACADE_RECEIVER_MAXIMUM_SPACING_M + resolution_m {
             place_along(run, resolution_m, receivers);
+            wall_ends.push(receivers.len());
         }
         index = run_end;
     }

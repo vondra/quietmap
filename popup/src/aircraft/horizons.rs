@@ -86,21 +86,19 @@ impl<const BANDS: usize> SectorEdges<BANDS> {
         if range_m <= 1.0 || point_m[2] >= self.steepest_of_all * range_m {
             return 0.0;
         }
-        let sector = sector_of(point_m, self.sectors.len());
-        if point_m[2] >= self.steepest[sector] * range_m {
+        self.loss_in_sector_db(sector_of(point_m, self.sectors.len()), range_m, point_m[2])
+    }
+
+    /// The largest edge loss toward a point of `sector`, `range_m` away and `up_m` above the
+    /// receiver, over the sector's edges nearer than it.
+    fn loss_in_sector_db(&self, sector: usize, range_m: f64, up_m: f64) -> f64 {
+        if up_m >= self.steepest[sector] * range_m {
             return 0.0;
         }
         self.sectors[sector]
             .iter()
             .flatten()
-            .map(|edge| {
-                edge_loss_db(
-                    edge.range_m,
-                    edge.tangent * edge.range_m,
-                    range_m,
-                    point_m[2],
-                )
-            })
+            .map(|edge| edge_loss_db(edge.range_m, edge.tangent * edge.range_m, range_m, up_m))
             .fold(0.0, f64::max)
     }
 }
@@ -191,6 +189,19 @@ impl Horizons {
             }
         }
         Ok(Horizons { terrain, buildings })
+    }
+
+    /// The larger of the terrain's and the buildings' loss (dB) toward the buildings' sector
+    /// `sector`, `range_m` away and `up_m` above the receiver: what a source there loses
+    /// (`physics::doc29::screening::screened_sel_db`), asked by sector where the painter asks
+    /// every direction of a receiver (`paint/src/flight_directions.rs`).
+    pub fn loss_toward_sector_db(&self, sector: usize, range_m: f64, up_m: f64) -> f64 {
+        if range_m <= 1.0 {
+            return 0.0;
+        }
+        let terrain = sector * TERRAIN_SECTORS / BUILDING_SECTORS;
+        (self.terrain.loss_in_sector_db(terrain, range_m, up_m))
+            .max(self.buildings.loss_in_sector_db(sector, range_m, up_m))
     }
 
     /// Both horizons as [`HORIZON_FLOATS`] floats for the painter's card: the terrain's, then the

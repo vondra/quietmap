@@ -8,7 +8,8 @@ use crate::aircraft::FlightPasses;
 use physics::bands::{PERIOD_HOURS, PERIODS, energy, lden_energy};
 use physics::doc29::atmosphere::receiver_impedance_db;
 use physics::doc29::boxes::{
-    AircraftBoxAtReceiver, BoxSel, box_sel_at_receiver, minimum_line_slant_m,
+    AircraftBoxAtReceiver, BoxSel, PieceAtReceiver, box_pieces_at_receiver, box_sel_at_receiver,
+    minimum_line_slant_m,
 };
 use physics::doc29::corrections::{INSTALLATION_CORRECTION_MAX_DB, SLOWEST_OWN_SPEED_KT};
 use physics::doc29::npd::{class_anchor, lamax_rise_bound_db};
@@ -191,8 +192,24 @@ pub(crate) fn box_at(
     horizons: &impl ReceiverHorizons,
     impedance_gain: f64,
 ) -> ([f64; PERIODS], BoxSel) {
-    let [east_m, north_m] = horizontal_offset_m;
-    let at_receiver = AircraftBoxAtReceiver {
+    let sel = box_sel_at_receiver(
+        &in_receiver_frame(record, horizontal_offset_m, altitude_m),
+        horizons,
+    );
+    let impedance_gain = own_impedance_gain(record, impedance_gain);
+    let energy: [f64; PERIODS] = std::array::from_fn(|period| {
+        sel.sel_energy[period] * impedance_gain / (PERIOD_HOURS[period] * 3_600.0)
+    });
+    (energy, sel)
+}
+
+/// A box `horizontal_offset_m` east and north of a receiver at `altitude_m`.
+fn in_receiver_frame(
+    record: &AircraftBox,
+    [east_m, north_m]: [f64; 2],
+    altitude_m: f64,
+) -> AircraftBoxAtReceiver<'_> {
+    AircraftBoxAtReceiver {
         centroid_m: [east_m, north_m, record.centroid_altitude_m - altitude_m],
         axis_rad: record.axis_rad,
         gradient: record.gradient,
@@ -203,16 +220,55 @@ pub(crate) fn box_at(
         lg_scaled_distance: &record.lg_scaled_distance,
         installation_shares: record.installation_shares,
         ground_m: record.place.ground_m - altitude_m,
-    };
-    let sel = box_sel_at_receiver(&at_receiver, horizons);
-    let impedance_gain = match record.place.group {
+    }
+}
+
+/// The receiver's impedance gain as a box takes it: a helicopter's curves hold their own.
+fn own_impedance_gain(record: &AircraftBox, impedance_gain: f64) -> f64 {
+    match record.place.group {
         Group::FixedWing => impedance_gain,
         Group::Helicopter => 1.0,
-    };
-    let energy: [f64; PERIODS] = std::array::from_fn(|period| {
-        sel.sel_energy[period] * impedance_gain / (PERIOD_HOURS[period] * 3_600.0)
-    });
-    (energy, sel)
+    }
+}
+
+/// Each average piece of the tile's boxes within the aircraft reach of the receiver, before its
+/// horizons are asked (the map's sums by direction, `paint/src/flight_directions.rs`), with its
+/// energy per period and the share of each period it is in progress as [`tile_flight_passes`]
+/// takes a box's with `weight` at its horizontal distance, a half of its box's where the box is
+/// read as two pieces.
+pub fn tile_flight_pieces(
+    aircraft: &Aircraft<'_>,
+    tile: TileId,
+    frame: &LocalFrame,
+    receiver: AircraftReceiver,
+    weight: &dyn Fn(f64) -> f64,
+    visit: &mut dyn FnMut(PieceAtReceiver, [f64; PERIODS]),
+) {
+    let impedance_gain = energy(receiver_impedance_db(receiver.altitude_m));
+    let tile_m = [frame.east_m_per_unit, frame.north_m_per_unit];
+    for index in 0..aircraft.box_count() {
+        let offset_m = centroid_offset_m(aircraft.box_centroid(index), tile, frame, receiver);
+        let distance_m = offset_m[0].hypot(offset_m[1]);
+        if distance_m > AIRCRAFT_REACH_M {
+            continue;
+        }
+        let share = weight(distance_m);
+        if share <= 0.0 {
+            continue;
+        }
+        let record = aircraft.aircraft_box(index);
+        let impedance_gain = own_impedance_gain(&record, impedance_gain);
+        let (lower, upper) =
+            box_pieces_at_receiver(&in_receiver_frame(&record, offset_m, receiver.altitude_m));
+        let part = if upper.is_some() { 0.5 * share } else { share };
+        let passing = box_passing(aircraft, &record, tile_m).map(|passing| part * passing);
+        for piece in std::iter::once(lower).chain(upper) {
+            visit(
+                piece.scaled(PERIOD_HOURS.map(|hours| part * impedance_gain / (hours * 3_600.0))),
+                passing,
+            );
+        }
+    }
 }
 
 /// The share of each period a box's flights are in it: the period's flights a day over its

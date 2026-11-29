@@ -87,7 +87,7 @@ impl Default for FlightPasses {
 
 impl FlightPasses {
     /// Class index (0..PASS_CLASSES) for passes with period `energy` and duration share `passing`.
-    fn pass_class(energy: f64, passing: f64) -> Option<usize> {
+    pub fn pass_class(energy: f64, passing: f64) -> Option<usize> {
         if energy <= 0.0 || passing <= 0.0 {
             return None;
         }

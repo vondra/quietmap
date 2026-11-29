@@ -1,4 +1,4 @@
-//! Adjacent squares must answer a split building at the same complete façade.
+//! Adjacent squares must give a split building one level: the mean of its complete façade.
 
 use crate::paint::{Grid, corners_of, metres_at, paint_pixels};
 
@@ -13,7 +13,7 @@ use tiles::sources::{Attribute, Layer, Piece, encode as encode_sources};
 use tiles::square::write_tiles;
 
 #[test]
-fn both_halves_of_a_building_take_the_facade_facing_its_source() {
+fn both_halves_of_a_building_read_one_mean_of_its_whole_facade() {
     let root = tempfile::tempdir().unwrap();
     let year = root.path().join("2026");
     std::fs::create_dir(&year).unwrap();
@@ -121,6 +121,15 @@ fn both_halves_of_a_building_take_the_facade_facing_its_source() {
     assert_eq!(painted[0].nden[left], painted[1].nden[right]);
     let detached = 32 * grid.pixels + 16;
     let industry = Layer::Industry as usize;
+    // The mean of its four walls, three of them screened by the building itself, is far under
+    // the outdoor pixel in front of the wall facing the source: 12 dB here, where its loudest
+    // façade alone reads 3.5 dB under that pixel (half-decibel cells).
+    let front = painted[1].lden[32 * grid.pixels + 3][industry];
+    let building = painted[1].lden[right][industry];
+    assert!(
+        building + 16 <= front && front <= building + 32,
+        "the building {building}, in front of its loud wall {front}"
+    );
     assert!(painted[0].lden[detached][industry] < painted[0].lden[left][industry]);
     assert_ne!(painted[0].nden[detached], painted[0].nden[left]);
 }

@@ -66,6 +66,48 @@ pub struct BoxSel {
     pub installation_fractions: [[f64; 3]; PERIODS],
 }
 
+/// One average piece of a box at the receiver before its horizons are asked.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PieceAtReceiver {
+    /// The piece's SEL energy per period before lateral attenuation and screening (zero silent).
+    pub before_lateral: [f64; PERIODS],
+    pub lateral_attenuation_db: f64,
+    installation_fractions: [[f64; 3]; PERIODS],
+    /// Where its horizons are asked, the terrain's then the buildings' (m east, north and above
+    /// the receiver): `None` for a piece of a box above the screening ceiling.
+    pub asked_m: Option<[[f64; 3]; 2]>,
+}
+
+impl PieceAtReceiver {
+    /// The piece with each period's energy times its gain.
+    pub fn scaled(self, gains: [f64; PERIODS]) -> Self {
+        PieceAtReceiver {
+            before_lateral: std::array::from_fn(|period| {
+                self.before_lateral[period] * gains[period]
+            }),
+            ..self
+        }
+    }
+
+    /// The piece heard through `horizons`.
+    fn sel(&self, horizons: &impl ReceiverHorizons) -> BoxSel {
+        let (terrain_loss_db, building_loss_db) =
+            self.asked_m.map_or((0.0, 0.0), |[line, piece]| {
+                (
+                    horizons.terrain_loss_db(line),
+                    horizons.building_loss_db(piece),
+                )
+            });
+        let lateral = self.lateral_attenuation_db;
+        let attenuation_gain =
+            energy(screened_sel_db(0.0, lateral, terrain_loss_db, building_loss_db) - lateral);
+        BoxSel {
+            sel_energy: self.before_lateral.map(|energy| energy * attenuation_gain),
+            installation_fractions: self.installation_fractions,
+        }
+    }
+}
+
 /// A lower bound on the closest-line slant for receivers within `half_extent_m` of the origin.
 pub fn minimum_line_slant_m(
     centroid_m: [f64; 3],
@@ -151,28 +193,39 @@ fn shares_at(shares: [[f64; 3]; 2], fraction: f64) -> [f64; 3] {
     std::array::from_fn(|k| shares[0][k] + fraction * (shares[1][k] - shares[0][k]))
 }
 
-/// The box's SEL sums at the receiver: its two average pieces, or one without a spread (the
-/// closest slant is the lower piece's).
-pub fn box_sel_at_receiver(
+/// The box's average pieces at the receiver: one, or with a spread two (the lower first), each
+/// with the whole box's energy, of which a caller takes half.
+pub fn box_pieces_at_receiver(
     aircraft_box: &AircraftBoxAtReceiver,
-    horizons: &impl ReceiverHorizons,
-) -> BoxSel {
+) -> (PieceAtReceiver, Option<PieceAtReceiver>) {
     let length_m = average_length_m(aircraft_box.levels_db, &aircraft_box.piece_length_m);
     let spread = aircraft_box.gradient_spread;
     if spread <= 0.0 {
-        return average_piece_sel(aircraft_box, horizons, length_m);
+        return (average_piece(aircraft_box, length_m), None);
     }
     let at = |gradient: f64| {
         let piece = AircraftBoxAtReceiver {
             gradient,
             ..*aircraft_box
         };
-        average_piece_sel(&piece, horizons, length_m)
+        average_piece(&piece, length_m)
     };
-    let (lower, upper) = (
+    (
         at(aircraft_box.gradient - spread),
-        at(aircraft_box.gradient + spread),
-    );
+        Some(at(aircraft_box.gradient + spread)),
+    )
+}
+
+/// The box's SEL sums at the receiver: its two average pieces, or one without a spread (the
+/// closest slant is the lower piece's).
+pub fn box_sel_at_receiver(
+    aircraft_box: &AircraftBoxAtReceiver,
+    horizons: &impl ReceiverHorizons,
+) -> BoxSel {
+    let (lower, upper) = match box_pieces_at_receiver(aircraft_box) {
+        (piece, None) => return piece.sel(horizons),
+        (lower, Some(upper)) => (lower.sel(horizons), upper.sel(horizons)),
+    };
     let sel_energy =
         std::array::from_fn(|period| 0.5 * (lower.sel_energy[period] + upper.sel_energy[period]));
     // Each period's two installation mixes, weighed by what each piece brings to the receiver.
@@ -194,12 +247,8 @@ pub fn box_sel_at_receiver(
     }
 }
 
-/// The SEL sums of one average piece at the receiver.
-fn average_piece_sel(
-    aircraft_box: &AircraftBoxAtReceiver,
-    horizons: &impl ReceiverHorizons,
-    length_m: f64,
-) -> BoxSel {
+/// One average piece at the receiver.
+fn average_piece(aircraft_box: &AircraftBoxAtReceiver, length_m: f64) -> PieceAtReceiver {
     let [start, end] = average_piece_ends(aircraft_box, length_m);
     let closest = closest_points(start, end);
     let [east_m, north_m, up_m] = closest.on_line_m;
@@ -245,20 +294,7 @@ fn average_piece_sel(
     let installation = mixes.map(|(correction, _)| correction);
     let installation_fractions = mixes.map(|(_, fractions)| fractions);
     let height_above_ground_m = aircraft_box.centroid_m[2] - aircraft_box.ground_m;
-    let (terrain_loss_db, building_loss_db) =
-        if height_above_ground_m < SCREENING_CEILING_ABOVE_GROUND_M {
-            (
-                horizons.terrain_loss_db(closest.on_line_m),
-                horizons.building_loss_db(closest.on_segment_m),
-            )
-        } else {
-            (0.0, 0.0)
-        };
-    let attenuation_gain = energy(
-        screened_sel_db(0.0, lateral_attenuation, terrain_loss_db, building_loss_db)
-            - lateral_attenuation,
-    );
-    let sel_energy: [f64; PERIODS] = std::array::from_fn(|period| {
+    let before_lateral: [f64; PERIODS] = std::array::from_fn(|period| {
         if aircraft_box.levels_db[period]
             .iter()
             .all(|level| *level == f64::NEG_INFINITY)
@@ -271,11 +307,13 @@ fn average_piece_sel(
             &position,
         )) * finite[period]
             * installation[period]
-            * attenuation_gain
     });
-    BoxSel {
-        sel_energy,
+    PieceAtReceiver {
+        before_lateral,
+        lateral_attenuation_db: lateral_attenuation,
         installation_fractions,
+        asked_m: (height_above_ground_m < SCREENING_CEILING_ABOVE_GROUND_M)
+            .then_some([closest.on_line_m, closest.on_segment_m]),
     }
 }
 

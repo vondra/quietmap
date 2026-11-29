@@ -13,12 +13,12 @@
 
 mod block_samples;
 mod blocks;
-mod boundary_facades;
 mod buildings;
 mod corner_sources;
 pub mod etalon;
 pub mod exact;
 pub mod flight_boxes;
+mod flight_directions;
 pub mod flight_spectra;
 mod flight_streams;
 pub mod flights;
@@ -32,6 +32,7 @@ mod lattice_blend;
 pub mod levels;
 mod loudest;
 pub mod merge;
+mod needed_lattice;
 pub mod pack;
 pub mod paint;
 mod passes;

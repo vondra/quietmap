@@ -8,10 +8,9 @@
 //! Checked interpolation lives in [`crate::quiet`].
 
 use crate::blocks::{Block, admit, meets};
-use crate::buildings::ground_energy;
 use crate::corner_sources::Corner;
 use crate::exact::{Batch, LAYERS, PIXELS_PER_LOUDNESS_BATCH, Point};
-use crate::flights::{blend_flight_energy, blend_flights};
+use crate::flights::{FlightSums, blend_flight_energy, blend_flights};
 use crate::free_field::OwnSources;
 use crate::lattice_blend::Anchor;
 use crate::levels::Painted;
@@ -32,9 +31,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 /// energies, where it is known without composing the point's sound.
 pub(crate) type KnownLoudness<'a> =
     dyn Fn(usize, &[f64; LAYERS]) -> Option<[f64; LAYERS + 1]> + Sync + 'a;
-
-/// Which points of a pass to paint, from every point's ground Lden energy in order.
-pub(crate) type ChosenPoints<'a> = dyn Fn(&[f64]) -> Vec<bool> + Sync + 'a;
 
 /// A point's loudness per layer and in total: known (sone), or its sound packed for the card.
 enum Loudness {
@@ -126,25 +122,6 @@ impl PointPainter<'_> {
         })
     }
 
-    /// The paint of the outdoor points `chosen` keeps, `None` for the others: every point is
-    /// traced (`places[k]` its block's slot among `blocks` and the pixel, row-major, whose hum,
-    /// flights and corner weights it takes), `chosen` is given every point's ground Lden energy in
-    /// order, and only the points it keeps compose their sound and take a loudness. A building's
-    /// façade receivers are painted so: all but its loudest are read by no pixel.
-    pub fn paint_chosen(
-        &self,
-        blocks: &[impl std::borrow::Borrow<Block> + Sync],
-        points: &[Point],
-        places: &[(usize, usize)],
-        chosen: &ChosenPoints,
-    ) -> Result<Vec<Option<Painted>>, String> {
-        let painted =
-            self.paint_points(blocks, points, places, &|_, _| None, None, Some(chosen))?;
-        Ok((painted.into_iter())
-            .map(|anchor| anchor.map(|anchor| anchor.paint))
-            .collect())
-    }
-
     /// [`PointPainter::paint_beside`] with what each point's block's own sources (`own`, a
     /// block's as `blocks`) deliver there and their free field there: the exact points a block's
     /// pixels are blended from.
@@ -154,7 +131,7 @@ impl PointPainter<'_> {
         points: &[Point],
         places: &[(usize, usize)],
     ) -> Result<Vec<Option<Anchor>>, String> {
-        self.paint_points(blocks, points, places, &|_, _| None, Some(own), None)
+        self.paint_points(blocks, points, places, &|_, _| None, (Some(own), None))
     }
 
     /// The pixel `at` (row-major): its coordinates, its block's corners (row-major among the
@@ -176,31 +153,31 @@ impl PointPainter<'_> {
     /// Each point's paint, `None` for one in a building: `places[k]` is its block's slot among
     /// `blocks` and the pixel (row-major) whose hum, flights and corner weights it takes. `known`
     /// may give a point's loudness from its place (`places`' pixel) and its layers' Lden energies:
-    /// such a point's sound is not composed.
+    /// such a point's sound is not composed. `own_flights` are the points' flights where their own
+    /// horizons count (a façade receiver's wall hides the sky behind it), else the corners' blend.
     pub fn paint_beside(
         &self,
         blocks: &[impl std::borrow::Borrow<Block> + Sync],
         points: &[Point],
         places: &[(usize, usize)],
         known: &KnownLoudness,
+        own_flights: Option<&[FlightSums]>,
     ) -> Result<Vec<Option<Painted>>, String> {
-        let painted = self.paint_points(blocks, points, places, known, None, None)?;
+        let painted = self.paint_points(blocks, points, places, known, (None, own_flights))?;
         Ok((painted.into_iter())
             .map(|anchor| anchor.map(|anchor| anchor.paint))
             .collect())
     }
 
     /// The points painted ([`PointPainter::paint_beside`]), each with its block's own sources'
-    /// energy and free field there where `own` gives the blocks' (else none); with `chosen`, only
-    /// the points it keeps ([`PointPainter::paint_chosen`]).
+    /// energy and free field there where `own` gives the blocks' (else none).
     fn paint_points(
         &self,
         blocks: &[impl std::borrow::Borrow<Block> + Sync],
         points: &[Point],
         places: &[(usize, usize)],
         known: &KnownLoudness,
-        own_sources: Option<&[&OwnSources]>,
-        chosen: Option<&ChosenPoints>,
+        (own_sources, own_flights): (Option<&[&OwnSources]>, Option<&[FlightSums]>),
     ) -> Result<Vec<Option<Anchor>>, String> {
         let (square, grid) = (self.square, self.grid);
         let corners = &self.corners;
@@ -227,26 +204,20 @@ impl PointPainter<'_> {
                 }
                 reaching
             });
-            let flights_around = around.map(|corner| &corners.flights[corner]);
+            let flight_energy = match own_flights {
+                Some(own) => own[k].energy,
+                None => blend_flight_energy(around.map(|corner| &corners.flights[corner]), fx, fy),
+            };
             let layers = crate::levels::layer_energy(
                 square,
                 &steady,
-                &blend_flight_energy(flights_around, fx, fy),
+                &flight_energy,
                 point.reflection(),
                 list,
                 energies,
             );
             (hum_energies, steady, reaching, layers)
         };
-        // Only scalar ground energy is retained while selecting winning façades, avoiding ~3.7 KB
-        // of inline `Reaching` per candidate for the ~2/3 of candidates that `chosen` discards.
-        let kept = chosen.map(|chosen| {
-            let ground: Vec<f64> = (0..points.len())
-                .into_par_iter()
-                .map(|k| ground_energy(&heard_at(k).3))
-                .collect();
-            chosen(&ground)
-        });
         // Each outdoor point's sound packed for the card, or its loudness on the cores without one.
         let paint_point = |k: usize,
                            scratch: &mut PixelSoundScratch,
@@ -256,7 +227,6 @@ impl PointPainter<'_> {
             let ((x, y), around, (fx, fy)) = self.place_of(at);
             let (block, list, energies, heard_bands) = traced.at(k);
             let (hum_energies, steady, reaching, layers) = heard_at(k);
-            let flights_around = around.map(|corner| &corners.flights[corner]);
             let reflection = point.reflection();
             // Of the layers' energies the block's own sources', and their free field here.
             let (mut own, mut free) = ([0.0; LAYERS], [0.0; LAYERS]);
@@ -308,7 +278,10 @@ impl PointPainter<'_> {
                 steady,
                 bands,
                 left_out,
-                flights: blend_flights(flights_around, fx, fy),
+                flights: match own_flights {
+                    Some(own) => own[k],
+                    None => blend_flights(around.map(|corner| &corners.flights[corner]), fx, fy),
+                },
             };
             self.sounds.fetch_add(1, Ordering::Relaxed);
             let sound = pixel_sound(
@@ -342,7 +315,7 @@ impl PointPainter<'_> {
                     let (mut input, mut offsets, mut heard) = (Vec::new(), Vec::new(), Vec::new());
                     for (offset, point) in chunk.iter().enumerate() {
                         let k = start + offset;
-                        if point.own_footprint != 0 || kept.as_ref().is_some_and(|kept| !kept[k]) {
+                        if point.own_footprint != 0 {
                             continue;
                         }
                         let offset = input.len() as u64;

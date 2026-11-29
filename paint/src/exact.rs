@@ -48,8 +48,8 @@ impl Point {
         Self::with_receiver_properties(square, position, own_footprint.unwrap_or(0), reflection_db)
     }
 
-    /// Building `footprint`'s façade receiver at `position`, as a click inside the building is
-    /// answered (`popup::building`): outdoors (`own_footprint = 0` so own walls still screen),
+    /// Building `footprint`'s façade receiver at `position`, as a click inside the building
+    /// evaluates each (`popup::place`): outdoors (`own_footprint = 0` so own walls still screen),
     /// reflection without the façade's own, and excluding `excluded_sources` (own home plant).
     pub fn on_facade(
         square: &Square,

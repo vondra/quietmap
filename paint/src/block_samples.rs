@@ -34,7 +34,9 @@ pub(crate) fn sample_block_pixels(
     let (square, grid) = (painter.square, painter.grid);
     let side = grid.pixels / grid.block;
     let b = grid.block;
-    // The wall can be a whole pixel from the centre of the pixel in front of its façade receiver.
+    // Kept from the map that ranked a building's façades by the pixel in front of each: a wall can
+    // be a whole pixel from that pixel's centre. Without it 1.5 to 9 % of nine squares' outdoor
+    // pixels changed, not judged against the popup there.
     let receiver_protection_pixels = 1.0
         + popup::obstacles::FACADE_RECEIVER_OFFSET_M
             / shortest_pixel_side_metres(square, grid.pixels);
@@ -45,8 +47,7 @@ pub(crate) fn sample_block_pixels(
         .step_by(PASS_BLOCKS)
         .map(|start| start..(start + PASS_BLOCKS).min(block_ids.len()))
         .collect();
-    // Whether no screening edge crosses a rectangle of block `at`'s pixels (with the margin
-    // protecting the pixels used to rank façades).
+    // Whether no screening edge crosses a rectangle of block `at`'s pixels or the margin around it.
     let edge_free = |at: usize, low: [usize; 2], high: [usize; 2]| {
         let (base_x, base_y) = ((at % side) * b, (at / side) * b);
         let (low, high) = rectangle_at(

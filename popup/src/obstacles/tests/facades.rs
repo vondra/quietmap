@@ -91,6 +91,32 @@ fn a_lone_two_metre_facade_gets_none_and_short_runs_join_into_a_polyline() {
 }
 
 #[test]
+fn receivers_by_twos_are_the_clicks_receivers_and_keep_the_exposed_wall_length() {
+    // Three terraced houses of 12 m by 8 m in a row: the walls between them are party walls.
+    let mut stock = Stock::new();
+    for house in 0..3 {
+        let west = 12.0 * house as f64;
+        stock.building(1 + house, 8.0, &[rectangle(west, 0.0, west + 12.0, 8.0)]);
+    }
+    stock.with_scene(|scene| {
+        for house in 0..3 {
+            let inside = [12.0 * house as f64 + 6.0, 4.0];
+            let footprint = scene.enclosing_building(inside).unwrap().unwrap();
+            let all = scene.facade_receivers(&footprint).unwrap();
+            let by_twos = scene.facade_receivers_by_twos(&footprint).unwrap();
+            let length = |receivers: &[FacadeReceiver]| -> f64 {
+                receivers.iter().map(|receiver| receiver.segment_m).sum()
+            };
+            assert!((length(&all) - length(&by_twos)).abs() < 1e-9);
+            assert!(by_twos.len() < all.len() && 2 * by_twos.len() >= all.len());
+            for receiver in &by_twos {
+                assert!(find(&all, receiver.position).is_some(), "{receiver:?}");
+            }
+        }
+    });
+}
+
+#[test]
 fn a_footprint_without_a_qualifying_segment_keeps_one_receiver_at_its_longest_edge() {
     // A 7 m perimeter of short edges is one polyline over 5 m: two receivers.
     let mut shed = Stock::new();

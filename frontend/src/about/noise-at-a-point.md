@@ -470,8 +470,8 @@ legal noise map or a property certificate.
 - `scene.rs`: the ground under a point and along a ray, at every line of the terrain grid it crosses.
 - `evaluate.rs`: one source at the receiver, its rays through `physics/src/ray.rs`, `line.rs`,
   `cnossos/` and `foliage.rs`, and its sound path.
-- `building.rs`, `facade_sources.rs`: a point inside a building, anchored to its physical exterior
-  with its exposed façade receivers and own-plant exclusions.
+- `building.rs`: a point inside a building, anchored to its physical exterior with its exposed
+  façade receivers and own-plant exclusions.
 - `surroundings.rs`, `tiles/src/hm3.rs`, `tiles/src/pmtiles.rs`: 200 m outdoor ring-weighted
   surroundings read from the served HM3/HMD tile archives.
 - `obstacles/reflection.rs`, `obstacles/reflection_coverage.rs`: the same covered area for the popup

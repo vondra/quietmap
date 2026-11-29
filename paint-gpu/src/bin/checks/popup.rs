@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// The popup's answers at `pixels` random pixels of the square (a building's at its loudest façade),
+/// The popup's answers at `pixels` random pixels of the square (a building's the mean of its façades),
 /// as a sparse reference: the square's tiles under `out`, every other cell not assessed (`compare`
 /// scores a map against it).
 pub(super) fn popup_reference(

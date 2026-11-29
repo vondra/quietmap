@@ -185,8 +185,9 @@ at least 1 sone for roads, 0.70 % for railways, 1.67 % for industry and 3.81 % f
 ## How it is painted
 
 The map is painted ahead of time from the popup's data and physics, at pixels 6 m apart in London.
-The popup answers a click inside a building with the wall-length-weighted mean of every exposed
-façade, whereas the painted map colours each building by its loudest façade. Quiet zones and the
+A building has one colour: the mean of its exposed façades by wall length, the number a click
+inside it answers. A square painted before this change keeps each building's loudest façade until
+it is repainted. Quiet zones and the
 places-to-stay noise filter read the painted map colour; outdoor surroundings mask buildings out and
 read the outdoor cells directly.
 
@@ -231,8 +232,8 @@ four corners interpolated, the corners paint the block: they hear every loud sou
 the block computes a 3 × 3 grid of pixel receivers (its edges and middle) and is interpolated
 from that grid under the same test. The remaining blocks use a 5 × 5 grid, the first grid's
 pixels among it, with one further pixel probe for each of its sixteen patches. A patch is
-interpolated only when no screening edge crosses it or the margin protecting the pixels used to
-rank façades, and its probe agrees as far as the map shows: the total within 0.85 phon from 1.4
+interpolated only when no screening edge crosses it or the pixel-wide margin around it, and its
+probe agrees as far as the map shows: the total within 0.85 phon from 1.4
 sone (half a phon between 0.8 and 1.4 sone, around the 1-sone quiet-zone edge) and 0.85 dB from
 32 dB, a layer within 2.5 phon from 1 sone and 2.5 dB from 35 dB. Quieter values may differ more,
 a total by 0.1 sone and 3 dB, a layer by 0.5 sone and, from 32 dB, by 6 dB, where the loudest of
@@ -257,11 +258,11 @@ calculation of their own; a pixel whose total, or any layer reaching 20 dB at th
 lattice points, lies more than 1.5 dB outside the lattice points' range keeps its own calculation.
 A probe pixel is painted as its patch is.
 Between samples, a shadow cast from outside the patch can still change sharply.
-Buildings are not interpolated across patches: ordinary buildings shortlist three façade receivers
-from the painted outdoor pixels in front of their walls and evaluate them with the block's exact
-and residual sound (below), while buildings crossing a square boundary — and the rare interior home
-with an excluded plant outside its block's 3 × 3 neighbourhood — compute every loud ground source
-directly (with boundary buildings also summing their flights directly from the aircraft boxes).
+Buildings are not interpolated across patches: every exposed façade receiver of a building is
+evaluated with its block's exact and residual sound (below), while a building crossing a square
+boundary — and the rare interior home with an excluded plant outside its block's 3 × 3
+neighbourhood — computes every loud ground source directly (a boundary building also sums its
+flights directly from the aircraft boxes).
 
 <figure style="margin: 1.75rem 0; color: var(--foreground)">
 <svg viewBox="0 0 400 354" role="img" aria-label="A part of a painted tile around a computed pixel P: road A crosses the blocks around P and is computed exactly at P; road B is computed at the corners of P's block, its loudest pieces there exactly at P too, past a house, the rest of it blended between the corners; the hum comes from points 64 pixels apart" style="display: block; width: 100%; max-width: 440px; height: auto; margin: 0 auto" font-size="12">
@@ -307,24 +308,47 @@ energy by at most 0.1 dB in every period. Otherwise the painter uses the popup's
 sampling, from 64 draws, until two standard errors lie within 0.05 dB of the layer's sound there
 or, as Lden, under 15 dB, which no layer of the map shows; it batches the selected rays on the
 graphics card and applies the sampling weights to their spectra.
-A pixel inside a building shows the building's loudest façade (unlike clicking the building, which
-averages all its exposed façades): of the receivers 0.1 m in front of its walls, a party wall's left out, the three
-whose painted pixel in front is loudest (with a home's own plant removed from the outdoor pixel's
-building layer before ranking) are computed like pixels, without the building's
+A pixel inside a building shows the mean of the building's façades, as a click inside it answers.
+Of the click's receivers 0.1 m in front of its walls, a party wall's left out, the map takes every
+second along a wall, for its own stretch of wall and its neighbour's. Each is computed like a
+pixel, without the building's
 own reflection and without a home's own modelled plant among the exact sources or corner residuals
 (or with every loud ground source directly when an interior home's excluded plant reaches outside
 its block's 3 × 3 neighbourhood; the shared background hum still holds the faint quiet remainder
-across the lattice), and the
-loudest of them counts. Both
-choices go by the ground sources: the flights do not pick the façade. A building crossing a painting square's boundary ranks all its exposed
-receivers using the 100 ground-source pieces with the greatest bound at any
-façade. Its chosen receiver computes every loud ground source directly and sums the flights
-directly from the aircraft boxes (on the card in single-precision transfer math with
-double-precision geometry, or on the cores); only its
-background hum and flight spectrum use the nearest pixel's fields. Both halves therefore choose
-from the complete building, even when its loudest façade is in the neighbouring square. Separate
-buildings listed together in the source map each take their own façade. Existing squares get the
-new façade choice when they are repainted.
+across the lattice). A receiver hears the flights through its own horizons: its wall hides the
+sky behind it, which the block corners' flights, heard in the open, do not know. Summing every
+aircraft box again at every receiver would take several times a square's painting. Instead the
+boxes' energy is summed at lattice points around the receivers, on the cores, before any horizon:
+the near boxes at the hum's lattice and the others at one four times as wide, weighed as the
+corners' lattices weigh them, by direction (32
+bearings by 14 elevations of the point each box's horizons are asked about, the energy before
+lateral attenuation and after it) and by level (the passes' classes in steps of 12 dB, as a
+place's loudest moments come from where the aircraft pass closest and its quiet ones from all
+around). A receiver takes the blend of the lattice points around it and hears each direction
+through its horizons' loss toward it, the lesser of the energy before lateral attenuation less
+that loss and the energy with the attenuation, as screening and lateral attenuation do not add for
+a box either. Of the corners' blended flights it then takes, level by level and period by period,
+what that energy is of the same sums heard as the corners' flights were, through the horizons of
+the points where the corners' lattices summed those boxes, never more than all of it: the share that comes past no obstacle keeps
+its passes as they are, and the other passes stay as long and are lowered by what the obstacles
+take, so a wall quietens the flights behind it without removing them. The runways' rolls in the
+blend go as the boxes of their level. Where the corners' blend holds the flights under 25 dB Lden
+it is taken as it is: the two to three decibels a wall takes of them move no total of 32 dB or
+more by half a decibel.
+The receivers' Lden energies by layer and their loudness in sone, by
+layer and in total, are then averaged by the wall length each receiver stands for.
+A building crossing a painting square's boundary computes its receivers with every loud ground
+source directly and sums their flights directly from the aircraft boxes (on the card in
+single-precision transfer math with double-precision geometry, or on the cores); only its
+background hum and flight spectrum use the nearest pixel's fields. Both squares paint the complete
+building, so its two halves agree to within a step of the map's scale (each square places the
+receivers in its own frame and brings its own hum). Separate
+buildings listed together in the source map each take their own mean.
+At 300 buildings in each of nine squares (Prague's centre, the surroundings of Heathrow, a
+Czech town, New York, Colombo and Bamako) the map lies within 1 phon of the click at 96 to 99 % of
+the buildings a square and within 1 dB at 99 to 100 %; the aircraft layer alone within 1 dB at 98
+to 100 % of the buildings in Prague and beside Heathrow. Existing squares keep each
+building's loudest façade until they are repainted.
 
 A pixel's loudness is computed as the popup computes it, at a coarser grain: the levels over time
 in steps of 2 dB and four groups of the day's hours, one of the
@@ -361,8 +385,8 @@ the first CUDA card (`paint-gpu/kernels/`, the popup's
 physics in single precision, with fast math except the loudness; a ray's crossing of a building's
 edge wherever single precision cannot rule it out, and aircraft reach, sector bearing and
 pass-class boundary geometry, run in double; each function cites its Rust) or
-on the cores. The runway rolls, the flight spectra and ranking the façades of a building across
-the square's edge stay on the cores. A square's samples, then its pixels, then its
+on the cores. The runway rolls, the flight spectra and the façade receivers' flights by direction
+stay on the cores. A square's samples, then its pixels, then its
 façades run in passes, four at once, at most two launching their pairs on the card while the
 others list and sound their pixels on the cores beside them; a pass gathers its next launch's pairs while the card evaluates the
 one before. Each launch of source pairs or pixel sounds copies its own inputs and clears its
@@ -371,7 +395,6 @@ The point-band sums that span launches are zeroed and downloaded on the default 
 that adds to them does so in its own queue.
 The cores assemble sounds directly into chunks of at most 8,192 pixels, preparing the next chunk
 while the card computes the current chunk's loudness.
-The passes return in spatial order, so equal façade energies keep the same first candidate.
 Each file's header says what it does; the sources a corner selects are
 `paint/src/corner_sources.rs`, the blocks `blocks.rs`, what reaches a pixel of the sources left
 out `transfers.rs`, the pixels' rays `traced.rs`, the interpolation `quiet.rs`,
@@ -380,7 +403,7 @@ the hum
 `paint/src/hum.rs` and `hum_samples.rs`, the aircraft boxes `paint/src/flights.rs` and
 `flight_boxes.rs` (on the card `paint-gpu/src/aircraft.rs`), their streams of passes
 `paint/src/flight_streams.rs`, the aircraft spectra `paint/src/flight_spectra.rs`, a
-building's façade `paint/src/buildings.rs`, a pixel's loudness `paint/src/sone.rs` at
+building's façades `paint/src/buildings.rs` and their flights `paint/src/flight_directions.rs`, a pixel's loudness `paint/src/sone.rs` at
 `popup::percentiles::Resolution::MAP`, and the tiles `paint/src/hm3.rs` and `hm3_square.rs`: per layer and the total,
 four tiles of zoom 13 of 512 × 512 cells of 80 + 20 log₂ of the loudness in sone, twice the loudness
 level in phon from 1 sone up (80 at one sone, a doubling 20). Code 254 means below 1/16 sone,
