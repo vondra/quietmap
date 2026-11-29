@@ -8,10 +8,7 @@ import { join } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import type { FastifyInstance } from 'fastify'
 import { NOT_FOUND_PAGE_HTML } from './not-found-page.ts'
-
-/** A path under /about (one trailing slash allowed) and the page it names, as the frontend reads it
- *  (frontend/src/lib/about-paths.ts). */
-const ABOUT_PATH = /^\/about(?:\/([^/].*?))?\/?$/
+import { aboutHtmlFile, aboutPageOf } from '../../frontend/src/lib/about-paths.ts'
 
 export async function registerWeb(app: FastifyInstance, frontendDist: string, expectedYear: string): Promise<void> {
   const builtYear = JSON.parse(readFileSync(join(frontendDist, 'map-year.json'), 'utf8')) as unknown
@@ -25,8 +22,7 @@ export async function registerWeb(app: FastifyInstance, frontendDist: string, ex
   await app.register(fastifyStatic, { root: frontendDist, preCompressed: true })
 
   app.setNotFoundHandler(async (request, reply) => {
-    // As the browser reads it (frontend/src/main.tsx), percent-encoding kept: an encoded About path
-    // is no page.
+    // Match the published article paths with their original percent-encoding.
     let pathname: string
     try {
       pathname = new URL(request.raw.url ?? '/', 'http://localhost').pathname
@@ -34,9 +30,9 @@ export async function registerWeb(app: FastifyInstance, frontendDist: string, ex
       return reply.status(404).send({ error: 'Not found' })
     }
     const reading = request.method === 'GET' || request.method === 'HEAD'
-    const about = pathname.match(ABOUT_PATH)
-    if (reading && about && aboutPages.has(about[1] ?? '')) {
-      return reply.sendFile('index.html')
+    const about = aboutPageOf(pathname)
+    if (reading && about !== null && aboutPages.has(about)) {
+      return reply.sendFile(aboutHtmlFile(about))
     }
     // The page that signs in at a press (frontend/src/components/SignInPage.tsx) is never shown in
     // another site's frame, where the press could be stolen.

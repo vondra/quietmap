@@ -5,14 +5,14 @@ intro: Query noise for any point or building and read the painted map tiles.
 
 <!-- SECTIONS -->
 
-External apps and scripts read the same endpoints the web map uses: `/api/popup` computes the exact level for any point or building on the spot, and `/api/heatmap/hm3-v7/manifest.json` publishes the painted map tiles. There is no separate API key or endpoint.
+To compare two addresses, ask for the noise at each one. You get the same building or outdoor level and 200 m surroundings that the map shows. To read a whole area, use the [heatmap tiles](#heatmap-tiles). Both are public.
 
 ## Noise at a point or building
 
 `GET /api/popup` streams newline-delimited JSON (`application/x-ndjson; charset=utf-8`), one complete update per line as concentric rings of tiles are read. Each line replaces the one before it. Wait for the line with `"partial": false` for the final answer (including loudness in sone, percentiles, source shares and 200 m surroundings).
 
 ```sh
-curl -sS "https://quietmap.org/api/popup?lat=41.898793&lon=12.481629" | tail -n 1
+curl -fsS "https://quietmap.org/api/popup?lat=41.898793&lon=12.481629" | tail -n 1
 ```
 
 | Parameter | Required | Values |
@@ -37,7 +37,7 @@ When `(lat, lon)` falls outdoors, the answer is computed at that point, 4 m abov
 | `total_lden` | dB or `null` | Overall day-evening-night level (rounded to 0.1 dB; `null` when silent or unassessed) |
 | `total` | `{ ld, le, ln, lden }` | Period levels (day 07–19, evening 19–23, night 23–07, Lden) |
 | `loudness` | `{ nden_sone, mean_sone }` | Final update: ISO 532-1 loudness in sone (`nden_sone` and per-period `mean_sone`) |
-| `surroundings` | `{ radius_m, nden_sone, lden }` or `null` | Final update: outdoor noise within 200 m of the point or building boundary, buildings masked out; `null` when no year-matched tiles exist or covered ring weight is below 50 % |
+| `surroundings` | Optional object with `radius_m`, `nden_sone`, `lden` | Outdoor noise within 200 m of the point or building boundary. The final update includes this field when at least one quantity has enough tile coverage and the request is for the whole place. |
 | `sources` | array | Per-layer levels (`road`, `railway`, `industrial`, `building`, `ship`, `aircraft`), bounds, counts and final `nden_sone` / `share` |
 | `top_contributors` | array | Up to 30 loudest contributors with `received`, `received_lden`, `distance_m`, final `nden_sone` and `share` |
 | `top_flights` | array | Up to 10 loudest flights by peak level (`lmax_db`) with tracks on the final update |
@@ -48,38 +48,36 @@ When `(lat, lon)` falls outdoors, the answer is computed at that point, 4 m abov
 ### Nulls, silence and coverage
 
 - **Levels (`dB`, `sone`):** `null` means no modelled source reaches the receiver in that period, or a building has zero exposed façades (`building.facade_receivers === 0`).
-- **Surroundings:** `nden_sone` and `lden` are evaluated independently over twenty 10 m outdoor rings with linear weight `1 − c/200`. Assessed silence (below the tile scale) counts as covered and returns `0` (not `null`); unpainted cells do not count. Each quantity is `null` if less than 50 % of the ring weight is covered — so on older Nden-only tiles `nden_sone` is returned while `lden` is `null`. A building with zero exposed façades still returns `surroundings` measured from its boundary.
+- The two surroundings values use twenty 10 m outdoor rings weighted by `1 − c/200`, where `c` is the ring midpoint in metres. Each quantity needs at least half the outdoor ring weight covered by tiles for the requested year. A covered cell below the scale contributes zero. If only loudness has enough coverage, `nden_sone` holds that value and `lden` is `null`. A building with zero exposed façades can still have surroundings measured from its boundary.
 
 ## Heatmap tiles
 
-The painted noise map is served as immutable Brotli-compressed 512×512 grids, discovered from one manifest:
+Open the [current tile manifest](/api/tiles-manifest/7) to get the map year, published build, native zoom and layers.
 
-```sh
-curl -sS "https://quietmap.org/api/heatmap/hm3-v7/manifest.json"
-```
-
-The manifest returns `{ year, build, zoom, layers }`. Each entry in `layers` (`total`, `road`, `railway`, `industrial`, `building`, `ship`, `aircraft`, and when painted `lden-total` through `lden-aircraft`) carries its own immutable archive name `file` and optional per-layer `build`. Fetch a tile using that layer's build id (falling back to the top-level `build` when omitted):
+Each entry in `layers` gives its archive name in `file`. Use the layer's own `build` in the tile URL, or the top-level `build` if the layer omits it.
 
 ```text
 GET /api/tiles/{build}/{layer}/{z}/{x}/{y}.bin
 ```
 
-Tiles are served with `Content-Encoding: br` and immutable caching. A missing tile returns an empty `200` response.
+At zoom 13 the Rome coordinate above is in tile `13/4380/3044`, column 13, row 54 (counting from zero at the top left). Choose `total` for loudness in sone or `lden-total` for decibels. A tile uses `Content-Encoding: br` and immutable caching. An empty `200` response means the tile has no assessed cells.
+
+At a building, compare those values with care. The [painted map](/about/the-noise-map#how-it-is-painted) shows its loudest façade. The point API gives the mean across its exposed façades.
 
 <details>
 <summary>Tile binary format (HM3 v7 and HMD v1)</summary>
 
-After Brotli decompression, each tile starts with a 6-byte header (5-byte magic + version, followed by a 1-byte layer index `0`–`6`) and 262,144 bytes (`512 × 512`, row-major) filtered with PNG's Paeth predictor (modulo 256, zero outside the tile):
+After Brotli decompression, the first four bytes identify the quantity, the fifth gives its format version and the sixth the layer index (`0`–`6`). The next 262,144 bytes (`512 × 512`, row-major) use PNG's Paeth predictor (modulo 256, zero outside the tile).
 
 - **Nden layers (`total`, `road`, …):** magic `HM3 ` + `0x07`. Each decoded byte `v` is `80 + 20 × log₂(sone)` (0.5 phon steps, `80` = 1 sone, `0` = 1/16 sone); `254` means assessed below 1/16 sone; `255` means unassessed.
 - **Lden layers (`lden-total`, `lden-road`, …):** magic `HMD ` + `0x01`. Each decoded byte `v` is `2 × Lden_dB` (0.5 dB steps from 0 to 126.5 dB); `254` means assessed below 0 dB; `255` means unassessed.
 
-Reference decoders live in [`tiles/src/hm3.rs`](https://github.com/vondra/quietmap/blob/main/tiles/src/hm3.rs) and [`frontend/src/lib/hm3-decoder.ts`](https://github.com/vondra/quietmap/blob/main/frontend/src/lib/hm3-decoder.ts).
+The [map's decoder](https://github.com/vondra/quietmap/blob/main/frontend/src/lib/hm3-decoder.ts) reads both formats.
 
 </details>
 
 ## Rate limits and terms
 
 - `/api/popup` is rate-limited per client (5 requests per second, returning HTTP `429` with `Retry-After`), queued up to a short limit (`503` with `Retry-After` when busy) and capped at 30 s per request.
-- `/api/heatmap/hm3-v7/manifest.json` and `/api/tiles/...` are not rate-limited.
+- The manifest and tiles have no request-rate limit.
 - Attribution and licence rules are on [Terms of use](/about/terms) and [Data sources](/about/data-sources).

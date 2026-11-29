@@ -1,15 +1,11 @@
-// The About pages as dev4 had them: the product's markdown (src/about) with its front matter, the
-// logo and title on the first page and a breadcrumb on the others, an intro, the page's sections and
-// the pages below it listed where it marks them, and the contact at the foot.
-import { useEffect, useState } from 'react'
+// Render the published article, navigation and year-specific source tables into its HTML.
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import ABOUT_INDEX from 'virtual:about-index'
-import { splitFrontMatter } from '../lib/about-front-matter'
-import { ABOUT_PAGES } from '../lib/about-pages'
+import type { AboutMeta } from '../lib/about-front-matter'
 import { dataSourcesYearScope } from '../lib/about-paths'
 import { ABOUT_REHYPE_PLUGINS } from '../lib/about-sections'
-import { setDocumentTitle } from '../utils/page-title'
+
+type Titles = ReadonlyMap<string, string>
 
 /** Where a page lists the pages below it (the regions, a region's countries); a page without it lists none. */
 const SUBPAGES_MARKER = '<!-- SUBPAGES -->'
@@ -39,15 +35,14 @@ function Prose({ children }: { children: string }) {
 }
 
 /** The pages one level below `page`, by title. */
-function subpagesOf(page: string): [string, string][] {
-  return Object.entries(ABOUT_INDEX)
+function subpagesOf(page: string, titles: Titles): [string, string][] {
+  return [...titles]
     .filter(([path]) => {
       if (path === page) return false
       const rest = page === '' ? path : path.startsWith(`${page}/`) ? path.slice(page.length + 1) : null
       return rest !== null && !rest.includes('/')
     })
-    .map(([path, meta]): [string, string] => [path, meta.title])
-    .sort(([, a], [, b]) => a.localeCompare(b))
+    .sort(([, a], [, b]) => a.localeCompare(b, 'en'))
 }
 
 function SubpagesGrid({ items }: { items: [string, string][] }) {
@@ -64,107 +59,56 @@ function SubpagesGrid({ items }: { items: [string, string][] }) {
 }
 
 /** The pages above `page` and itself: the first page, a region, a country. */
-function breadcrumb(page: string): [string, string][] {
+function breadcrumb(page: string, titles: Titles): [string, string][] {
   const parts = page ? page.split('/') : []
   return ['', ...parts.map((_, at) => parts.slice(0, at + 1).join('/'))]
-    .filter(path => ABOUT_INDEX[path])
-    .map(path => [path, ABOUT_INDEX[path].title])
+    .filter(path => titles.has(path))
+    .map(path => [path, titles.get(path)!])
 }
 
-/** The contact address put together on the page, never whole in the bundle (address harvesters). */
-function Footer() {
-  const contact = ['info', 'quietmap.org'].join('@')
-  return (
-    <div className="mt-12 flex items-center justify-between border-t border-border pt-6 text-sm text-muted-foreground/60">
-      <a href="/about" className="hover:underline">quietmap.org</a>
-      <a href="#contact" className="hover:underline"
-        onClick={event => { event.preventDefault(); window.location.href = `mailto:${contact}` }}>
-        {contact}
-      </a>
-    </div>
-  )
-}
-
-export default function AboutPage({ page }: { page: string }) {
-  const [markdown, setMarkdown] = useState<string | null>(null)
-  useEffect(() => {
-    let open = true
-    const load = ABOUT_PAGES[page]
-    if (load) void load().then(text => { if (open) setMarkdown(text) })
-    else setMarkdown('---\ntitle: No such page\n---\n[About quietmap.org](/about)')
-    return () => { open = false }
-  }, [page])
-  const { meta, body } = splitFrontMatter(markdown ?? '')
-  useEffect(() => setDocumentTitle([page ? meta.title || null : 'About']), [page, meta.title])
-  // Open explanations belong to the page address, alongside its section anchor.
-  useEffect(() => {
-    if (markdown === null) return
-    const details = [...document.querySelectorAll<HTMLDetailsElement>('.about-prose details[id]')]
-    const read = () => {
-      const opened = new URLSearchParams(location.search).get('open')?.split(',') ?? []
-      for (const detail of details) detail.open = opened.includes(detail.id)
-      try { document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView() } catch { /* No valid section. */ }
-    }
-    const write = (event: Event) => {
-      const url = new URL(location.href)
-      const opened = details.filter(detail => detail.open).map(detail => detail.id).join(',')
-      if (opened === (url.searchParams.get('open') ?? '')) return
-      if (opened) url.searchParams.set('open', opened)
-      else url.searchParams.delete('open')
-      if ((event.target as HTMLDetailsElement).open) url.hash = (event.target as HTMLDetailsElement).id
-      history.replaceState(null, '', url)
-    }
-    read()
-    for (const detail of details) detail.addEventListener('toggle', write)
-    window.addEventListener('popstate', read)
-    return () => {
-      for (const detail of details) detail.removeEventListener('toggle', write)
-      window.removeEventListener('popstate', read)
-    }
-  }, [markdown])
-  const crumbs = breadcrumb(page)
+export default function AboutPage({ page, meta, body, titles }: { page: string; meta: AboutMeta; body: string; titles: Titles }) {
+  const crumbs = breadcrumb(page, titles)
   const scopeNote = dataSourcesYearScope(page)
   const [before, after] = body.includes(SUBPAGES_MARKER) ? body.split(SUBPAGES_MARKER) : [body, null]
   return (
     <main className="h-full overflow-y-auto bg-background">
       <div className="mx-auto max-w-2xl px-6 py-12">
         <a href="/" className="mb-6 inline-block text-sm text-primary hover:underline">&larr; Back to map</a>
-        {markdown !== null && (
-          <>
-            {crumbs.length > 1 && (
-              <nav className="mb-4 flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-                {crumbs.map(([path, title], at) => (
-                  <span key={path}>
-                    {at > 0 && <span className="mx-1">/</span>}
-                    {at < crumbs.length - 1
-                      ? <a href={path ? `/about/${path}` : '/about'} className="text-primary hover:underline">{title}</a>
-                      : <span className="font-medium text-foreground">{title}</span>}
-                  </span>
-                ))}
-              </nav>
-            )}
-            {page === '' ? (
-              <h1 className="mb-4 flex items-center gap-3">
-                <img src="/favicon.svg" alt="" className="size-14 shrink-0" />
-                <span className="text-4xl font-semibold tracking-[-0.04em] text-foreground">{meta.title}</span>
-              </h1>
-            ) : (
-              <h1 className="mb-2 text-3xl font-bold text-foreground">{meta.title}</h1>
-            )}
-            {meta.intro && <p className="mb-6 text-lg text-muted-foreground">{meta.intro}</p>}
-            {scopeNote && <p className="mb-6 text-sm text-muted-foreground">{scopeNote}</p>}
-            <div className="about-prose">
-              <Prose>{before}</Prose>
-              {after !== null && (
-                <>
-                  <SubpagesGrid items={subpagesOf(page)} />
-                  <Prose>{after}</Prose>
-                </>
-              )}
-            </div>
-            <Footer />
-          </>
+        {crumbs.length > 1 && (
+          <nav className="mb-4 flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
+            {crumbs.map(([path, title], at) => (
+              <span key={path}>
+                {at > 0 && <span className="mx-1">/</span>}
+                {at < crumbs.length - 1
+                  ? <a href={path ? `/about/${path}` : '/about'} className="text-primary hover:underline">{title}</a>
+                  : <span className="font-medium text-foreground">{title}</span>}
+              </span>
+            ))}
+          </nav>
         )}
+        {page === '' ? (
+          <h1 className="mb-4 flex items-center gap-3">
+            <img src="/favicon.svg" alt="" className="size-14 shrink-0" />
+            <span className="text-4xl font-semibold tracking-[-0.04em] text-foreground">{meta.title}</span>
+          </h1>
+        ) : (
+          <h1 className="mb-2 text-3xl font-bold text-foreground">{meta.title}</h1>
+        )}
+        {meta.intro && <p className="mb-6 text-lg text-muted-foreground">{meta.intro}</p>}
+        {scopeNote && <p className="mb-6 text-sm text-muted-foreground">{scopeNote}</p>}
+        <div className="about-prose">
+          <Prose>{before}</Prose>
+          {after !== null && (
+            <>
+              <SubpagesGrid items={subpagesOf(page, titles)} />
+              <Prose>{after}</Prose>
+            </>
+          )}
+        </div>
+        <footer className="mt-12 flex items-center justify-between border-t border-border pt-6 text-sm text-muted-foreground/60">
+          <a href="/about" className="hover:underline">quietmap.org</a>
+          <a data-about-contact href="/about#contact-status" className="hover:underline">Contact</a>
+        </footer>
       </div>
     </main>
   )

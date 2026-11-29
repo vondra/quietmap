@@ -1,6 +1,6 @@
 // The static frontend and the 404 shapes.
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -11,7 +11,12 @@ test('the map, its files and its About pages are served; nothing else pretends t
   const frontend = await mkdtemp(join(tmpdir(), '0db-web-'))
   await writeFile(join(frontend, 'index.html'), '<!doctype html><title>quiet-map-test</title>')
   await writeFile(join(frontend, 'known.js'), 'console.log("known")')
-  await writeFile(join(frontend, 'about-pages.json'), JSON.stringify(['', 'data-sources', 'data-sources/europe', 'data-sources/europe/cz', 'validation', 'news']))
+  const pages = ['', 'data-sources', 'data-sources/europe', 'data-sources/europe/cz', 'validation', 'news']
+  await mkdir(join(frontend, 'about/data-sources/europe'), { recursive: true })
+  for (const page of pages) {
+    await writeFile(join(frontend, page ? `about/${page}.html` : 'about.html'), `<main>${page || 'About'}</main>`)
+  }
+  await writeFile(join(frontend, 'about-pages.json'), JSON.stringify(pages))
   await writeFile(join(frontend, 'map-year.json'), JSON.stringify('2026'))
   t.after(async () => rm(frontend, { recursive: true, force: true }))
 
@@ -19,10 +24,18 @@ test('the map, its files and its About pages are served; nothing else pretends t
   await registerWeb(app, frontend, '2026')
   t.after(async () => app.close())
 
-  for (const url of ['/', '/?e2e=1', '/about', '/about/', '/about/validation', '/about/news/', '/about/data-sources/europe', '/about/data-sources/europe/cz']) {
+  for (const url of ['/', '/?e2e=1']) {
     const response = await app.inject(url)
     assert.equal(response.statusCode, 200, url)
     assert.match(response.body, /quiet-map-test/)
+  }
+  for (const page of pages) {
+    const path = page ? `/about/${page}` : '/about'
+    for (const url of [path, path + '/?open=section']) {
+      const response = await app.inject(url)
+      assert.equal(response.statusCode, 200, url)
+      assert.equal(response.body, `<main>${page || 'About'}</main>`, url)
+    }
   }
   assert.equal((await app.inject('/known.js')).statusCode, 200)
   const signIn = await app.inject('/signin')

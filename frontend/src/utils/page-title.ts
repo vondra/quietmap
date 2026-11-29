@@ -8,7 +8,11 @@ const BRAND = 'quietmap.org'
 const CLAIM = 'Find your quiet place'
 const DEFAULT_DOCUMENT_TITLE = `${BRAND} - ${CLAIM}`
 
-export function setDocumentTitle(parts: Array<string | null>): void {
+export function documentTitle(parts: Array<string | null>): string {
   const body = parts.filter((p): p is string => Boolean(p))
-  document.title = body.length ? `${body.join(' - ')} - ${BRAND}` : DEFAULT_DOCUMENT_TITLE
+  return body.length ? `${body.join(' - ')} - ${BRAND}` : DEFAULT_DOCUMENT_TITLE
+}
+
+export function setDocumentTitle(parts: Array<string | null>): void {
+  document.title = documentTitle(parts)
 }

@@ -10,6 +10,11 @@ export function aboutPagePath(file: string): string {
   return file.replace(/\.md$/, '').replace(/(^|\/)index$/, '')
 }
 
+/** The built HTML file for one published About page. */
+export function aboutHtmlFile(page: string): string {
+  return page ? `about/${page}.html` : 'about.html'
+}
+
 /** The page a browser path names under /about (percent-encoding kept, one trailing slash allowed),
  *  or null when the path is not under /about. */
 export function aboutPageOf(pathname: string): string | null {
