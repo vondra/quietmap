@@ -23,6 +23,8 @@ export interface PopupRequest {
 export interface PopupRunHandlers {
   /** One streamed update: a complete line of the child's output, without its newline. */
   onLine: (line: string) => void
+  /** Non-fatal warnings written on stderr by a child that still exited cleanly with a final update. */
+  onWarning?: (stderr: string) => void
   /** The run is over: `null` after a final update and a clean exit, otherwise what failed. A
    *  failure is never followed by more lines; the answer so far is incomplete. */
   onEnd: (failure: PopupFailure | null) => void
@@ -138,7 +140,11 @@ export class PopupRunner {
       if (!failure && pending !== '') failure = { message: 'The noise computation failed.', detail: 'output ended inside a line' }
       if (!failure && status !== 'exit code 0') failure = { message: 'The noise computation failed.', detail: status }
       if (!failure && last !== 'final') failure = { message: 'The noise computation failed.', detail: 'ended without a final update' }
-      if (failure) failure.detail += stderr ? `; stderr: ${stderr.trim()}` : ''
+      if (failure) {
+        failure.detail += stderr ? `; stderr: ${stderr.trim()}` : ''
+      } else if (stderr.trim() !== '') {
+        handlers.onWarning?.(stderr.trim())
+      }
       handlers.onEnd(failure)
       this.queue.shift()?.()
     }

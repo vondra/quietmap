@@ -184,3 +184,123 @@ fn unpromoted_boxes_report_positive_sample_variance() {
         "unpromoted boxes must produce positive sample variance"
     );
 }
+
+/// Counting `ReceiverHorizons` double that verifies Pass 2 reuses Pass 1's stored result at the
+/// sampled wall instead of calling `box_at` a second time there.
+struct CountingHorizons(std::sync::atomic::AtomicUsize);
+
+impl ReceiverHorizons for CountingHorizons {
+    fn terrain_loss_db(&self, _source: [f64; 3]) -> f64 {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        0.0
+    }
+
+    fn building_loss_db(&self, _source: [f64; 3]) -> f64 {
+        0.0
+    }
+}
+
+#[test]
+fn promoted_box_reuses_pass_one_evaluation_at_sampled_wall() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let bytes = encode(&[sample_box(0.0)], &[], &[]);
+    let parsed = Aircraft::parse(&bytes).unwrap();
+    let frame = LocalFrame::at(TILE.centre());
+    let ring_tile = [RingTile {
+        tile: TILE,
+        heard: parsed,
+    }];
+    let receivers = [
+        AircraftReceiver {
+            position: [-10.0, 0.0],
+            altitude_m: 4.0,
+        },
+        AircraftReceiver {
+            position: [10.0, 0.0],
+            altitude_m: 4.0,
+        },
+    ];
+    let exact_horizons = [
+        CountingHorizons(AtomicUsize::new(0)),
+        CountingHorizons(AtomicUsize::new(0)),
+    ];
+    let mut exact_flights = FlightTotals::default();
+    let _ = evaluate_ring_aircraft(
+        &ring_tile,
+        &frame,
+        &receivers,
+        &[0.5, 0.5],
+        &exact_horizons,
+        (receivers[0], &Unscreened),
+        &mut exact_flights,
+        false,
+        true,
+        123,
+    );
+    let calls_per_eval = exact_horizons[0].0.load(Ordering::Relaxed);
+    assert!(
+        calls_per_eval > 0,
+        "box_at must query horizon at least once"
+    );
+
+    let fast_horizons = [
+        CountingHorizons(AtomicUsize::new(0)),
+        CountingHorizons(AtomicUsize::new(0)),
+    ];
+    let mut fast_flights = FlightTotals::default();
+    let _ = evaluate_ring_aircraft(
+        &ring_tile,
+        &frame,
+        &receivers,
+        &[0.5, 0.5],
+        &fast_horizons,
+        (receivers[0], &Unscreened),
+        &mut fast_flights,
+        false,
+        false,
+        123,
+    );
+    let c0 = fast_horizons[0].0.load(Ordering::Relaxed);
+    let c1 = fast_horizons[1].0.load(Ordering::Relaxed);
+    // Without Pass-1 reuse at `sampled_wall`, one wall would be evaluated twice (`2 * calls_per_eval`).
+    assert_eq!(
+        (c0, c1),
+        (calls_per_eval, calls_per_eval),
+        "each wall must be evaluated exactly once across Pass 1 + Pass 2 (got {c0}, {c1}, expected {calls_per_eval})"
+    );
+}
+
+/// A farther box whose extended flight line passes directly over the building must outrank a
+/// nearer box whose flight line passes beside the building.
+#[test]
+fn flight_line_over_building_outranks_nearer_box_passing_beside_it() {
+    let mut overhead = sample_box(0.0);
+    // Level east-west flight at 600 m altitude (`axis_rad = 0`, `gradient = 0`):
+    // centroid 1,200 m east (3D centroid distance 1,340 m), flight line directly overhead (596 m).
+    overhead.axis_rad = 0.0;
+    overhead.gradient = 0.0;
+    overhead.gradient_spread = 0.0;
+    overhead.centroid_altitude_m = 600.0;
+    let overhead_xy: [f64; 2] = [1_200.0, 0.0];
+
+    let beside = overhead.clone();
+    // Identical level east-west flight 800 m north (3D centroid distance 998 m < 1,340 m,
+    // flight line stays 800 m north -> closest slant 998 m > 596 m).
+    let beside_xy: [f64; 2] = [0.0, 800.0];
+
+    let midpoint = [0.0, 0.0, 4.0];
+    let half_extent = [10.0, 10.0, 2.0];
+    let overhead_centroid_dist = overhead_xy[0].hypot(overhead_xy[1]).hypot(596.0);
+    let beside_centroid_dist = beside_xy[0].hypot(beside_xy[1]).hypot(596.0);
+    assert!(
+        beside_centroid_dist < overhead_centroid_dist,
+        "beside box centroid ({beside_centroid_dist:.1} m) must be nearer than overhead box ({overhead_centroid_dist:.1} m)"
+    );
+
+    let overhead_score = box_ranking_score(&overhead, overhead_xy, midpoint, half_extent, 1.0);
+    let beside_score = box_ranking_score(&beside, beside_xy, midpoint, half_extent, 1.0);
+    assert!(
+        overhead_score > beside_score,
+        "box whose line passes over the building ({overhead_score}) must outrank nearer box beside it ({beside_score})"
+    );
+}

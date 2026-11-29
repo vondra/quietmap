@@ -3,6 +3,10 @@
 #![allow(dead_code)]
 
 use physics::bands::{BANDS, PERIODS};
+use physics::doc29::box_sums::{BoxSums, SegmentEnergies};
+use physics::doc29::profiles_generated::profile_idx;
+use physics::doc29::segment::{AircraftType, SegmentEmission};
+use physics::doc29::thrust::SegmentFlight;
 use physics::weather::{COLUMNS, ROWS, SECTORS, WeatherNode, encode as encode_weather};
 use popup::answer::{Options, answer};
 use popup::json::update_line;
@@ -10,6 +14,7 @@ use popup::release::Release;
 use popup::surroundings::SurroundingsArchives;
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use tiles::aircraft::{AircraftBox, BoxPlace, Flight, FlightPiece, Group, encode as encode_ac};
 use tiles::geo::{LocalFrame, TileId};
 use tiles::sources::{Attribute, Layer};
 
@@ -147,4 +152,81 @@ pub fn write_pmtiles_v3(path: &std::path::Path, mut tiles: Vec<(u64, Vec<u8>)>) 
     file.extend_from_slice(&dir);
     file.extend_from_slice(&data_blob);
     std::fs::write(path, file).unwrap();
+}
+
+/// Builds a synthetic low-altitude fixed-wing flight tile for aircraft integration tests.
+pub fn make_low_flight_tile(frame: &LocalFrame, start: [f64; 3], end: [f64; 3]) -> Vec<u8> {
+    let flight = SegmentFlight {
+        departure: true,
+        on_ground: false,
+        speed_kt: 140.0,
+        pressure_altitude_m: start[2],
+        climb_sine: 0.0,
+        acceleration_ms2: None,
+        height_above_field_m: start[2],
+    };
+    let emission = SegmentEmission::new(
+        &AircraftType::of(profile_idx("A320"), "A320"),
+        &flight,
+        false,
+    )
+    .unwrap();
+    let mut sums = BoxSums::default();
+    sums.add(
+        &SegmentEnergies::of(&emission.npd_distance_levels()),
+        emission.installation,
+        [1.0, 0.0, 0.0],
+        start,
+        end,
+    );
+    let values = sums.values().unwrap();
+    let to_step = |xy: [f64; 2]| {
+        [
+            (xy[0] * 32_768.0 / frame.east_m_per_unit).round() as i16,
+            (-xy[1] * 32_768.0 / frame.north_m_per_unit).round() as i16,
+        ]
+    };
+    let centroid = to_step([values.centroid_m[0], values.centroid_m[1]]);
+    let cell = centroid.map(|c| ((i32::from(c) + 16_384) / 512) as u16);
+    let ac_box = AircraftBox {
+        place: BoxPlace {
+            zoom: 18,
+            cell,
+            group: Group::FixedWing,
+            ground_m: 0.0,
+            clearance_m: start[2],
+            height_m: 10.0,
+            centroid,
+            first_piece: 0,
+            piece_count: 1,
+            loudest_lamax_db: 95.0,
+        },
+        centroid_altitude_m: values.centroid_m[2],
+        axis_rad: values.axis_rad,
+        gradient: values.gradient,
+        gradient_spread: values.gradient_spread,
+        piece_length_m: values.piece_length_m,
+        flights_per_day: [5.0, 0.0, 0.0],
+        energy_db: values.levels_db,
+        tail_energy_db: values.tail_levels_db,
+        lg_scaled_distance: values.scaled_distance_m.map(f64::log10),
+        installation_shares: values.installation_shares,
+    };
+    let flight_rec = Flight {
+        icao: 0x0011_2233,
+        callsign: *b"TEST123 ",
+        type_designator: *b"A320",
+        start_unix: 1_700_000_000,
+    };
+    let piece = FlightPiece {
+        flight: 0,
+        ends: [to_step([start[0], start[1]]), to_step([end[0], end[1]])],
+        altitudes_m: [start[2], end[2]],
+        speed_kt: 140.0,
+        class: profile_idx("A320") as u16,
+        power_code: emission.power.code(),
+        flags: 1,
+        period: 0,
+    };
+    encode_ac(&[ac_box], &[flight_rec], &[piece])
 }

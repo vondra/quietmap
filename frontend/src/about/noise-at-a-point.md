@@ -216,9 +216,10 @@ shows its surroundings.
   and period levels, linear sound energies are averaged per period and per layer before taking the
   logarithm, preserving period and layer sums, using one place-level pair walk and proportional
   sampling over the building's façade receivers. For Nden, percentiles and contributor shares, small
-  buildings (up to eight façade receivers) compute every wall in full; larger buildings compute a
-  fast pilot at every wall and correct it with complete wall evaluations drawn systematically by
-  wall length in perimeter quarters (8, or 16 where needed). Aircraft evaluate the loudest boxes at
+  buildings (up to eight façade receivers) evaluate every wall with the bound-stopped prefix and
+  tail sampling; larger buildings compute a fast pilot at every wall and correct it with complete
+  wall evaluations drawn systematically by wall length in perimeter quarters (8, or 16 where
+  needed). Aircraft evaluate the loudest boxes at
   every wall and sample the rest across one wall per box with each wall's own horizon: unbiased in
   energy, with a small pass-occupancy approximation in loudness for unpromoted boxes. A source's
   building share weights each receiver's loudness share by `length × receiver sone` (in Lden, by

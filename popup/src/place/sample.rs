@@ -49,6 +49,42 @@ fn record_cap_uncertainty(
     }
 }
 
+/// Traces every uncached `(piece, rx)` pair from `pairs` in parallel and populates both the
+/// ring-local `cache` and `layer.pair_cache` so pilot and complete-wall passes reuse those rays.
+fn trace_missing_pairs(
+    pairs: impl IntoIterator<Item = (usize, usize)>,
+    layer: &mut PlaceLayer,
+    retained_base: usize,
+    pieces: &[Candidate],
+    receivers: &[Receiver<'_, '_>],
+    attributes: &Attributes,
+    cache: &mut HashMap<(usize, usize), Option<(Candidate, Received)>>,
+) -> Result<(), String> {
+    let needed: BTreeSet<(usize, usize)> = pairs
+        .into_iter()
+        .filter(|pair| !cache.contains_key(pair))
+        .collect();
+    if needed.is_empty() {
+        return Ok(());
+    }
+    let todo: Vec<(usize, usize)> = needed.into_iter().collect();
+    let evals: Vec<Result<Option<(Candidate, Received)>, String>> = todo
+        .par_iter()
+        .map_init(Scratch::default, |scratch, &(piece, rx)| {
+            eval_pair(&receivers[rx], &pieces[piece], attributes, scratch)
+        })
+        .collect();
+    for ((piece, rx), result) in todo.into_iter().zip(evals) {
+        layer.evaluated_pairs += 1;
+        let value = result?;
+        if let Some((_, received)) = &value {
+            layer.pair_cache[rx].insert(retained_base + piece, *received);
+        }
+        cache.insert((piece, rx), value);
+    }
+    Ok(())
+}
+
 /// Evaluates individual certain pairs from `queue` and takes PPS draws from remaining heap pairs
 /// and unexpanded pieces (one wall per unexpanded draw, zero bulk `M`-wall expansion) until this
 /// ring's Hansen-Hurwitz 2*SE falls within `tol`, or the draw cap is reached.
@@ -110,29 +146,15 @@ pub(crate) fn sample_place_rest(
             };
             promoted.push(pair);
         }
-        let mut needed: BTreeSet<(usize, usize)> = BTreeSet::new();
-        for pair in &promoted {
-            if !cache.contains_key(&(pair.piece, pair.rx)) {
-                needed.insert((pair.piece, pair.rx));
-            }
-        }
-        if !needed.is_empty() {
-            let todo: Vec<(usize, usize)> = needed.into_iter().collect();
-            let evals: Vec<Result<Option<(Candidate, Received)>, String>> = todo
-                .par_iter()
-                .map_init(Scratch::default, |scratch, &(piece, rx)| {
-                    eval_pair(&receivers[rx], &queue.pieces[piece], attributes, scratch)
-                })
-                .collect();
-            for ((piece, rx), result) in todo.into_iter().zip(evals) {
-                layer.evaluated_pairs += 1;
-                let value = result?;
-                if let Some((_, received)) = &value {
-                    layer.pair_cache[rx].insert(retained_base + piece, *received);
-                }
-                cache.insert((piece, rx), value);
-            }
-        }
+        trace_missing_pairs(
+            promoted.iter().map(|pair| (pair.piece, pair.rx)),
+            layer,
+            retained_base,
+            queue.pieces,
+            receivers,
+            attributes,
+            &mut cache,
+        )?;
         for pair in promoted {
             if let Some((local, received)) =
                 cache.get(&(pair.piece, pair.rx)).and_then(Option::as_ref)
@@ -172,7 +194,6 @@ pub(crate) fn sample_place_rest(
 
         let mut rng = SplitMix(seed ^ round_index.wrapping_mul(0x517c_c1b7_2722_0a95));
         let mut draws: Vec<(usize, usize, bool, f64)> = Vec::with_capacity(draw_count);
-        let mut needed_draws: BTreeSet<(usize, usize)> = BTreeSet::new();
         for _ in 0..draw_count {
             let target = rng.unit() * total_weight;
             if target < heap_weight && !heap_slice.is_empty() {
@@ -181,9 +202,6 @@ pub(crate) fn sample_place_rest(
                     .saturating_sub(1)
                     .min(heap_slice.len() - 1);
                 let pair = &heap_slice[idx];
-                if !cache.contains_key(&(pair.piece, pair.rx)) {
-                    needed_draws.insert((pair.piece, pair.rx));
-                }
                 draws.push((pair.piece, pair.rx, true, pair.order));
             } else if queue.unexpanded_len > 0 {
                 let piece_target = (target - heap_weight).clamp(0.0, unexpanded_weight);
@@ -192,34 +210,26 @@ pub(crate) fn sample_place_rest(
                     .saturating_sub(1)
                     .min(queue.unexpanded_len - 1);
                 let rx = pick_wall(rng.unit());
-                if !cache.contains_key(&(piece, rx)) {
-                    needed_draws.insert((piece, rx));
-                }
                 draws.push((piece, rx, false, queue.pieces[piece].order));
             }
         }
-        if !needed_draws.is_empty() {
-            let todo: Vec<(usize, usize)> = needed_draws.into_iter().collect();
-            let evals: Vec<Result<Option<(Candidate, Received)>, String>> = todo
-                .par_iter()
-                .map_init(Scratch::default, |scratch, &(piece, rx)| {
-                    eval_pair(&receivers[rx], &queue.pieces[piece], attributes, scratch)
-                })
-                .collect();
-            for ((piece, rx), result) in todo.into_iter().zip(evals) {
-                layer.evaluated_pairs += 1;
-                let value = result?;
-                if let Some((_, received)) = &value {
-                    layer.pair_cache[rx].insert(retained_base + piece, *received);
-                }
-                cache.insert((piece, rx), value);
-            }
-        }
+        trace_missing_pairs(
+            draws.iter().map(|&(piece, rx, _, _)| (piece, rx)),
+            layer,
+            retained_base,
+            queue.pieces,
+            receivers,
+            attributes,
+            &mut cache,
+        )?;
 
         let mut mean = [0.0; PERIODS];
         let mut square = [0.0; PERIODS];
         let draw_count_f = draws.len().max(1) as f64;
         for &(piece, rx, is_pair, item_order) in &draws {
+            if item_order <= 0.0 {
+                continue;
+            }
             let Some((_, received)) = cache.get(&(piece, rx)).and_then(Option::as_ref) else {
                 continue;
             };
@@ -274,6 +284,9 @@ pub(crate) fn sample_place_rest(
                 layer.mean_variance[period] += variance[period];
             }
             for &(piece, rx, is_pair, item_order) in &draws {
+                if item_order <= 0.0 {
+                    continue;
+                }
                 let Some((_, received)) = cache.get(&(piece, rx)).and_then(Option::as_ref) else {
                     continue;
                 };
@@ -297,31 +310,207 @@ pub(crate) fn sample_place_rest(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::building::BuildingClick;
+    use crate::candidates::{AttributeRef, DisplayRef, SourceAttribute};
+    use crate::obstacles::{Footprint, FootprintRing, Scene};
+    use crate::place::{BuildingPlace, PlaceReceiver};
+    use crate::scene::Ground;
+    use physics::bands::{BANDS, energy};
+    use physics::bound::receiver_bound;
+    use physics::weather::{FavourableProbability, PlaceWeather, SECTORS};
+    use tiles::geo::{LocalFrame, TileId};
+    use tiles::obstacles::EnvelopeClass;
+    use tiles::sources::Layer;
 
-    /// Stopping at the draw cap without convergence must record the unproved tail bound into
-    /// `omitted_carry` so published uncertainty reflects the cap.
+    /// Drives `sample_place_rest` itself on a real multi-receiver building to the quiet draw cap
+    /// without converging and asserts both that it did not take the normal bound stop and that
+    /// `layer.omitted_carry` equals the exact unproved cap tail `(remaining - mean).max(0)`.
     #[test]
-    fn draw_cap_records_unproved_tail_uncertainty() {
-        let answer = [100.0; PERIODS];
-        let tol = 0.05;
-        assert!(ring_converged([4.0; PERIODS], answer, tol));
-        assert!(!ring_converged([9.0; PERIODS], answer, tol));
+    fn sample_place_rest_draw_cap_records_unproved_tail_uncertainty() {
+        let tile = TileId { x: 2212, y: 1387 };
+        let frame = LocalFrame::at(tile.centre());
+        let weather = PlaceWeather {
+            favourable: FavourableProbability {
+                by_sector: [[0.5; SECTORS]; PERIODS],
+            },
+            alpha_db_per_km: [0.0; BANDS],
+        };
+        let mut ground = Ground::new(frame, tile, 1, None);
+        ground.insert(tile, None);
+        let steps_per_m = 32_768.0 / frame.east_m_per_unit;
+        let s = |m: f64| (m * steps_per_m).round() as i16;
+        let barrier = tiles::obstacles::Outline {
+            footprint_id: 99,
+            kind: tiles::obstacles::OutlineKind::Exterior,
+            envelope: tiles::obstacles::EnvelopeClass::Residential,
+            height_m: 60.0,
+            vertices: vec![
+                [s(-60.0), s(200.0)],
+                [s(-40.0), s(200.0)],
+                [s(-40.0), s(-200.0)],
+                [s(-60.0), s(-200.0)],
+                [s(-60.0), s(200.0)],
+            ],
+        };
+        let obs_bytes = tiles::obstacles::encode(&[barrier]);
+        let obs_parsed = tiles::obstacles::Obstacles::parse(&obs_bytes).unwrap();
+        let mut obstacles = Scene::new(frame);
+        obstacles.insert_all(vec![(tile, Some(obs_parsed))]);
+        let place = Place {
+            frame,
+            centre: tile,
+            anchor: tile.centre(),
+            anchor_lat: tile.centre().to_degrees().0,
+            anchor_lon: tile.centre().to_degrees().1,
+            weather,
+            unmodelled: Vec::new(),
+            receivers: vec![
+                PlaceReceiver {
+                    position: [-5.0, 0.0],
+                    altitude_m: 4.0,
+                    reflection_db: 0.0,
+                    weight: 0.5,
+                    facade: None,
+                },
+                PlaceReceiver {
+                    position: [5.0, 0.0],
+                    altitude_m: 4.0,
+                    reflection_db: 0.0,
+                    weight: 0.5,
+                    facade: None,
+                },
+            ],
+            rx_low: [-5.0, 0.0],
+            rx_high: [5.0, 0.0],
+            building: Some(BuildingPlace {
+                click: BuildingClick {
+                    footprint_id: 77,
+                    height_m: 10.0,
+                    receivers: 2,
+                },
+                footprint: Footprint {
+                    id: 77,
+                    height_m: 10.0,
+                    envelope: EnvelopeClass::Residential,
+                    rings: vec![FootprintRing {
+                        hole: false,
+                        points: vec![
+                            [-5.0, -5.0],
+                            [5.0, -5.0],
+                            [5.0, 5.0],
+                            [-5.0, 5.0],
+                            [-5.0, -5.0],
+                        ],
+                    }],
+                },
+                exterior_seed: 77,
+            }),
+        };
+        let eval_receivers: Vec<Receiver<'_, '_>> = place
+            .receivers
+            .iter()
+            .map(|r| Receiver {
+                ground: &ground,
+                obstacles: &obstacles,
+                position: r.position,
+                altitude_m: r.altitude_m,
+                weather,
+                reflection_db: 0.0,
+                own_footprint: 0,
+            })
+            .collect();
 
-        let mut omitted_carry = [0.0; PERIODS];
-        let mean = [10.0; PERIODS];
-        let remaining_bound = [45.0; PERIODS];
-        record_cap_uncertainty(
-            &mut omitted_carry,
-            [9.0; PERIODS],
-            mean,
-            answer,
-            remaining_bound,
+        // One loud source attribute shared across 1,000 equal-distance candidates at 100 m: 980 are
+        // behind the 60 m barrier at x = -100 m (heavily diffracted) and 20 are unobstructed at
+        // x = +100 m. All share the same geometric bound so PPS draws have high variance and hit
+        // QUIET_MAX_DRAWS without converging against `tol = 0.001`.
+        let mut attrs = Attributes::default();
+        let band_e = energy(100.0) / BANDS as f64;
+        let list = attrs.push(vec![SourceAttribute {
+            layer: Layer::Road,
+            height_m: 0.5,
+            ground_percent: 0,
+            platform_half_width_m: 0.0,
+            exclusion_radius_m: 0.0,
+            footprint_id: 0,
+            home_plant: false,
+            group_key: 1,
+            energy: [[band_e; BANDS]; PERIODS],
+            lden_power: energy(100.0),
+        }]);
+        let gain = receiver_bound(weather.favourable.maximum(), 0.0, weather.alpha_db_per_km);
+        let pieces: Vec<Candidate> = (0..1_000usize)
+            .map(|i| {
+                let x = if i >= 200 && i % 40 == 0 {
+                    100.0
+                } else {
+                    -100.0
+                };
+                let mut c = Candidate {
+                    layer: Layer::Road,
+                    line: false,
+                    order: 0.0,
+                    display: DisplayRef {
+                        ring: 1,
+                        tile: 0,
+                        attribute: 0,
+                    },
+                    group_key: 1,
+                    attribute: AttributeRef { list, index: 0 },
+                    ends_m: [[x, 0.0], [x, 0.0]],
+                    deck_m: None,
+                    distance_m: 100.0,
+                    bound: [0.0; PERIODS],
+                };
+                // Uniform high bound at 100 m keeps every piece in the PPS pool with identical order.
+                c.bound = c.bound_at_distance(100.0, &attrs[c.attribute], &gain);
+                c.order = lden_energy(&c.bound);
+                c
+            })
+            .collect();
+        let gains = [gain, gain];
+        let mut queue = LazyPairQueue::new(&pieces, &gains, &place, &attrs, 0.5);
+        let mut layer = PlaceLayer::new(Layer::Road, 2);
+        let tol = 0.001;
+        let omitted_frac = 0.0001;
+        sample_place_rest(
+            &mut layer,
+            0,
+            &mut queue,
+            &place,
+            &eval_receivers,
+            &attrs,
+            true,
             tol,
-        );
-        assert!(
-            (omitted_carry[0] - 35.0).abs() < 1e-12,
-            "draw cap must add unproved tail bound (35.0), got {}",
-            omitted_carry[0]
-        );
+            omitted_frac,
+            1.0e20,
+            77,
+        )
+        .unwrap();
+        assert!(!place.is_outdoor(), "fixture must be a real building");
+        let answer = layer.mean_energy(&place);
+        let remaining_after = queue.remaining_bound();
+        for p in 0..PERIODS {
+            assert!(
+                layer.mean_estimate[p] > 0.0,
+                "period {p}: draw-cap path must record a sampling estimate (not take the normal bound stop)"
+            );
+            assert!(
+                2.0 * layer.mean_variance[p].sqrt() > tol * answer[p],
+                "period {p}: fixture must stop at the draw cap without converging"
+            );
+            let expected_cap_carry = (remaining_after[p] - layer.mean_estimate[p]).max(0.0);
+            assert!(
+                expected_cap_carry > 10.0 * omitted_frac * answer[p],
+                "period {p}: cap carry ({expected_cap_carry}) must exceed normal bound-stop threshold ({})",
+                omitted_frac * answer[p]
+            );
+            assert!(
+                (layer.omitted_carry[p] - expected_cap_carry).abs()
+                    <= 1e-9 * expected_cap_carry.max(1.0),
+                "period {p}: omitted_carry ({}) must equal exact cap tail ({expected_cap_carry})",
+                layer.omitted_carry[p]
+            );
+        }
     }
 }

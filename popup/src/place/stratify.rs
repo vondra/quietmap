@@ -6,10 +6,11 @@ use crate::candidates::{Attributes, DisplayRef};
 use crate::distribution::Distribution;
 use crate::evaluate::Receiver;
 use crate::loudness::Loudness;
-use crate::percentiles::{Percentiles, Resolution};
+use crate::percentiles::Resolution;
 use crate::place::Place;
 use crate::place::complete_wall::complete_wall_selections;
 use crate::place::io::DisplayCache;
+use crate::place::percentiles::pilot_corrected_percentiles;
 use crate::place::pilot::{ReducedBuilding, WallFinal, WallPilot, build_wall_pilots, finish_wall};
 use crate::place::select::PlaceLayer;
 use crate::place::stratify_plan::{
@@ -26,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub(crate) fn stratified_estimate(
     layers: &[PlaceLayer],
     prepared: &[PreparedRetained],
+    layer_energies: &[[f64; PERIODS]; 6],
     wall_active: &[bool; 6],
     wall_primary: &[bool; 6],
     place: &Place,
@@ -40,15 +42,17 @@ pub(crate) fn stratified_estimate(
     let wall_count = place.receivers.len();
     let weights: Vec<f64> = place.receivers.iter().map(|r| r.weight).collect();
     let mut plan = nested_systematic_plan(&weights, seed, 1);
-    let mut keep_states = vec![false; wall_count];
-    for stratum in &plan {
+    let plan_r2 = nested_systematic_plan(&weights, seed, 2);
+    let mut keep_rays = vec![false; wall_count];
+    for stratum in &plan_r2 {
         for &rx in &stratum.picks {
-            keep_states[rx] = true;
+            keep_rays[rx] = true;
         }
     }
-    let (pilots, mut pilot_states, pilot_layer_curves) = build_wall_pilots(
+    let (pilots, mut pilot_rays, pilot_layer_curves) = build_wall_pilots(
         layers,
         prepared,
+        layer_energies,
         wall_active,
         wall_primary,
         place,
@@ -58,25 +62,26 @@ pub(crate) fn stratified_estimate(
         flight_spec_db,
         attributes,
         cache,
-        &keep_states,
+        &keep_rays,
     )?;
     let mut completed: BTreeMap<usize, WallFinal> = BTreeMap::new();
     let mut evaluate_missing =
         |plan: &[StratumPlan], completed: &mut BTreeMap<usize, WallFinal>| -> Result<(), String> {
-            let todo: Vec<(usize, Option<crate::place::walls::PilotWallState>)> = plan
+            let todo: Vec<(usize, Option<crate::place::walls::PilotRays>)> = plan
                 .iter()
                 .flat_map(|stratum| stratum.picks.iter().copied())
                 .filter(|rx| !completed.contains_key(rx))
                 .collect::<BTreeSet<usize>>()
                 .into_iter()
-                .map(|rx| (rx, pilot_states[rx].take()))
+                .map(|rx| (rx, pilot_rays[rx].take()))
                 .collect();
             if todo.is_empty() {
                 return Ok(());
             }
+            let parallel_rays = todo.len() < 4;
             let evaluated: Vec<WallFinal> = todo
                 .into_par_iter()
-                .map(|(rx, saved)| -> Result<WallFinal, String> {
+                .map(|(rx, cached_rays)| -> Result<WallFinal, String> {
                     let selections = complete_wall_selections(
                         layers,
                         prepared,
@@ -88,11 +93,12 @@ pub(crate) fn stratified_estimate(
                         flight_energy[rx],
                         attributes,
                         seed,
-                        saved,
+                        cached_rays.as_ref(),
+                        parallel_rays,
                     )?;
                     finish_wall(
                         rx,
-                        &selections,
+                        selections,
                         flight_energy[rx],
                         &flight_passes[rx],
                         flight_spec_db,
@@ -110,17 +116,13 @@ pub(crate) fn stratified_estimate(
     if wall_count > completed.len() {
         let row_of_key = build_row_map(&pilots, &completed, cache)?;
         if needs_refinement(&plan, &weights, &pilots, &completed, &row_of_key) {
-            plan = nested_systematic_plan(&weights, seed, 2);
+            plan = plan_r2;
             evaluate_missing(&plan, &mut completed)?;
         }
     }
 
-    let mut layer_heard = [false; 6];
-    for (layer_idx, layer) in layers.iter().enumerate() {
-        if layer.mean_energy(place).iter().any(|&v| v > 0.0) {
-            layer_heard[layer_idx] = true;
-        }
-    }
+    let layer_heard: [bool; 6] =
+        std::array::from_fn(|layer_idx| layer_energies[layer_idx].iter().any(|&v| v > 0.0));
 
     Ok(combine_stratified(
         &plan,
@@ -130,82 +132,6 @@ pub(crate) fn stratified_estimate(
         pilot_layer_curves,
         completed,
     ))
-}
-
-/// Computes pilot-corrected percentiles for each period in exceedance-probability (CDF) space:
-/// `G_hat(L) = clamp(G_pilot_all(L) + G_full_strat(L) - G_pilot_strat(L), 0, 1)` on the 0.5 dB
-/// click grid, projected symmetrically to monotone non-increasing. At the crossing bin, reads
-/// `full_strat`'s exact bin intensity (so when the pilot correction cancels, every percentile—
-/// including steady or below-grid levels—reproduces `Percentiles::of(full_strat)` identically).
-fn pilot_corrected_percentiles(
-    pilot_all: &[Distribution; PERIODS],
-    pilot_strat: &[Distribution; PERIODS],
-    full_strat: &[Distribution; PERIODS],
-) -> Percentiles {
-    let bin_db = Resolution::CLICK.bin_db;
-    let mut l5 = [f64::NEG_INFINITY; PERIODS];
-    let mut l10 = [f64::NEG_INFINITY; PERIODS];
-    let mut l50 = [f64::NEG_INFINITY; PERIODS];
-    let mut l90 = [f64::NEG_INFINITY; PERIODS];
-    for period in 0..PERIODS {
-        let g_pilot_all = pilot_all[period].exceedance_curve(bin_db);
-        let g_pilot_strat = pilot_strat[period].exceedance_curve(bin_db);
-        let g_full_strat = full_strat[period].exceedance_curve(bin_db);
-        let len = g_full_strat.len();
-        // When the pilot correction cancels across the curve (including steady or below-grid
-        // levels at every wall), return the exact distribution reader directly.
-        if (0..len).all(|b| (g_pilot_all[b] - g_pilot_strat[b]).abs() <= 1e-9) {
-            l90[period] = full_strat[period].exceeded_db(0.90);
-            l50[period] = full_strat[period].exceeded_db(0.50);
-            l10[period] = full_strat[period].exceeded_db(0.10);
-            l5[period] = full_strat[period].exceeded_db(0.05);
-            continue;
-        }
-        let raw: Vec<f64> = (0..len)
-            .map(|b| (g_pilot_all[b] + (g_full_strat[b] - g_pilot_strat[b])).clamp(0.0, 1.0))
-            .collect();
-        let mut upper = vec![0.0; len];
-        let mut run_max = 0.0f64;
-        for b in (0..len).rev() {
-            run_max = run_max.max(raw[b]);
-            upper[b] = run_max;
-        }
-        let mut lower = vec![0.0; len];
-        let mut run_min = 1.0f64;
-        for b in 0..len {
-            run_min = run_min.min(raw[b]);
-            lower[b] = run_min;
-        }
-        let mono: Vec<f64> = (0..len).map(|b| 0.5 * (upper[b] + lower[b])).collect();
-        let read_exceeded = |exceeded: f64| -> f64 {
-            let threshold = exceeded * (1.0 - 1e-12);
-            for b in (0..len).rev() {
-                if mono[b] > threshold {
-                    if b == 0 {
-                        return full_strat[period]
-                            .bin_level_db(0)
-                            .or_else(|| pilot_all[period].bin_level_db(0))
-                            .unwrap_or(crate::distribution::LEVEL_MIN_DB);
-                    }
-                    let g_lo = mono[b];
-                    let g_hi = if b + 1 < len { mono[b + 1] } else { 0.0 };
-                    let lo_db = crate::distribution::LEVEL_MIN_DB + (b as f64 - 0.5) * bin_db;
-                    let frac = if g_lo > g_hi {
-                        ((g_lo - exceeded) / (g_lo - g_hi)).clamp(0.0, 1.0)
-                    } else {
-                        0.5
-                    };
-                    return lo_db + frac * bin_db;
-                }
-            }
-            f64::NEG_INFINITY
-        };
-        l90[period] = read_exceeded(0.90);
-        l50[period] = read_exceeded(0.50);
-        l10[period] = read_exceeded(0.10);
-        l5[period] = read_exceeded(0.05);
-    }
-    Percentiles { l5, l10, l50, l90 }
 }
 
 /// Applies the stratified paired-difference corrections once across all strata, then clamps
@@ -237,8 +163,9 @@ fn combine_stratified(
             .map(|(rx, &weight)| weight * pilots[rx].layer_nden[layer_idx])
             .sum()
     });
-    let mut pilot_all_mix = std::array::from_fn(|_| Distribution::empty(Resolution::MAP.bin_db));
-    let mut pilot_strat_mix = std::array::from_fn(|_| Distribution::empty(Resolution::MAP.bin_db));
+    let mut pilot_all_mix = std::array::from_fn(|_| Distribution::empty(Resolution::CLICK.bin_db));
+    let mut pilot_strat_mix =
+        std::array::from_fn(|_| Distribution::empty(Resolution::CLICK.bin_db));
     let mut full_strat_mix = std::array::from_fn(|_| Distribution::empty(Resolution::CLICK.bin_db));
     let mut group_amounts: BTreeMap<u64, f64> = BTreeMap::new();
     let mut group_energies: BTreeMap<u64, [f64; PERIODS]> = BTreeMap::new();
@@ -253,13 +180,11 @@ fn combine_stratified(
         for (&key, &amount) in &pilots[rx].group_amount {
             *group_amounts.entry(key).or_default() += weight * amount;
         }
-        for (&key, &energy) in &pilots[rx].group_energy {
+        for (&key, contributor) in &pilots[rx].contributors {
             let slot = group_energies.entry(key).or_insert([0.0; PERIODS]);
-            for (sum, val) in slot.iter_mut().zip(energy) {
+            for (sum, val) in slot.iter_mut().zip(contributor.energy) {
                 *sum += weight * val;
             }
-        }
-        for (&key, contributor) in &pilots[rx].contributors {
             pilot_contributors_map
                 .entry(key)
                 .and_modify(|existing| {
@@ -321,22 +246,20 @@ fn combine_stratified(
                     draw_weight * (full_amount - pilot_amount);
             }
             let energy_keys: BTreeSet<u64> = wall
-                .group_energies
+                .contributors
                 .keys()
-                .chain(pilot.group_energy.keys())
+                .chain(pilot.contributors.keys())
                 .copied()
                 .collect();
             for key in energy_keys {
                 let full_energy = wall
-                    .group_energies
+                    .contributors
                     .get(&key)
-                    .copied()
-                    .unwrap_or([0.0; PERIODS]);
+                    .map_or([0.0; PERIODS], |c| c.energy);
                 let pilot_energy = pilot
-                    .group_energy
+                    .contributors
                     .get(&key)
-                    .copied()
-                    .unwrap_or([0.0; PERIODS]);
+                    .map_or([0.0; PERIODS], |c| c.energy);
                 let slot = group_energies.entry(key).or_insert([0.0; PERIODS]);
                 for period in 0..PERIODS {
                     slot[period] += draw_weight * (full_energy[period] - pilot_energy[period]);
@@ -391,7 +314,7 @@ fn combine_stratified(
         pilot_layer_curves,
         pilot_contributors: pilot_contributors_map.into_values().collect(),
         wall_weights,
-        energy_override: Some(group_energy_map),
+        energy_override: group_energy_map,
     }
 }
 

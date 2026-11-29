@@ -2,7 +2,7 @@
 
 use crate::evaluate::Path;
 use crate::loudness::{Curve, loudness, own_nden};
-use crate::percentiles::{Line, Resolution, distributions_of, passes_at};
+use crate::percentiles::{Line, Resolution, distributions_of};
 use crate::update::Contributor;
 use physics::bands::PERIODS;
 use rayon::prelude::*;
@@ -138,15 +138,13 @@ pub fn score_rows<'a>(
         let mut steady = [0.0; PERIODS];
         for part in &mut row.parts {
             let display = &displays[&part.group_key];
-            let line = Line::of(
-                &part.group(),
-                &crate::percentiles::Passes::read(part.layer, display),
-            );
+            let passes = crate::percentiles::Passes::read(part.layer, display);
+            let line = Line::of(&part.group(), &passes);
             part.nden_sone = Some(match &line {
                 Some(line) => own_nden(Some(line), [0.0; PERIODS], curves(part.layer)),
                 None => own_nden(None, part.energy, curves(part.layer)),
             });
-            part.heard = passes_at(part, display);
+            part.heard = crate::percentiles::passes_at_with(part, display, &passes);
             match line {
                 Some(line) => lines.push(line),
                 None => (0..PERIODS).for_each(|period| steady[period] += part.energy[period]),

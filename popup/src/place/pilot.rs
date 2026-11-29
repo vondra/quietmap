@@ -12,7 +12,8 @@ use crate::percentiles::{Group, Line, Percentiles, Resolution, click_lines};
 use crate::place::Place;
 use crate::place::io::DisplayCache;
 use crate::place::select::PlaceLayer;
-use crate::place::walls::{PilotWallState, PreparedRetained, pilot_wall_selections};
+use crate::place::wall_pilot::pilot_wall_selections;
+use crate::place::walls::{PilotRays, PilotWallOutput, PreparedRetained};
 use crate::selection::LayerSelection;
 use crate::shares::{row_shares, row_shares_at_bin_db};
 use crate::update::{Contributor, all_contributors, listed};
@@ -29,7 +30,6 @@ pub(crate) struct WallFinal {
     pub layer_ndens: [Option<f64>; 6],
     pub layer_curves: Vec<(Layer, [crate::loudness::Curve; PERIODS])>,
     pub group_shares: BTreeMap<u64, f64>,
-    pub group_energies: BTreeMap<u64, [f64; PERIODS]>,
     pub contributors: BTreeMap<u64, Contributor>,
     pub aircraft_share: f64,
     pub rest_share: f64,
@@ -48,8 +48,16 @@ pub(crate) struct ReducedBuilding {
     pub pilot_layer_curves: Vec<(Layer, [crate::loudness::Curve; PERIODS])>,
     pub pilot_contributors: Vec<Contributor>,
     pub wall_weights: HashMap<usize, f64>,
-    pub energy_override: Option<HashMap<u64, [f64; PERIODS]>>,
+    pub energy_override: HashMap<u64, [f64; PERIODS]>,
 }
+
+/// Pilot level-distribution resolution: CLICK's 0.5 dB grid with MAP's grouped hours so every
+/// pilot wall natively shares the completed walls' level grid (exact cancellation with no
+/// rebinning for steady levels, discrete events, weather states, and moving lines alike).
+pub(crate) const PILOT_RESOLUTION: Resolution = Resolution {
+    bin_db: Resolution::CLICK.bin_db,
+    hour_groups: Resolution::MAP.hour_groups,
+};
 
 /// MAP-resolution loudness, distribution and share pilot computed at every wall `0..M-1`.
 pub(crate) struct WallPilot {
@@ -58,7 +66,6 @@ pub(crate) struct WallPilot {
     pub distributions: [Distribution; PERIODS],
     pub layer_nden: [f64; 6],
     pub group_amount: BTreeMap<u64, f64>,
-    pub group_energy: BTreeMap<u64, [f64; PERIODS]>,
     pub contributors: BTreeMap<u64, Contributor>,
     pub aircraft_amount: f64,
     pub rest_amount: f64,
@@ -66,7 +73,7 @@ pub(crate) struct WallPilot {
 
 pub(crate) fn finish_wall(
     rx: usize,
-    selections: &[LayerSelection],
+    selections: Vec<LayerSelection>,
     flight_energy: [f64; PERIODS],
     flight_passes: &FlightPasses,
     flight_spec_db: [f64; 24],
@@ -74,12 +81,12 @@ pub(crate) fn finish_wall(
 ) -> Result<WallFinal, String> {
     let flight_lines = Line::flight_passes(flight_passes);
     let passes_fn = |g: &Group| cache.passes(g);
-    let (lines, steady) = click_lines(selections, &flight_lines, &passes_fn)?;
+    let (lines, steady) = click_lines(&selections, &flight_lines, &passes_fn)?;
     let flight_sound = FlightSound {
         energy: flight_energy,
         spectrum_db: Some(flight_spec_db),
     };
-    let sounds = layer_sounds(selections);
+    let sounds = layer_sounds(&selections);
     let place_curves = curves(&sounds, &flight_sound);
     let own_layer_curves = layer_curves(&sounds, &flight_sound);
     let mut groups: Vec<Group> = selections
@@ -96,19 +103,22 @@ pub(crate) fn finish_wall(
         &passes_fn,
         Resolution::CLICK,
     )?;
-    let mut heard: Vec<&Contributor> = all_contributors(selections).filter(|c| listed(c)).collect();
+    let mut heard: Vec<&Contributor> = all_contributors(&selections)
+        .filter(|c| listed(c))
+        .collect();
     heard.sort_unstable_by_key(|c| c.group_key);
-    let shares = row_shares(selections, &heard, (&lines, steady), &place_curves);
+    let shares = row_shares(&selections, &heard, (&lines, steady), &place_curves);
     let mut group_shares = BTreeMap::new();
     for (c, s) in heard.iter().zip(shares.listed) {
         group_shares.insert(c.group_key, s);
     }
-    let mut group_energies = BTreeMap::new();
     let mut contributors = BTreeMap::new();
-    for sel in selections.iter().filter(|s| s.layer != Layer::Aircraft) {
-        for (&key, c) in &sel.contributors {
-            group_energies.insert(key, c.energy);
-            contributors.insert(key, c.clone());
+    for sel in selections
+        .into_iter()
+        .filter(|s| s.layer != Layer::Aircraft)
+    {
+        for (key, c) in sel.contributors {
+            contributors.insert(key, c);
         }
     }
     let mut layer_ndens = [None; 6];
@@ -122,18 +132,18 @@ pub(crate) fn finish_wall(
         layer_ndens,
         layer_curves: own_layer_curves,
         group_shares,
-        group_energies,
         contributors,
         aircraft_share: shares.aircraft,
         rest_share: shares.rest,
     })
 }
 
-/// Outputs of `build_wall_pilots`: per-wall pilots, resumable states for the walls of Round 1's
-/// picks, and the building-level per-layer loudness curves shared across pilot evaluations.
+/// Outputs of `build_wall_pilots`: per-wall pilots, cached pilot ray results for the planned
+/// Round-1 and Round-2 picks, and the building-level per-layer loudness curves shared across pilot
+/// evaluations.
 pub(crate) type BuiltPilots = (
     Vec<WallPilot>,
-    Vec<Option<PilotWallState>>,
+    Vec<Option<PilotRays>>,
     Vec<(Layer, [crate::loudness::Curve; PERIODS])>,
 );
 
@@ -141,6 +151,7 @@ pub(crate) type BuiltPilots = (
 pub(crate) fn build_wall_pilots(
     layers: &[PlaceLayer],
     prepared: &[PreparedRetained],
+    layer_energies: &[[f64; PERIODS]; 6],
     wall_active: &[bool; 6],
     wall_primary: &[bool; 6],
     place: &Place,
@@ -150,10 +161,10 @@ pub(crate) fn build_wall_pilots(
     flight_spec_db: [f64; 24],
     attributes: &Attributes,
     cache: &DisplayCache<'_>,
-    keep_states: &[bool],
+    keep_rays: &[bool],
 ) -> Result<BuiltPilots, String> {
     let wall_count = place.receivers.len();
-    let mut pilot_states: Vec<PilotWallState> = (0..wall_count)
+    let mut pilot_outputs: Vec<PilotWallOutput> = (0..wall_count)
         .into_par_iter()
         .map(|rx| {
             pilot_wall_selections(
@@ -166,14 +177,15 @@ pub(crate) fn build_wall_pilots(
                 rx,
                 flight_energy[rx],
                 attributes,
-                keep_states[rx],
+                keep_rays[rx],
             )
         })
         .collect::<Result<_, _>>()?;
 
     let building_sounds: Vec<LayerSound> = layers
         .iter()
-        .map(|layer| {
+        .enumerate()
+        .map(|(li, layer)| {
             let mut spec = layer.mean_spectrum;
             for (rx, sel) in layer.receivers.iter().enumerate() {
                 let w = place.receivers[rx].weight;
@@ -185,7 +197,7 @@ pub(crate) fn build_wall_pilots(
             }
             LayerSound {
                 layer: layer.layer,
-                energy: layer.mean_energy(place),
+                energy: layer_energies[li],
                 spectrum: spec,
             }
         })
@@ -205,129 +217,197 @@ pub(crate) fn build_wall_pilots(
     let building_curves = curves(&building_sounds, &building_flight);
     let building_layer_curves = layer_curves(&building_sounds, &building_flight);
 
-    let mut pilot_means = [[0.0; PERIODS]; 6];
+    let weights: Vec<f64> = place.receivers.iter().map(|r| r.weight).collect();
+    spread_pilot_far_deficit(
+        &mut pilot_outputs,
+        wall_active,
+        layer_energies,
+        &weights,
+        flight_energy,
+    );
+
+    let results: Vec<(WallPilot, Option<PilotRays>)> = pilot_outputs
+        .into_par_iter()
+        .enumerate()
+        .map(
+            |(rx, state)| -> Result<(WallPilot, Option<PilotRays>), String> {
+                let flight_lines = Line::flight_passes(&flight_passes[rx]);
+                let passes_fn = |g: &Group| cache.passes(g);
+                let (lines, steady) = click_lines(&state.selections, &flight_lines, &passes_fn)?;
+                let sounds: Vec<LayerSound> = state
+                    .selections
+                    .iter()
+                    .enumerate()
+                    .map(|(li, s)| LayerSound {
+                        layer: s.layer,
+                        energy: s.answer_energy(),
+                        spectrum: if s.spectrum.iter().flatten().any(|&v| v > 0.0) {
+                            s.spectrum
+                        } else {
+                            building_sounds[li].spectrum
+                        },
+                    })
+                    .collect();
+                let mut groups: Vec<Group> = state
+                    .selections
+                    .iter()
+                    .flat_map(|s| s.contributors.values())
+                    .map(Contributor::group)
+                    .collect();
+                groups.sort_unstable_by_key(|g| g.key);
+                let pl = place_loudness(
+                    &groups,
+                    &sounds,
+                    (&building_curves, &building_layer_curves),
+                    &flight_lines,
+                    &passes_fn,
+                    PILOT_RESOLUTION,
+                )?;
+                let mut layer_nden = [0.0; 6];
+                for (layer, opt) in pl.layers {
+                    if let Some(v) = opt {
+                        layer_nden[layer as usize] = v;
+                    }
+                }
+                let mut heard: Vec<&Contributor> = all_contributors(&state.selections)
+                    .filter(|c| listed(c))
+                    .collect();
+                heard.sort_unstable_by_key(|c| c.group_key);
+                let shares = row_shares_at_bin_db(
+                    &state.selections,
+                    &heard,
+                    (&lines, steady),
+                    &building_curves,
+                    Resolution::MAP.bin_db,
+                );
+                let nden = pl.place.nden_sone;
+                let mut group_amount = BTreeMap::new();
+                for (c, s) in heard.iter().zip(shares.listed) {
+                    group_amount.insert(c.group_key, nden * s);
+                }
+                let keep = keep_rays[rx];
+                let mut contributors = BTreeMap::new();
+                for sel in state
+                    .selections
+                    .into_iter()
+                    .filter(|s| s.layer != Layer::Aircraft)
+                {
+                    for (key, c) in sel.contributors {
+                        contributors.insert(key, c);
+                    }
+                }
+                let pilot = WallPilot {
+                    total_nden: nden,
+                    mean_sone: pl.place.mean_sone,
+                    distributions: pl.distributions,
+                    layer_nden,
+                    group_amount,
+                    contributors,
+                    aircraft_amount: nden * shares.aircraft,
+                    rest_amount: nden * shares.rest,
+                };
+                Ok((pilot, keep.then_some(state.rays)))
+            },
+        )
+        .collect::<Result<_, _>>()?;
+
+    let (pilots, kept_rays): (Vec<WallPilot>, Vec<Option<PilotRays>>) = results.into_iter().unzip();
+    Ok((pilots, kept_rays, building_layer_curves))
+}
+
+/// Spreads each active layer's unproved pilot deficit across walls proportionally to each wall's
+/// own pilot ground energy (subtracting `flight_energy` for `Layer::Aircraft` so overhead flights
+/// never steer airport ground deficit; falls back to uniform when pilot ground energy is zero).
+fn spread_pilot_far_deficit(
+    pilot_outputs: &mut [PilotWallOutput],
+    wall_active: &[bool; 6],
+    targets: &[[f64; PERIODS]; 6],
+    weights: &[f64],
+    flight_energy: &[[f64; PERIODS]],
+) {
+    let mut pilot_ground_means = [[0.0; PERIODS]; 6];
     let far_deficit: [[f64; PERIODS]; 6] = std::array::from_fn(|li| {
         if !wall_active[li] {
             return [0.0; PERIODS];
         }
-        let target = layers[li].mean_energy(place);
-        let mut pilot_mean = [0.0; PERIODS];
-        for (rx, r) in place.receivers.iter().enumerate() {
-            let e = pilot_states[rx].selections[li].answer_energy();
+        let is_aircraft = li == Layer::Aircraft as usize;
+        let mut pilot_mean_total = [0.0; PERIODS];
+        let mut pilot_mean_ground = [0.0; PERIODS];
+        for (rx, &weight) in weights.iter().enumerate() {
+            let e = pilot_outputs[rx].selections[li].answer_energy();
             for p in 0..PERIODS {
-                pilot_mean[p] += r.weight * e[p];
+                pilot_mean_total[p] += weight * e[p];
+                let ground = if is_aircraft {
+                    (e[p] - flight_energy[rx][p]).max(0.0)
+                } else {
+                    e[p]
+                };
+                pilot_mean_ground[p] += weight * ground;
             }
         }
-        pilot_means[li] = pilot_mean;
-        std::array::from_fn(|p| (target[p] - pilot_mean[p]).max(0.0))
+        pilot_ground_means[li] = pilot_mean_ground;
+        std::array::from_fn(|p| (targets[li][p] - pilot_mean_total[p]).max(0.0))
     });
-    for state in &mut pilot_states {
+    for (rx, state) in pilot_outputs.iter_mut().enumerate() {
         for (li, sel) in state.selections.iter_mut().enumerate() {
-            if wall_active[li] {
-                let wall_e = sel.answer_energy();
-                sel.estimate = std::array::from_fn(|p| {
-                    if pilot_means[li][p] > 0.0 {
-                        far_deficit[li][p] * (wall_e[p] / pilot_means[li][p])
-                    } else {
-                        far_deficit[li][p]
-                    }
-                });
+            if !wall_active[li] {
+                continue;
             }
+            let is_aircraft = li == Layer::Aircraft as usize;
+            let wall_e = sel.answer_energy();
+            sel.estimate = std::array::from_fn(|p| {
+                let mean_g = pilot_ground_means[li][p];
+                if mean_g > 0.0 {
+                    let wall_g = if is_aircraft {
+                        (wall_e[p] - flight_energy[rx][p]).max(0.0)
+                    } else {
+                        wall_e[p]
+                    };
+                    far_deficit[li][p] * (wall_g / mean_g)
+                } else {
+                    far_deficit[li][p]
+                }
+            });
         }
     }
+}
 
-    let pilots: Vec<WallPilot> = pilot_states
-        .par_iter()
-        .enumerate()
-        .map(|(rx, state)| -> Result<WallPilot, String> {
-            let selections = &state.selections;
-            let flight_lines = Line::flight_passes(&flight_passes[rx]);
-            let passes_fn = |g: &Group| cache.passes(g);
-            let (lines, steady) = click_lines(selections, &flight_lines, &passes_fn)?;
-            let sounds: Vec<LayerSound> = selections
-                .iter()
-                .enumerate()
-                .map(|(li, s)| LayerSound {
-                    layer: s.layer,
-                    energy: s.answer_energy(),
-                    spectrum: if s.spectrum.iter().flatten().any(|&v| v > 0.0) {
-                        s.spectrum
-                    } else {
-                        building_sounds[li].spectrum
-                    },
-                })
-                .collect();
-            let mut groups: Vec<Group> = selections
-                .iter()
-                .flat_map(|s| s.contributors.values())
-                .map(Contributor::group)
-                .collect();
-            groups.sort_unstable_by_key(|g| g.key);
-            let pl = place_loudness(
-                &groups,
-                &sounds,
-                (&building_curves, &building_layer_curves),
-                &flight_lines,
-                &passes_fn,
-                Resolution::MAP,
-            )?;
-            let mut layer_nden = [0.0; 6];
-            for (layer, opt) in pl.layers {
-                if let Some(v) = opt {
-                    layer_nden[layer as usize] = v;
-                }
-            }
-            let mut heard: Vec<&Contributor> =
-                all_contributors(selections).filter(|c| listed(c)).collect();
-            heard.sort_unstable_by_key(|c| c.group_key);
-            let shares = row_shares_at_bin_db(
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An active aircraft layer's ground deficit must ignore overhead flight energy: with flights
+    /// `[200, 0]`, zero proven ground, and sampled ground mean `10`, both equal walls get `10`
+    /// (uniform), not `[20, 0]`; with proven ground `[2, 6]` and deficit `20`, they get `[10, 30]`.
+    #[test]
+    fn active_aircraft_pilot_deficit_ignores_overhead_flight_energy() {
+        let make_state = |ac_energy: f64| {
+            let mut selections: Vec<LayerSelection> =
+                Layer::ALL.iter().map(|&l| LayerSelection::new(l)).collect();
+            selections[Layer::Aircraft as usize].energy = [ac_energy, 0.0, 0.0];
+            PilotWallOutput {
                 selections,
-                &heard,
-                (&lines, steady),
-                &building_curves,
-                Resolution::MAP.bin_db,
-            );
-            let nden = pl.place.nden_sone;
-            let mut group_amount = BTreeMap::new();
-            for (c, s) in heard.iter().zip(shares.listed) {
-                group_amount.insert(c.group_key, nden * s);
+                rays: Default::default(),
             }
-            let mut group_energy = BTreeMap::new();
-            let mut contributors = BTreeMap::new();
-            for sel in selections.iter().filter(|s| s.layer != Layer::Aircraft) {
-                for (&key, c) in &sel.contributors {
-                    group_energy.insert(key, c.energy);
-                    contributors.insert(key, c.clone());
-                }
-            }
-            Ok(WallPilot {
-                total_nden: nden,
-                mean_sone: pl.place.mean_sone,
-                distributions: pl.distributions,
-                layer_nden,
-                group_amount,
-                group_energy,
-                contributors,
-                aircraft_amount: nden * shares.aircraft,
-                rest_amount: nden * shares.rest,
-            })
-        })
-        .collect::<Result<_, _>>()?;
+        };
+        let mut active = [false; 6];
+        active[Layer::Aircraft as usize] = true;
+        let weights = [0.5, 0.5];
+        let flights = [[200.0, 0.0, 0.0], [0.0, 0.0, 0.0]];
 
-    let kept_states: Vec<Option<PilotWallState>> = pilot_states
-        .into_iter()
-        .enumerate()
-        .map(|(rx, mut state)| {
-            if !keep_states[rx] {
-                return None;
-            }
-            for (li, sel) in state.selections.iter_mut().enumerate() {
-                if wall_active[li] {
-                    sel.estimate = [0.0; PERIODS];
-                }
-            }
-            Some(state)
-        })
-        .collect();
-    Ok((pilots, kept_states, building_layer_curves))
+        // Case 1: no proven ground -> uniform `[10, 10]` despite `[200, 0]` flights.
+        let mut states = vec![make_state(200.0), make_state(0.0)];
+        let mut targets = [[0.0; PERIODS]; 6];
+        targets[Layer::Aircraft as usize] = [110.0, 0.0, 0.0];
+        spread_pilot_far_deficit(&mut states, &active, &targets, &weights, &flights);
+        assert!((states[0].selections[Layer::Aircraft as usize].estimate[0] - 10.0).abs() < 1e-12);
+        assert!((states[1].selections[Layer::Aircraft as usize].estimate[0] - 10.0).abs() < 1e-12);
+
+        // Case 2: proven ground `[2, 6]` + flights `[200, 0]` + ground deficit `20` -> `[10, 30]`.
+        let mut states = vec![make_state(202.0), make_state(6.0)];
+        targets[Layer::Aircraft as usize] = [124.0, 0.0, 0.0];
+        spread_pilot_far_deficit(&mut states, &active, &targets, &weights, &flights);
+        assert!((states[0].selections[Layer::Aircraft as usize].estimate[0] - 10.0).abs() < 1e-12);
+        assert!((states[1].selections[Layer::Aircraft as usize].estimate[0] - 30.0).abs() < 1e-12);
+    }
 }

@@ -210,9 +210,26 @@ fn fixed_probabilities_read_the_same_intensities() {
         0.0, 1e-7, 3e-5, LAMBDA_MIN, 1.3e-4, 0.01, 0.37, 1.0, 9.99, 10.0, 31.0,
     ];
     for lambda in lambdas.into_iter().chain([f64::INFINITY]) {
-        for (&p, intensity) in probabilities.iter().zip(at.relative_intensities(lambda)) {
+        for ((&p, intensity), level_db) in probabilities
+            .iter()
+            .zip(at.relative_intensities(lambda))
+            .zip(at.relative_levels_db(lambda))
+        {
             let expected = relative_intensity(lambda, p);
             assert_eq!(intensity.to_bits(), expected.to_bits(), "{lambda} {p}");
+            let expected_db = if expected > 0.0 {
+                10.0 * expected.log10()
+            } else {
+                f64::NEG_INFINITY
+            };
+            if expected_db.is_finite() {
+                assert!(
+                    (level_db - expected_db).abs() < 1e-12,
+                    "{lambda} {p}: got {level_db}, expected {expected_db}"
+                );
+            } else {
+                assert_eq!(level_db, expected_db, "{lambda} {p}");
+            }
         }
     }
 }

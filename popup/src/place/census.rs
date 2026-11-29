@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashMap};
 /// loudness, layer Ndens and contributor shares in deterministic key order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn census_reduce(
-    layers: &[PlaceLayer],
+    layers: &mut [PlaceLayer],
     prepared: Option<&[PreparedRetained]>,
     wall_active: &[bool; 6],
     wall_primary: &[bool; 6],
@@ -37,12 +37,11 @@ pub(crate) fn census_reduce(
     seed: u64,
 ) -> Result<ReducedBuilding, String> {
     let wall_count = place.receivers.len();
-    let walls: Vec<WallFinal> = (0..wall_count)
-        .into_par_iter()
-        .map(|rx| -> Result<WallFinal, String> {
-            let selections: Vec<LayerSelection> = if exact {
+    let walls: Vec<WallFinal> = if exact {
+        let exact_selections: Vec<Vec<LayerSelection>> = (0..wall_count)
+            .map(|rx| {
                 layers
-                    .iter()
+                    .iter_mut()
                     .map(|l| LayerSelection {
                         layer: l.layer,
                         pending: Vec::new(),
@@ -51,15 +50,36 @@ pub(crate) fn census_reduce(
                         variance: l.receivers[rx].variance,
                         evaluated: l.receivers[rx].evaluated,
                         covered: l.receivers[rx].covered,
-                        contributors: l.receivers[rx].contributors.clone(),
+                        contributors: std::mem::take(&mut l.receivers[rx].contributors),
                         pieces: Vec::new(),
                         spectrum: l.receivers[rx].spectrum,
                     })
                     .collect()
-            } else {
-                complete_wall_selections(
+            })
+            .collect();
+        exact_selections
+            .into_par_iter()
+            .enumerate()
+            .map(|(rx, selections)| {
+                finish_wall(
+                    rx,
+                    selections,
+                    flight_energy[rx],
+                    &flight_passes[rx],
+                    flight_spec_db,
+                    cache,
+                )
+            })
+            .collect::<Result<_, _>>()?
+    } else {
+        let prepared = prepared.expect("prepared");
+        let parallel_rays = wall_count < 4;
+        (0..wall_count)
+            .into_par_iter()
+            .map(|rx| -> Result<WallFinal, String> {
+                let selections = complete_wall_selections(
                     layers,
-                    prepared.expect("prepared"),
+                    prepared,
                     wall_active,
                     wall_primary,
                     place,
@@ -69,18 +89,19 @@ pub(crate) fn census_reduce(
                     attributes,
                     seed,
                     None,
-                )?
-            };
-            finish_wall(
-                rx,
-                &selections,
-                flight_energy[rx],
-                &flight_passes[rx],
-                flight_spec_db,
-                cache,
-            )
-        })
-        .collect::<Result<_, _>>()?;
+                    parallel_rays,
+                )?;
+                finish_wall(
+                    rx,
+                    selections,
+                    flight_energy[rx],
+                    &flight_passes[rx],
+                    flight_spec_db,
+                    cache,
+                )
+            })
+            .collect::<Result<_, _>>()?
+    };
 
     let mut mean_sone = [0.0; PERIODS];
     let mut nden_sone = 0.0;
@@ -111,9 +132,9 @@ pub(crate) fn census_reduce(
         for (&key, &share) in &wall.group_shares {
             *group_amounts.entry(key).or_default() += weighted_sone * share;
         }
-        for (&key, &energy) in &wall.group_energies {
+        for (&key, contributor) in &wall.contributors {
             let slot = group_energies.entry(key).or_insert([0.0; PERIODS]);
-            for (sum, val) in slot.iter_mut().zip(energy) {
+            for (sum, val) in slot.iter_mut().zip(contributor.energy) {
                 *sum += alpha * val;
             }
         }
@@ -151,6 +172,6 @@ pub(crate) fn census_reduce(
         pilot_layer_curves: Vec::new(),
         pilot_contributors: Vec::new(),
         wall_weights,
-        energy_override: (!exact).then_some(group_energies),
+        energy_override: group_energies,
     })
 }

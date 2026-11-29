@@ -1,26 +1,25 @@
-//! Per-wall candidate preparation and local pilot ray selection for multi-receiver buildings
-//! (zero cloning of quiet layers, precomputed far bounds).
+//! Per-wall candidate preparation, shared secondary-layer wall-floor helpers and inactive-layer
+//! proportional ground-sample spreading for multi-receiver buildings.
 
 use crate::candidates::{Attributes, Candidate, GROUND_REACH_M};
-use crate::evaluate::{Received, Receiver, Scratch, received_bands};
+use crate::evaluate::Received;
 use crate::place::Place;
-use crate::place::select::{LAYER_EVAL_ORDER, PlaceLayer, QUIET_OMITTED_FRACTION};
-use crate::selection::{LayerSelection, MINIMUM_BATCH, OMITTED_ENERGY_FRACTION, evaluation_order};
+use crate::place::complete_wall::complete_wall_proven_limit;
+use crate::place::select::PlaceLayer;
+use crate::selection::{LayerSelection, evaluation_order};
 use physics::bands::{BANDS, PERIODS, lden_energy};
-use physics::bound::{ReceiverBound, received_energy_bound, receiver_bound};
+use physics::bound::{ReceiverBound, received_energy_bound};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use tiles::sources::Layer;
 
-/// Layers below -30 dB of total need no per-wall re-selection during finalisation (487-building
-/// sweep: -18 dB gave 4.4 dB worst night L90 and 88.5 % top-5 match, -24 dB gave 89.3 %, -30 dB
-/// holds L90 within 0.9 dB P95 / 2.5 dB worst and top-5 at 90.3 %); inactive layers scale
-/// proportionally.
+/// Layers below -30 dB of total need no per-wall re-selection during finalisation; inactive
+/// layers scale proportionally to each wall's own ground energy.
 pub(crate) const WALL_ACTIVE_RATIO: f64 = 0.001;
-/// Local pilot rays evaluated per wall on primary layers (487-building sweep: raising primary
-/// pilot rays from 16 to 40 halved pilot-to-complete Nden difference; secondary layers use
-/// `MINIMUM_BATCH`).
-const PILOT_RAYS_PRIMARY: usize = 40;
+/// Per-wall secondary (-11..-30 dB) early skip/stop threshold (-24 dB of that wall's energy from
+/// earlier layers): skips negligible secondary layers on loud street walls while keeping full
+/// `-30 dB` evaluation on quiet courtyard walls.
+pub(crate) const WALL_SECONDARY_SKIP_RATIO: f64 = 0.004;
 
 /// One near candidate scored at a specific receiver wall.
 #[derive(Clone, Copy)]
@@ -31,67 +30,105 @@ pub(crate) struct NearScored {
     pub distance_m: f64,
 }
 
-/// Resumable per-layer cursor and sorted near list saved by the pilot so `complete_wall_selections`
-/// continues from the pilot's rays without re-bounding, re-sorting or re-tracing them.
-#[derive(Default)]
-pub(crate) struct PilotLayerProgress {
-    pub near_items: Vec<NearScored>,
-    pub remaining_bound: [f64; PERIODS],
-    pub near_cursor: usize,
-    pub far_cursor: usize,
-    pub taken: usize,
-}
+/// Cached per-layer ray evaluations `(retained_index -> Received)` recorded during the pilot for
+/// walls that may be completed in Round 1 or Round 2. `complete_wall_selections` runs the exact
+/// cold stopping loop and looks up these ray results before calling `received_bands`.
+pub(crate) type PilotRays = [HashMap<usize, Received>; 6];
 
-/// Pilot selections and resumable per-layer progress for one wall `rx`.
-pub(crate) struct PilotWallState {
+/// Pilot selections and optional cached ray results for one wall `rx`.
+pub(crate) struct PilotWallOutput {
     pub selections: Vec<LayerSelection>,
-    pub progress: [PilotLayerProgress; 6],
+    pub rays: PilotRays,
 }
 
-/// Scores and sorts `layer_prepared.near` for one receiver position, returning the sorted near
-/// items and total remaining bound (`far_bound + near_bounds`).
-pub(crate) fn score_near_candidates(
-    layer_prepared: &PreparedRetained,
-    receiver_position: [f64; 2],
-    gain: &ReceiverBound,
-    attributes: &Attributes,
-) -> (Vec<NearScored>, [f64; PERIODS]) {
-    let mut near_items = Vec::with_capacity(layer_prepared.near.len());
-    let mut remaining_bound = layer_prepared.far_bound;
-    for (near_index, (_, candidate)) in layer_prepared.near.iter().enumerate() {
-        let distance_m = candidate.distance_from(receiver_position);
-        if distance_m > GROUND_REACH_M {
-            continue;
-        }
-        let bound = received_energy_bound(
-            &attributes[candidate.attribute].energy,
-            candidate.spread(),
-            distance_m,
-            gain,
-        );
-        for (sum, val) in remaining_bound.iter_mut().zip(bound) {
-            *sum += val;
-        }
-        near_items.push(NearScored {
-            order: lden_energy(&bound),
-            bound,
-            near_index,
-            distance_m,
-        });
+/// Prepared per-layer candidate lists partitioned into near candidates (re-bounded per wall, with
+/// suffix bounds for early-stopping top-`k` pilot scans) and far candidates whose top `far_head`
+/// prefix is sorted descending by box-minimum `order`, plus a precomputed cumulative order table
+/// over `far[far_head..]` and cached `(retained_index -> Received)` results from place selection.
+pub(crate) struct PreparedRetained {
+    pub near: Vec<(usize, Candidate)>,
+    pub near_suffix_bound: Vec<[f64; PERIODS]>,
+    pub far: Vec<(usize, Candidate)>,
+    pub far_head: usize,
+    pub far_tail_cumulative: Vec<f64>,
+    pub far_bound: [f64; PERIODS],
+    pub pair_cache: Vec<HashMap<usize, Received>>,
+    pub mean_direct: [f64; PERIODS],
+}
+
+/// Returns a wall's energy from earlier layers excluding `flight_energy` when evaluating
+/// `Layer::Aircraft`, because `selections[Aircraft]` already carries `flight_energy`.
+pub(crate) fn other_energy_without_self(
+    layer_kind: Layer,
+    other_energy: [f64; PERIODS],
+    flight_energy: [f64; PERIODS],
+) -> [f64; PERIODS] {
+    if layer_kind == Layer::Aircraft {
+        std::array::from_fn(|p| (other_energy[p] - flight_energy[p]).max(0.0))
+    } else {
+        other_energy
     }
-    near_items.sort_unstable_by(|a, b| {
-        b.order
-            .total_cmp(&a.order)
-            .then(a.near_index.cmp(&b.near_index))
-    });
-    (near_items, remaining_bound)
 }
 
-/// Finds only the top `k` near candidates at `receiver_position` without scoring or sorting the
-/// tail whose building-wide box bound `candidate.order` already falls below the `k`-th wall bound
-/// (exact same top-`k` order as `score_near_candidates` because `near` is sorted descending by
-/// `candidate.order >= bound_at_wall`). Used on pilot-only walls (`keep_progress == false`).
-fn score_top_near_candidates(
+/// Accumulates one layer's wall answer into `other_energy`, subtracting `flight_energy` for
+/// `Layer::Aircraft` because `other_energy` was seeded with `flight_energy`.
+pub(crate) fn add_layer_energy_to_other(
+    layer_kind: Layer,
+    answer: [f64; PERIODS],
+    flight_energy: [f64; PERIODS],
+    other_energy: &mut [f64; PERIODS],
+) {
+    for period in 0..PERIODS {
+        let added = if layer_kind == Layer::Aircraft {
+            (answer[period] - flight_energy[period]).max(0.0)
+        } else {
+            answer[period]
+        };
+        other_energy[period] += added;
+    }
+}
+
+/// True when one period's remaining unscreened bound is within `omitted_fraction` of `answer`,
+/// or—for a secondary layer (`!primary`)—below `-24 dB` (`WALL_SECONDARY_SKIP_RATIO`) of the
+/// wall's total energy `answer + other_without_self`.
+pub(crate) fn period_bound_satisfied(
+    remaining_bound: f64,
+    answer: f64,
+    other_without_self: f64,
+    omitted_fraction: f64,
+    primary: bool,
+) -> bool {
+    remaining_bound <= omitted_fraction * answer
+        || (!primary
+            && remaining_bound <= WALL_SECONDARY_SKIP_RATIO * (answer + other_without_self))
+}
+
+/// True when every period of a layer's remaining unscreened bound satisfies
+/// [`period_bound_satisfied`]. Each period may satisfy either test independently (matching the
+/// pre-loop skip when `answer == [0.0; PERIODS]`).
+pub(crate) fn layer_bound_satisfied(
+    remaining_bound: &[f64; PERIODS],
+    answer: &[f64; PERIODS],
+    other_without_self: &[f64; PERIODS],
+    omitted_fraction: f64,
+    primary: bool,
+) -> bool {
+    (0..PERIODS).all(|p| {
+        period_bound_satisfied(
+            remaining_bound[p],
+            answer[p],
+            other_without_self[p],
+            omitted_fraction,
+            primary,
+        )
+    })
+}
+
+/// Finds the top `k` near candidates at one receiver wall, stopping once remaining box-minimum
+/// bounds cannot beat the `k`-th item and adding `near_suffix_bound[stopped_at]` to the remaining
+/// bound. Used identically at every wall in the pilot so picked and unpicked walls execute one
+/// rule.
+pub(crate) fn score_top_near_candidates(
     layer_prepared: &PreparedRetained,
     receiver_position: [f64; 2],
     gain: &ReceiverBound,
@@ -151,19 +188,42 @@ fn score_top_near_candidates(
     (top, remaining_bound)
 }
 
-/// Prepared per-layer candidate lists partitioned into near candidates (re-bounded per wall) and
-/// far candidates whose top `far_head` prefix is sorted descending by box-minimum `order`, plus
-/// a precomputed cumulative order table over `far[far_head..]` and cached `(retained_index ->
-/// Received)` results from place selection.
-pub(crate) struct PreparedRetained {
-    pub near: Vec<(usize, Candidate)>,
-    pub near_suffix_bound: Vec<[f64; PERIODS]>,
-    pub far: Vec<(usize, Candidate)>,
-    pub far_head: usize,
-    pub far_tail_cumulative: Vec<f64>,
-    pub far_bound: [f64; PERIODS],
-    pub pair_cache: Vec<HashMap<usize, Received>>,
-    pub mean_direct: [f64; PERIODS],
+/// Scores and sorts all in-reach `layer_prepared.near` candidates for one completed receiver wall.
+pub(crate) fn score_near_candidates(
+    layer_prepared: &PreparedRetained,
+    receiver_position: [f64; 2],
+    gain: &ReceiverBound,
+    attributes: &Attributes,
+) -> (Vec<NearScored>, [f64; PERIODS]) {
+    let mut near_items = Vec::with_capacity(layer_prepared.near.len());
+    let mut remaining_bound = layer_prepared.far_bound;
+    for (near_index, (_, candidate)) in layer_prepared.near.iter().enumerate() {
+        let distance_m = candidate.distance_from(receiver_position);
+        if distance_m > GROUND_REACH_M {
+            continue;
+        }
+        let bound = received_energy_bound(
+            &attributes[candidate.attribute].energy,
+            candidate.spread(),
+            distance_m,
+            gain,
+        );
+        for (sum, val) in remaining_bound.iter_mut().zip(bound) {
+            *sum += val;
+        }
+        near_items.push(NearScored {
+            order: lden_energy(&bound),
+            bound,
+            near_index,
+            distance_m,
+        });
+    }
+    near_items.sort_unstable_by(|a, b| {
+        b.order
+            .total_cmp(&a.order)
+            .then(a.near_index.cmp(&b.near_index))
+    });
+    (near_items, remaining_bound)
 }
 
 /// Moves and partitions retained candidates ONLY for `wall_active` layers (zero cloning, zero work
@@ -174,6 +234,7 @@ pub(crate) fn prepare_retained(
     wall_active: &[bool; 6],
     wall_primary: &[bool; 6],
     place: &Place,
+    flight_energy: &[[f64; PERIODS]],
     near_radius_m: f64,
 ) -> Vec<PreparedRetained> {
     layers
@@ -183,17 +244,26 @@ pub(crate) fn prepare_retained(
             let retained = std::mem::take(&mut layer.retained);
             let pair_cache = std::mem::take(&mut layer.pair_cache);
             if !wall_active[layer_index] {
+                let is_aircraft = layer.layer == Layer::Aircraft;
                 let mean_direct: [f64; PERIODS] = std::array::from_fn(|p| {
                     place
                         .receivers
                         .iter()
                         .enumerate()
-                        .map(|(i, r)| r.weight * layer.receivers[i].answer_energy()[p])
+                        .map(|(i, r)| {
+                            let e = layer.receivers[i].answer_energy()[p];
+                            let ground_e = if is_aircraft {
+                                (e - flight_energy[i][p]).max(0.0)
+                            } else {
+                                e
+                            };
+                            r.weight * ground_e
+                        })
                         .sum()
                 });
                 return PreparedRetained {
                     near: Vec::new(),
-                    near_suffix_bound: Vec::new(),
+                    near_suffix_bound: vec![[0.0; PERIODS]],
                     far: Vec::new(),
                     far_head: 0,
                     far_tail_cumulative: Vec::new(),
@@ -219,13 +289,19 @@ pub(crate) fn prepare_retained(
                 evaluation_order(&b.1, &a.1).then(a.0.cmp(&b.0))
             };
             near.sort_unstable_by(cmp_desc);
+            let mut near_suffix_bound = vec![[0.0; PERIODS]; near.len() + 1];
+            for i in (0..near.len()).rev() {
+                near_suffix_bound[i] =
+                    std::array::from_fn(|p| near_suffix_bound[i + 1][p] + near[i].1.bound[p]);
+            }
             // Only the top `far_head` far candidates can enter the proven prefix or certainty
             // head of wall sampling; partitioning the rest in O(N) avoids an O(N log N) sort over
             // hundreds of thousands of distant sources.
+            let proven = complete_wall_proven_limit(layer.layer, wall_primary[layer_index]);
             let head_limit = if wall_primary[layer_index] {
-                2 * crate::place::complete_wall::COMPLETE_WALL_PROVEN_AUDIBLE
+                2 * proven
             } else {
-                4 * crate::place::complete_wall::COMPLETE_WALL_SECONDARY_LIMIT
+                4 * proven
             };
             let far_head = far.len().min(head_limit);
             if far_head < far.len() {
@@ -237,11 +313,6 @@ pub(crate) fn prepare_retained(
             for (_, candidate) in &far[far_head..] {
                 tail_acc += candidate.order;
                 far_tail_cumulative.push(tail_acc);
-            }
-            let mut near_suffix_bound = vec![[0.0; PERIODS]; near.len() + 1];
-            for i in (0..near.len()).rev() {
-                let next = near_suffix_bound[i + 1];
-                near_suffix_bound[i] = std::array::from_fn(|p| next[p] + near[i].1.bound[p]);
             }
             PreparedRetained {
                 near,
@@ -258,19 +329,27 @@ pub(crate) fn prepare_retained(
 }
 
 /// Copies an inactive layer's per-receiver selection plus place-mean sampled rest and spectrum
-/// scaled proportionally to this wall's own energy so screened walls do not inherit a flat floor.
+/// scaled proportionally to this wall's own ground energy (subtracting `flight_energy_rx` for
+/// `Layer::Aircraft` so overhead flights never skew airport-ground allocation across walls).
 pub(crate) fn copy_inactive_layer(
     source_layer: &PlaceLayer,
     mean_direct: &[f64; PERIODS],
     rx: usize,
+    flight_energy_rx: [f64; PERIODS],
     dst: &mut LayerSelection,
 ) {
     let src = &source_layer.receivers[rx];
     dst.energy = src.energy;
     let src_energy = src.answer_energy();
+    let is_aircraft = source_layer.layer == Layer::Aircraft;
     let share: [f64; PERIODS] = std::array::from_fn(|p| {
         if mean_direct[p] > 0.0 {
-            src_energy[p] / mean_direct[p]
+            let ground_e = if is_aircraft {
+                (src_energy[p] - flight_energy_rx[p]).max(0.0)
+            } else {
+                src_energy[p]
+            };
+            ground_e / mean_direct[p]
         } else {
             1.0
         }
@@ -286,178 +365,120 @@ pub(crate) fn copy_inactive_layer(
     dst.contributors = src.contributors.clone();
 }
 
-/// Evaluates the loudest local pieces per `wall_active` layer at one wall `rx` (including
-/// airport-ground sources on top of `flight_energy`), reusing cached pairs from place selection,
-/// and saves the sorted near list and cursors only when `keep_progress` is true (the walls of
-/// Round 1's picks).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pilot_wall_selections(
-    layers: &[PlaceLayer],
-    prepared: &[PreparedRetained],
-    wall_active: &[bool; 6],
-    wall_primary: &[bool; 6],
-    place: &Place,
-    receiver: &Receiver<'_, '_>,
-    rx: usize,
-    flight_energy: [f64; PERIODS],
-    attributes: &Attributes,
-    keep_progress: bool,
-) -> Result<PilotWallState, String> {
-    let gain = receiver_bound(
-        place.weather.favourable.maximum(),
-        place.receivers[rx].reflection_db,
-        place.weather.alpha_db_per_km,
-    );
-    let mut selections: Vec<LayerSelection> =
-        Layer::ALL.iter().map(|&l| LayerSelection::new(l)).collect();
-    selections[Layer::Aircraft as usize].energy = flight_energy;
-    let mut other_energy = flight_energy;
-    let mut progress: [PilotLayerProgress; 6] = Default::default();
-    let mut scratch = Scratch::default();
-    for layer_kind in LAYER_EVAL_ORDER {
-        let layer_index = layer_kind as usize;
-        let layer_prepared = &prepared[layer_index];
-        if !wall_active[layer_index] {
-            copy_inactive_layer(
-                &layers[layer_index],
-                &layer_prepared.mean_direct,
-                rx,
-                &mut selections[layer_index],
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::place::PlaceReceiver;
+    use physics::weather::{FavourableProbability, PlaceWeather, SECTORS};
+    use tiles::geo::{LocalFrame, TileId};
+
+    #[test]
+    fn secondary_stop_checks_omitted_fraction_or_wall_floor_per_period() {
+        // Day and evening satisfy omitted_fraction (2 <= 0.04 * 100); night fails omitted_fraction
+        // (2 > 0.04 * 1) yet satisfies the -24 dB wall floor (2 <= 0.004 * (1 + 999) = 4).
+        let remaining = [2.0, 2.0, 2.0];
+        let answer = [100.0, 100.0, 1.0];
+        let other = [0.0, 0.0, 999.0];
+        assert!(
+            layer_bound_satisfied(&remaining, &answer, &other, 0.04, false),
+            "secondary layer must stop when each period passes either test"
+        );
+        assert!(
+            !layer_bound_satisfied(&remaining, &answer, &other, 0.04, true),
+            "primary layer uses omitted_fraction only and must not stop on night"
+        );
+    }
+
+    #[test]
+    fn inactive_aircraft_ground_sample_ignores_overhead_flight_energy() {
+        // Drive `prepare_retained` and `copy_inactive_layer` together: equal walls, ground [2, 6],
+        // flights [200, 0], sampled ground mean 10 -> additions must be [5, 15] on both estimate
+        // and spectrum (without subtracting flights, wall 0 would pull ~19.4 and wall 1 ~0.6).
+        let tile = TileId { x: 2212, y: 1387 };
+        let place = Place {
+            frame: LocalFrame::at(tile.centre()),
+            centre: tile,
+            anchor: tile.centre(),
+            anchor_lat: tile.centre().to_degrees().0,
+            anchor_lon: tile.centre().to_degrees().1,
+            weather: PlaceWeather {
+                favourable: FavourableProbability {
+                    by_sector: [[0.5; SECTORS]; PERIODS],
+                },
+                alpha_db_per_km: [0.0; BANDS],
+            },
+            unmodelled: Vec::new(),
+            receivers: vec![
+                PlaceReceiver {
+                    position: [0.0, 0.0],
+                    altitude_m: 4.0,
+                    reflection_db: 0.0,
+                    weight: 0.5,
+                    facade: None,
+                },
+                PlaceReceiver {
+                    position: [10.0, 0.0],
+                    altitude_m: 4.0,
+                    reflection_db: 0.0,
+                    weight: 0.5,
+                    facade: None,
+                },
+            ],
+            rx_low: [0.0, 0.0],
+            rx_high: [10.0, 0.0],
+            building: None,
+        };
+        let mut layers: Vec<PlaceLayer> =
+            Layer::ALL.iter().map(|&l| PlaceLayer::new(l, 2)).collect();
+        let flights = [[200.0; PERIODS], [0.0; PERIODS]];
+        let ac = &mut layers[Layer::Aircraft as usize];
+        ac.receivers[0].energy = [202.0; PERIODS];
+        ac.receivers[1].energy = [6.0; PERIODS];
+        ac.mean_estimate = [10.0; PERIODS];
+        ac.mean_spectrum = [[10.0; BANDS]; PERIODS];
+
+        let prepared = prepare_retained(
+            &mut layers,
+            &[false; 6],
+            &[false; 6],
+            &place,
+            &flights,
+            100.0,
+        );
+        let ac_prep = &prepared[Layer::Aircraft as usize];
+        assert_eq!(ac_prep.mean_direct, [4.0; PERIODS]);
+
+        let mut w0 = LayerSelection::new(Layer::Aircraft);
+        let mut w1 = LayerSelection::new(Layer::Aircraft);
+        copy_inactive_layer(
+            &layers[Layer::Aircraft as usize],
+            &ac_prep.mean_direct,
+            0,
+            flights[0],
+            &mut w0,
+        );
+        copy_inactive_layer(
+            &layers[Layer::Aircraft as usize],
+            &ac_prep.mean_direct,
+            1,
+            flights[1],
+            &mut w1,
+        );
+        for p in 0..PERIODS {
+            assert!(
+                (w0.estimate[p] - 5.0).abs() < 1e-12,
+                "w0.estimate={:?}",
+                w0.estimate
             );
-            let answer = selections[layer_index].answer_energy();
-            for period in 0..PERIODS {
-                let added = if layer_kind == Layer::Aircraft {
-                    (answer[period] - flight_energy[period]).max(0.0)
-                } else {
-                    answer[period]
-                };
-                other_energy[period] += added;
+            assert!(
+                (w1.estimate[p] - 15.0).abs() < 1e-12,
+                "w1.estimate={:?}",
+                w1.estimate
+            );
+            for b in 0..BANDS {
+                assert!((w0.spectrum[p][b] - 5.0).abs() < 1e-12);
+                assert!((w1.spectrum[p][b] - 15.0).abs() < 1e-12);
             }
-            continue;
-        }
-        if layer_prepared.near.is_empty() && layer_prepared.far.is_empty() {
-            continue;
-        }
-        let primary = wall_primary[layer_index];
-        let other_without_self: [f64; PERIODS] = if layer_kind == Layer::Aircraft {
-            std::array::from_fn(|p| (other_energy[p] - flight_energy[p]).max(0.0))
-        } else {
-            other_energy
-        };
-        // Skip secondary (-11..-30 dB) layers on walls where their entire unscreened bound is
-        // already below -24 dB of the wall's proven energy (still evaluated on quiet courtyard
-        // walls where primary layers are screened, preserving L90 and top-5 accuracy).
-        let total_bound: [f64; PERIODS] = std::array::from_fn(|p| {
-            layer_prepared.far_bound[p] + layer_prepared.near_suffix_bound[0][p]
-        });
-        if !primary && (0..PERIODS).all(|p| total_bound[p] <= 0.004 * other_without_self[p]) {
-            if keep_progress {
-                progress[layer_index] = PilotLayerProgress {
-                    near_items: Vec::new(),
-                    remaining_bound: [0.0; PERIODS],
-                    near_cursor: 0,
-                    far_cursor: layer_prepared.far.len(),
-                    taken: 0,
-                };
-            }
-            continue;
-        }
-        let ray_budget = if primary {
-            PILOT_RAYS_PRIMARY
-        } else {
-            MINIMUM_BATCH
-        };
-        let omitted_fraction = if primary {
-            OMITTED_ENERGY_FRACTION
-        } else {
-            QUIET_OMITTED_FRACTION
-        };
-        let (near_items, mut remaining_bound) = if keep_progress {
-            score_near_candidates(layer_prepared, receiver.position, &gain, attributes)
-        } else {
-            score_top_near_candidates(
-                layer_prepared,
-                receiver.position,
-                &gain,
-                attributes,
-                ray_budget,
-            )
-        };
-        let (mut near_cursor, mut far_cursor, mut taken) = (0usize, 0usize, 0usize);
-        let selection = &mut selections[layer_index];
-        let cached = layer_prepared.pair_cache.get(rx);
-        while taken < ray_budget
-            && (near_cursor < near_items.len() || far_cursor < layer_prepared.far_head)
-        {
-            let answer = selection.answer_energy();
-            if (0..PERIODS).all(|p| {
-                remaining_bound[p] <= omitted_fraction * answer[p]
-                    || (!primary
-                        && remaining_bound[p] <= 0.004 * (answer[p] + other_without_self[p]))
-            }) {
-                break;
-            }
-            let take_near = match (
-                near_items.get(near_cursor),
-                layer_prepared.far[..layer_prepared.far_head].get(far_cursor),
-            ) {
-                (Some(n), Some((_, f))) => n.order >= f.order,
-                (Some(_), None) => true,
-                (None, Some(_)) => false,
-                (None, None) => break,
-            };
-            let (retained_idx, candidate, distance) = if take_near {
-                let item = near_items[near_cursor];
-                near_cursor += 1;
-                for (sum, val) in remaining_bound.iter_mut().zip(item.bound) {
-                    *sum = (*sum - val).max(0.0);
-                }
-                let (idx, cand) = &layer_prepared.near[item.near_index];
-                (*idx, cand, item.distance_m)
-            } else {
-                let (idx, cand) = &layer_prepared.far[far_cursor];
-                far_cursor += 1;
-                for (sum, val) in remaining_bound.iter_mut().zip(cand.bound) {
-                    *sum = (*sum - val).max(0.0);
-                }
-                let dist = cand.distance_from(receiver.position);
-                if dist > GROUND_REACH_M {
-                    continue;
-                }
-                (*idx, cand, dist)
-            };
-            let mut local = candidate.clone();
-            local.distance_m = distance;
-            let received = match cached.and_then(|map| map.get(&retained_idx)) {
-                Some(&hit) => hit,
-                None => {
-                    received_bands(receiver, &local, &attributes[local.attribute], &mut scratch)?
-                }
-            };
-            selection.add(&local, &received);
-            taken += 1;
-        }
-        let answer = selection.answer_energy();
-        for period in 0..PERIODS {
-            let added = if layer_kind == Layer::Aircraft {
-                (answer[period] - flight_energy[period]).max(0.0)
-            } else {
-                answer[period]
-            };
-            other_energy[period] += added;
-        }
-        if keep_progress {
-            progress[layer_index] = PilotLayerProgress {
-                near_items,
-                remaining_bound,
-                near_cursor,
-                far_cursor,
-                taken,
-            };
         }
     }
-    Ok(PilotWallState {
-        selections,
-        progress,
-    })
 }

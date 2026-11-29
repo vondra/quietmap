@@ -1,10 +1,13 @@
 //! A clicked place: one outdoor receiver of weight 1, or every exposed façade receiver of an
 //! enclosing building anchored to its physical exterior on the global step lattice.
 
+pub(crate) mod alone;
 pub(crate) mod census;
 pub(crate) mod complete_wall;
+pub(crate) mod emit;
 pub(crate) mod io;
 pub(crate) mod outdoor;
+pub(crate) mod percentiles;
 pub(crate) mod pilot;
 pub(crate) mod queue;
 pub(crate) mod reduce;
@@ -16,6 +19,8 @@ pub(crate) mod select;
 pub(crate) mod setup;
 pub(crate) mod stratify;
 pub(crate) mod stratify_plan;
+pub(crate) mod wall_pilot;
+pub(crate) mod wall_tail;
 pub(crate) mod walls;
 
 use crate::aircraft::boxes::AIRCRAFT_REACH_M;

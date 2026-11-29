@@ -13,6 +13,7 @@ use crate::aircraft::{
 use crate::selection::SplitMix;
 use physics::bands::{PERIOD_HOURS, PERIODS, energy, lden_energy};
 use physics::doc29::atmosphere::receiver_impedance_db;
+use physics::doc29::boxes::minimum_line_slant_m;
 use physics::doc29::npd::{NPD_NEAREST_SLANT_M, npd_ceiling_db};
 use physics::doc29::screening::ReceiverHorizons;
 use rayon::prelude::*;
@@ -21,9 +22,7 @@ use std::collections::BinaryHeap;
 use tiles::aircraft::{Aircraft, AircraftBox, Group};
 use tiles::geo::{LocalFrame, TileId};
 
-/// Highest-ceiling boxes per ring promoted to exact all-wall evaluation (487-building study:
-/// top 1,024 boxes cover the dominant flights within 0.03 dB while keeping Pass 2 small across
-/// 129 walls).
+/// Highest-scoring boxes per ring promoted to exact all-wall evaluation.
 const CERTAIN_BOXES_PER_RING: usize = 1_024;
 /// Box chunk size per Rayon task in Pass 1 (keeps work balanced across threads with bounded
 /// per-chunk accumulator memory).
@@ -32,23 +31,39 @@ const PASS_ONE_BOX_CHUNK: usize = 2_048;
 /// over a hundred walls).
 const PROMOTED_BATCH: usize = 128;
 
-/// Unscreened Lden ceiling of one box at the closest slant to `area` using `physics::doc29::npd`.
-fn box_unscreened_ceiling(
+/// Unscreened Lden ranking score of one box at the flight line's closest slant to `midpoint ±
+/// half_extent` across `gradient ± gradient_spread`. Leaves out the positive wing-installation
+/// gain (~0.4 dB near 50 deg elevation), so this is a ranking score for promotion rather than a
+/// strict upper bound.
+fn box_ranking_score(
     record: &AircraftBox,
     box_xy: [f64; 2],
-    area: ReceiverArea,
+    midpoint: [f64; 3],
+    half_extent: [f64; 3],
     max_impedance_gain: f64,
 ) -> f64 {
-    let gap_x = (area.low[0] - box_xy[0])
-        .max(box_xy[0] - area.high[0])
-        .max(0.0);
-    let gap_y = (area.low[1] - box_xy[1])
-        .max(box_xy[1] - area.high[1])
-        .max(0.0);
-    let gap_z = (area.altitudes_m[0] - record.centroid_altitude_m)
-        .max(record.centroid_altitude_m - area.altitudes_m[1])
-        .max(0.0);
-    let slant_m = gap_x.hypot(gap_y).hypot(gap_z).max(NPD_NEAREST_SLANT_M);
+    let centroid_m = [
+        box_xy[0] - midpoint[0],
+        box_xy[1] - midpoint[1],
+        record.centroid_altitude_m - midpoint[2],
+    ];
+    let lo_slant = minimum_line_slant_m(
+        centroid_m,
+        record.axis_rad,
+        record.gradient - record.gradient_spread,
+        half_extent,
+    );
+    let slant_m = if record.gradient_spread == 0.0 {
+        lo_slant
+    } else {
+        lo_slant.min(minimum_line_slant_m(
+            centroid_m,
+            record.axis_rad,
+            record.gradient + record.gradient_spread,
+            half_extent,
+        ))
+    }
+    .max(NPD_NEAREST_SLANT_M);
     let impedance = match record.place.group {
         Group::FixedWing => max_impedance_gain,
         Group::Helicopter => 1.0,
@@ -93,7 +108,7 @@ fn kinds_of(group: Group, energy: &[f64; PERIODS], fractions: &[[f64; 3]; PERIOD
 /// - fast multi-wall building (`count >= 2`): Pass 1 evaluates every in-reach box at one
 ///   deterministic uniform wall scaled by `M` (unbiased for mean linear energy, though scaling an
 ///   unpromoted box's occupancy by `M` on one wall approximates the pass distribution for loudness),
-///   and Pass 2 promotes the top `CERTAIN_BOXES_PER_RING` highest-ceiling boxes of the ring to
+///   and Pass 2 promotes the top `CERTAIN_BOXES_PER_RING` highest-scoring boxes of the ring to
 ///   exact all-wall evaluation using each wall's own horizon.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_ring_aircraft(
@@ -151,6 +166,16 @@ pub(crate) fn evaluate_ring_aircraft(
     );
 
     let area = ReceiverArea::from_points(receivers.iter().map(|r| (r.position, r.altitude_m)));
+    let area_midpoint = [
+        0.5 * (area.low[0] + area.high[0]),
+        0.5 * (area.low[1] + area.high[1]),
+        0.5 * (area.altitudes_m[0] + area.altitudes_m[1]),
+    ];
+    let area_half_extent = [
+        0.5 * (area.high[0] - area.low[0]),
+        0.5 * (area.high[1] - area.low[1]),
+        0.5 * (area.altitudes_m[1] - area.altitudes_m[0]),
+    ];
     let impedance_gains: Vec<f64> = receivers
         .iter()
         .map(|r| energy(receiver_impedance_db(r.altitude_m)))
@@ -161,7 +186,7 @@ pub(crate) fn evaluate_ring_aircraft(
 
     #[derive(Clone, Copy)]
     struct PromotedBox {
-        ceiling_bits: u64,
+        score_bits: u64,
         tile_index: usize,
         box_index: usize,
         sampled_wall: usize,
@@ -215,7 +240,13 @@ pub(crate) fn evaluate_ring_aircraft(
                     continue;
                 }
                 let record = ring_tile.heard.aircraft_box(box_index);
-                let ceiling = box_unscreened_ceiling(&record, box_xy, area, max_impedance);
+                let score = box_ranking_score(
+                    &record,
+                    box_xy,
+                    area_midpoint,
+                    area_half_extent,
+                    max_impedance,
+                );
                 let passing = box_passing(&ring_tile.heard, &record, tile_metres);
                 let mut rng = SplitMix(
                     seed ^ tile_hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (box_index as u64),
@@ -260,10 +291,10 @@ pub(crate) fn evaluate_ring_aircraft(
                     ([0.0; PERIODS], [0.0; FLIGHT_KINDS])
                 };
 
-                if ceiling > 0.0 {
-                    let bits = ceiling.to_bits();
+                if score > 0.0 {
+                    let bits = score.to_bits();
                     let entry = PromotedBox {
-                        ceiling_bits: bits,
+                        score_bits: bits,
                         tile_index,
                         box_index,
                         sampled_wall,
@@ -317,11 +348,11 @@ pub(crate) fn evaluate_ring_aircraft(
         all_promoted.extend(kept);
     }
 
-    // Pass 2: select global top `CERTAIN_BOXES_PER_RING` highest-ceiling boxes of this ring,
+    // Pass 2: select global top `CERTAIN_BOXES_PER_RING` highest-scoring boxes of this ring,
     // remove their Pass-1 scaled sample from `sampled_wall`, and evaluate them at all `M` walls.
     all_promoted.sort_unstable_by(|a, b| {
-        b.ceiling_bits
-            .cmp(&a.ceiling_bits)
+        b.score_bits
+            .cmp(&a.score_bits)
             .then(a.tile_index.cmp(&b.tile_index))
             .then(a.box_index.cmp(&b.box_index))
     });

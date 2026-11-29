@@ -40,25 +40,85 @@ fn nodes() -> &'static (AtProbabilities, Vec<f64>) {
     })
 }
 
+/// Relative tolerance on the exceedance threshold when reading percentiles from a binned
+/// distribution (shared between [`Distribution::exceeded_db`] and building percentiles).
+pub(crate) const EXCEEDED_TOLERANCE: f64 = 1.0 - 1e-12;
+
 /// How the summed level is spread over a period: the share of the time in each bin of the level
 /// grid with the mean intensity of its moments (so adding sounds loses no energy to the grid), and
 /// the share in silence.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Distribution {
     pub silent: f64,
     /// The grid's step (dB).
     bin_db: f64,
     /// Per bin its share of the time and that share times its moments' mean intensity.
     bins: Vec<[f64; 2]>,
+    /// Inclusive start and exclusive end of populated bins (`lo >= hi` when empty).
+    lo: usize,
+    hi: usize,
+}
+
+impl PartialEq for Distribution {
+    fn eq(&self, other: &Self) -> bool {
+        self.silent == other.silent && self.bin_db == other.bin_db && self.bins == other.bins
+    }
 }
 
 impl Distribution {
     pub(crate) fn empty(bin_db: f64) -> Self {
+        let count = (SPAN_DB / bin_db).round() as usize;
         Distribution {
             silent: 0.0,
             bin_db,
-            bins: vec![[0.0; 2]; (SPAN_DB / bin_db).round() as usize],
+            bins: vec![[0.0; 2]; count],
+            lo: count,
+            hi: 0,
         }
+    }
+
+    /// A distribution holding one steady `intensity` (0: silence) all the time, matching
+    /// `silent.over(intensity)` bit-for-bit without allocating a temporary line or distribution.
+    pub(crate) fn steady(bin_db: f64, intensity: f64) -> Self {
+        let mut dist = Distribution::empty(bin_db);
+        if intensity > 0.0 {
+            let bin = dist.bin_of_db(10.0 * intensity.log10());
+            dist.bins[bin] = [1.0, intensity];
+            dist.lo = bin;
+            dist.hi = bin + 1;
+        } else {
+            dist.silent = 1.0;
+        }
+        dist
+    }
+
+    #[inline]
+    fn touch(&mut self, bin: usize) {
+        if bin < self.lo {
+            self.lo = bin;
+        }
+        if bin + 1 > self.hi {
+            self.hi = bin + 1;
+        }
+    }
+
+    #[inline]
+    fn active_slice(&self) -> (usize, &[[f64; 2]]) {
+        if self.lo < self.hi {
+            (self.lo, &self.bins[self.lo..self.hi])
+        } else {
+            (0, &[])
+        }
+    }
+
+    /// The grid's step (dB).
+    pub(crate) fn bin_db(&self) -> f64 {
+        self.bin_db
+    }
+
+    /// The grid's bins: `[share, share * mean_intensity]` per bin.
+    pub(crate) fn raw_bins(&self) -> &[[f64; 2]] {
+        &self.bins
     }
 
     /// The grid's bins.
@@ -67,13 +127,14 @@ impl Distribution {
     }
 
     /// The bin of a level; a level under the grid is held in its lowest bin, at its own intensity.
-    fn bin(&self, level_db: f64) -> usize {
+    pub(crate) fn bin_of_db(&self, level_db: f64) -> usize {
         (((level_db - LEVEL_MIN_DB) / self.bin_db).round() as usize).min(self.bins.len() - 1)
     }
 
     /// Each bin holding a share of the time: its moments' mean intensity and its share.
     pub(crate) fn intensities(&self) -> impl Iterator<Item = (f64, f64)> + '_ {
-        self.bins
+        self.active_slice()
+            .1
             .iter()
             .filter(|[share, _]| *share > 0.0)
             .map(|&[share, weighted]| (weighted / share, share))
@@ -81,11 +142,12 @@ impl Distribution {
 
     /// Each bin holding a share of the time: its index, its moments' mean intensity and its share.
     pub(crate) fn bins(&self) -> impl Iterator<Item = (usize, f64, f64)> + '_ {
-        self.bins
+        let (offset, slice) = self.active_slice();
+        slice
             .iter()
             .enumerate()
             .filter(|(_, [share, _])| *share > 0.0)
-            .map(|(bin, &[share, weighted])| (bin, weighted / share, share))
+            .map(move |(i, &[share, weighted])| (offset + i, weighted / share, share))
     }
 
     /// The bins a moment at `intensity` (0 silent) moves to with each of `line`'s values times
@@ -95,52 +157,31 @@ impl Distribution {
     pub(crate) fn runs(
         &self,
         intensity: f64,
-        (line, scale): (&LineValues, f64),
+        line: (&LineValues, f64),
         visit: &mut impl FnMut(Option<usize>, [f64; 2]),
     ) {
-        let (pairs, sums) = (&line.pairs, &line.sums);
-        let run = |from: usize, to: usize| {
-            [
-                sums[to][0] - sums[from][0],
-                scale * (sums[to][1] - sums[from][1]),
-            ]
-        };
-        let mut from = 0;
-        if intensity <= 0.0 {
-            from = pairs.partition_point(|&(value, _)| value <= 0.0);
-            if from > 0 {
-                visit(None, run(0, from));
+        runs_on(self.bin_db, self.bins.len(), intensity, line, visit);
+    }
+
+    /// A distribution of one steady `floor` (0: silence) with one independent `line` added,
+    /// matching `Distribution::steady(bin_db, floor).with_line(line)` without allocating or
+    /// scanning the intermediate steady grid.
+    pub(crate) fn from_steady_and_line(bin_db: f64, floor: f64, line: (&LineValues, f64)) -> Self {
+        let mut sum = Distribution::empty(bin_db);
+        let intensity = floor.max(0.0);
+        runs_on(bin_db, sum.bins.len(), intensity, line, &mut |bin,
+                                                               [
+            shares,
+            weighted,
+        ]| match bin {
+            Some(bin) => {
+                sum.bins[bin][0] += shares;
+                sum.bins[bin][1] += intensity * shares + weighted;
+                sum.touch(bin);
             }
-        }
-        if from == pairs.len() {
-            return;
-        }
-        // A sum's bin is that of its level: the first value's by its logarithm, then a run ends at
-        // the first value whose sum reaches the next bin's lowest intensity, a step of the grid up
-        // at a time (each run takes at least one value, each next one a higher bin).
-        let last = self.bins.len() - 1;
-        let step = energy(self.bin_db);
-        let mut bin = self.bin(10.0 * (intensity + scale * pairs[from].0).log10());
-        let mut ceiling = energy(LEVEL_MIN_DB + (bin as f64 + 0.5) * self.bin_db);
-        loop {
-            let to = if bin == last {
-                pairs.len()
-            } else {
-                first_at_or_above(pairs, from + 1, (ceiling - intensity) / scale)
-            };
-            visit(Some(bin), run(from, to));
-            from = to;
-            let Some(&(value, _)) = pairs.get(from) else {
-                break;
-            };
-            loop {
-                bin += 1;
-                ceiling *= step;
-                if bin == last || intensity + scale * value < ceiling {
-                    break;
-                }
-            }
-        }
+            None => sum.silent += shares,
+        });
+        sum
     }
 
     /// Each level (dB) holding a share of the time, with its share; silence apart.
@@ -149,54 +190,17 @@ impl Distribution {
             .map(|(intensity, share)| (10.0 * intensity.log10(), share))
     }
 
-    /// Exact mean level (dB) of `bin`, or `None` when `bin` carries no time share.
-    pub(crate) fn bin_level_db(&self, bin: usize) -> Option<f64> {
-        let [share, weighted] = *self.bins.get(bin)?;
-        (share > 0.0 && weighted > 0.0).then(|| 10.0 * (weighted / share).log10())
-    }
-
     /// The level exceeded `exceeded` of the time (dB, `-inf` where silence is).
     pub fn exceeded_db(&self, exceeded: f64) -> f64 {
         let mut above = 0.0;
-        for &[share, weighted] in self.bins.iter().rev() {
+        let threshold = exceeded * EXCEEDED_TOLERANCE;
+        for &[share, weighted] in self.active_slice().1.iter().rev() {
             above += share;
-            if share > 0.0 && above > exceeded * (1.0 - 1e-12) {
+            if share > 0.0 && above > threshold {
                 return 10.0 * (weighted / share).log10();
             }
         }
         f64::NEG_INFINITY
-    }
-
-    /// Continuous exceedance curve `G(lo_b) = P(level >= LEVEL_MIN_DB + (b - 0.5) * target_bin_db)`
-    /// sampled onto a grid of step `target_bin_db`, interpolating linearly within coarse bins.
-    pub(crate) fn exceedance_curve(&self, target_bin_db: f64) -> Vec<f64> {
-        let src_len = self.bins.len();
-        let mut suffix = vec![0.0; src_len + 1];
-        for k in (0..src_len).rev() {
-            suffix[k] = suffix[k + 1] + self.bins[k][0];
-        }
-        if (self.bin_db - target_bin_db).abs() < 1e-12 {
-            suffix.pop();
-            return suffix;
-        }
-        let dst_len = (SPAN_DB / target_bin_db).round() as usize;
-        let src_origin = LEVEL_MIN_DB - 0.5 * self.bin_db;
-        let mut curve = Vec::with_capacity(dst_len);
-        for b in 0..dst_len {
-            let level = LEVEL_MIN_DB + (b as f64 - 0.5) * target_bin_db;
-            let pos = (level - src_origin) / self.bin_db;
-            let value = if pos <= 0.0 {
-                suffix[0]
-            } else if pos >= src_len as f64 {
-                0.0
-            } else {
-                let idx = pos.floor() as usize;
-                let frac = pos - idx as f64;
-                suffix[idx + 1] + (1.0 - frac) * self.bins[idx][0]
-            };
-            curve.push(value);
-        }
-        curve
     }
 
     /// A distribution of given levels (dB, `-inf` silent) with their shares of the time.
@@ -220,6 +224,7 @@ impl Distribution {
                 Some(bin) => {
                     sum.bins[bin][0] += share * shares;
                     sum.bins[bin][1] += share * (intensity * shares + weighted);
+                    sum.touch(bin);
                 }
                 None => sum.silent += share * shares,
             });
@@ -236,24 +241,141 @@ impl Distribution {
     /// The distribution with an independent `other` added at every moment: its levels as a line's
     /// values, its silence a value of nothing.
     pub(crate) fn with_distribution(&self, other: &Distribution) -> Self {
-        let values = (other.intensities())
-            .chain([(0.0, other.silent)])
+        let values = [(0.0, other.silent)]
+            .into_iter()
+            .chain(other.intensities())
             .filter(|&(_, share)| share > 0.0)
             .collect();
         self.with_line((&LineValues::of(values), 1.0))
     }
 
-    /// The distribution with a steady `intensity` added at every moment.
+    /// The distribution with a steady `intensity` added at every moment, using the exact bin-walk
+    /// boundary comparison of [`Self::runs`] (`Distribution::steady(bin_db, floor).with_distribution`).
     pub(crate) fn over(&self, intensity: f64) -> Self {
-        self.with_line((&LineValues::of(vec![(intensity, 1.0)]), 1.0))
+        if intensity <= 0.0 {
+            return self.clone();
+        }
+        let mut sum = Distribution::empty(self.bin_db);
+        let last = sum.bins.len() - 1;
+        let step = energy(self.bin_db);
+        let mut current: Option<(usize, f64, f64, f64)> = None;
+        let mut push = |value: f64, share: f64, weighted: f64| {
+            let (bin, ceiling, run_s, run_w) = match current {
+                None => {
+                    let b = sum.bin_of_db(10.0 * (intensity + value).log10());
+                    let c = energy(LEVEL_MIN_DB + (b as f64 + 0.5) * self.bin_db);
+                    current = Some((b, c, share, weighted));
+                    return;
+                }
+                Some(state) => state,
+            };
+            if bin == last || value < ceiling - intensity {
+                current = Some((bin, ceiling, run_s + share, run_w + weighted));
+            } else {
+                sum.bins[bin][0] += run_s;
+                sum.bins[bin][1] += intensity * run_s + run_w;
+                sum.touch(bin);
+                let mut next_bin = bin;
+                let mut next_ceiling = ceiling;
+                loop {
+                    next_bin += 1;
+                    next_ceiling *= step;
+                    if next_bin == last || intensity + value < next_ceiling {
+                        break;
+                    }
+                }
+                current = Some((next_bin, next_ceiling, share, weighted));
+            }
+        };
+        if self.silent > 0.0 {
+            push(0.0, self.silent, 0.0);
+        }
+        for &[share, weighted] in self.active_slice().1 {
+            if share > 0.0 {
+                push(weighted / share, share, weighted);
+            }
+        }
+        if let Some((bin, _, run_s, run_w)) = current {
+            sum.bins[bin][0] += run_s;
+            sum.bins[bin][1] += intensity * run_s + run_w;
+            sum.touch(bin);
+        }
+        sum
     }
 
     /// Adds `other`'s shares times `weight`.
     pub(crate) fn add_scaled(&mut self, other: &Distribution, weight: f64) {
         self.silent += other.silent * weight;
-        for (into, from) in self.bins.iter_mut().zip(&other.bins) {
+        if other.lo >= other.hi || weight == 0.0 {
+            return;
+        }
+        if other.lo < self.lo {
+            self.lo = other.lo;
+        }
+        if other.hi > self.hi {
+            self.hi = other.hi;
+        }
+        for (into, from) in self.bins[other.lo..other.hi]
+            .iter_mut()
+            .zip(&other.bins[other.lo..other.hi])
+        {
             into[0] += from[0] * weight;
             into[1] += from[1] * weight;
+        }
+    }
+}
+
+/// Core bin-run walker for [`Distribution::runs`] and [`Distribution::from_steady_and_line`].
+fn runs_on(
+    bin_db: f64,
+    n_bins: usize,
+    intensity: f64,
+    (line, scale): (&LineValues, f64),
+    visit: &mut impl FnMut(Option<usize>, [f64; 2]),
+) {
+    let (pairs, sums) = (&line.pairs, &line.sums);
+    let run = |from: usize, to: usize| {
+        [
+            sums[to][0] - sums[from][0],
+            scale * (sums[to][1] - sums[from][1]),
+        ]
+    };
+    let mut from = 0;
+    if intensity <= 0.0 {
+        from = pairs.partition_point(|&(value, _)| value <= 0.0);
+        if from > 0 {
+            visit(None, run(0, from));
+        }
+    }
+    if from == pairs.len() {
+        return;
+    }
+    // A sum's bin is that of its level: the first value's by its logarithm, then a run ends at
+    // the first value whose sum reaches the next bin's lowest intensity, a step of the grid up
+    // at a time (each run takes at least one value, each next one a higher bin).
+    let last = n_bins - 1;
+    let step = energy(bin_db);
+    let mut bin = (((10.0 * (intensity + scale * pairs[from].0).log10() - LEVEL_MIN_DB) / bin_db)
+        .round() as usize)
+        .min(last);
+    let mut ceiling = energy(LEVEL_MIN_DB + (bin as f64 + 0.5) * bin_db);
+    loop {
+        let to = if bin == last {
+            pairs.len()
+        } else {
+            first_at_or_above(pairs, from + 1, (ceiling - intensity) / scale)
+        };
+        visit(Some(bin), run(from, to));
+        from = to;
+        let Some(&(value, _)) = pairs.get(from) else {
+            break;
+        };
+        loop {
+            bin += 1;
+            ceiling *= step;
+            if bin == last || intensity + scale * value < ceiling {
+                break;
+            }
         }
     }
 }
@@ -281,7 +403,9 @@ pub(crate) struct LineValues {
 impl LineValues {
     /// Of intensities with their shares of the time, in any order.
     pub(crate) fn of(mut pairs: Vec<(f64, f64)>) -> Self {
-        pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if !pairs.windows(2).all(|w| w[0].0 <= w[1].0) {
+            pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
         let mut sums = Vec::with_capacity(pairs.len() + 1);
         sums.push([0.0; 2]);
         for &(value, share) in &pairs {
@@ -294,6 +418,24 @@ impl LineValues {
     /// Each intensity with its share of the time.
     pub(crate) fn pairs(&self) -> &[(f64, f64)] {
         &self.pairs
+    }
+}
+
+/// Streams Kurze's relative levels (`10 * log10(relative_intensity)`, dB) and their time shares at
+/// `lambda` without allocating or sorting a [`LineValues`] table.
+pub(crate) fn visit_kurze_levels_db(lambda: f64, mut visit: impl FnMut(f64, f64)) {
+    let (at, shares) = nodes();
+    for (level_db, &share) in at.relative_levels_db(lambda).zip(shares) {
+        visit(level_db, share);
+    }
+}
+
+/// Streams Kurze's relative intensities and their time shares at `lambda` without allocating or
+/// sorting a [`LineValues`] table.
+pub(crate) fn visit_kurze_values(lambda: f64, mut visit: impl FnMut(f64, f64)) {
+    let (at, shares) = nodes();
+    for (relative, &share) in at.relative_intensities(lambda).zip(shares) {
+        visit(relative, share);
     }
 }
 
@@ -423,7 +565,7 @@ mod tests {
                         let value = scale * relative;
                         let sum = intensity + value;
                         let at = if sum > 0.0 {
-                            grid.bin(10.0 * sum.log10())
+                            grid.bin_of_db(10.0 * sum.log10())
                         } else {
                             grid.bin_count()
                         };

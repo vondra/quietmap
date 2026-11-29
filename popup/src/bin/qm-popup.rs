@@ -8,7 +8,7 @@
 use popup::answer::{Options, answer};
 use popup::json::update_line;
 use popup::release::Release;
-use popup::surroundings::SurroundingsArchives;
+use popup::surroundings::{SURROUNDINGS_DEFAULT_ZOOM, SurroundingsArchives};
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -36,7 +36,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
                     return None;
                 }
             },
-            None => 13,
+            None => SURROUNDINGS_DEFAULT_ZOOM,
         };
         Some(SurroundingsArchives {
             zoom,

@@ -174,6 +174,18 @@ struct AtProbability {
     rows: Option<[f64; ROWS]>,
 }
 
+/// Intermediate representation shared by [`AtProbabilities::relative_intensities`] and
+/// [`AtProbabilities::relative_levels_db`] so every regime branch lives in one place.
+enum AtValue {
+    One,
+    Zero,
+    Linear(f64),
+    /// Sparse line below `LAMBDA_MIN`: intensity is `lambda / LAMBDA_MIN * exp(log)`.
+    SparseLog(f64),
+    /// Tabulated quantile: intensity is `exp(log)`.
+    Log(f64),
+}
+
 impl AtProbabilities {
     pub fn new(probabilities: &[f64]) -> Self {
         let (bottom, top) = (probability(0), probability(QUANTILES - 1));
@@ -198,31 +210,67 @@ impl AtProbabilities {
         (self.0.iter()).map(|at| (at.normal, at.ln_p, at.rows.as_ref()))
     }
 
-    /// Each probability's [`relative_intensity`] for a line of `lambda`, the same to the bit.
-    pub fn relative_intensities(&self, lambda: f64) -> impl Iterator<Item = f64> + '_ {
+    /// Single regime walk shared by [`Self::relative_intensities`] and [`Self::relative_levels_db`].
+    fn eval_at(&self, lambda: f64) -> impl Iterator<Item = AtValue> + '_ {
         let top = probability(QUANTILES - 1);
         let (row, fraction) = table_position(lambda);
-        let (at_top, passing_top) = (
-            relative_intensity(lambda, top),
-            passing_intensity(lambda, top.ln()),
-        );
+        let next_row = (row + 1).min(ROWS - 1);
+        let (at_top, passing_top) =
+            if lambda.is_finite() && lambda > 0.0 && lambda < SIMULATED_LAMBDA_MAX {
+                (
+                    relative_intensity(lambda, top),
+                    passing_intensity(lambda, top.ln()),
+                )
+            } else {
+                (0.0, 0.0)
+            };
         self.0.iter().map(move |at| {
             if !lambda.is_finite() {
-                return 1.0;
+                return AtValue::One;
             }
             if lambda <= 0.0 {
-                return 0.0;
+                return AtValue::Zero;
             }
             if lambda >= SIMULATED_LAMBDA_MAX {
-                return normal_intensity(lambda, at.normal);
+                return AtValue::Linear(normal_intensity(lambda, at.normal));
             }
             let Some(rows) = &at.rows else {
-                return at_top + passing_intensity(lambda, at.ln_p) - passing_top;
+                return AtValue::Linear(at_top + passing_intensity(lambda, at.ln_p) - passing_top);
             };
             if lambda < LAMBDA_MIN {
-                return lambda / LAMBDA_MIN * between_rows(rows[0], rows[1], 0.0);
+                return AtValue::SparseLog(rows[0]);
             }
-            between_rows(rows[row], rows[(row + 1).min(ROWS - 1)], fraction)
+            AtValue::Log(rows[row] + fraction * (rows[next_row] - rows[row]))
+        })
+    }
+
+    /// Each probability's `10 * log10(relative_intensity)` (dB, `-inf` where 0) for a line of
+    /// `lambda`, avoiding `exp()` followed by `log10()` on all tabulated quantiles.
+    pub fn relative_levels_db(&self, lambda: f64) -> impl Iterator<Item = f64> + '_ {
+        const TEN_OVER_LN_10: f64 = 10.0 / std::f64::consts::LN_10;
+        let sparse_offset = if lambda > 0.0 && lambda < LAMBDA_MIN {
+            10.0 * (lambda / LAMBDA_MIN).log10()
+        } else {
+            0.0
+        };
+        self.eval_at(lambda).map(move |value| match value {
+            AtValue::One => 0.0,
+            AtValue::Zero => f64::NEG_INFINITY,
+            AtValue::Linear(v) if v > 0.0 => 10.0 * v.log10(),
+            AtValue::Linear(_) => f64::NEG_INFINITY,
+            AtValue::SparseLog(log) => sparse_offset + log * TEN_OVER_LN_10,
+            AtValue::Log(log) => log * TEN_OVER_LN_10,
+        })
+    }
+
+    /// Each probability's [`relative_intensity`] for a line of `lambda`, the same to the bit.
+    pub fn relative_intensities(&self, lambda: f64) -> impl Iterator<Item = f64> + '_ {
+        self.eval_at(lambda).map(move |value| match value {
+            AtValue::One => 1.0,
+            AtValue::Zero => 0.0,
+            AtValue::Linear(v) => v,
+            AtValue::SparseLog(log) => lambda / LAMBDA_MIN * log.exp(),
+            AtValue::Log(log) => log.exp(),
         })
     }
 }

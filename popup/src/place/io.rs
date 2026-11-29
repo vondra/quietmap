@@ -245,9 +245,10 @@ pub(crate) fn parse_ring_into_scene<'a>(
 }
 
 /// Thread-safe persistent cache of decoded display records and parsed pass rates across rings.
-/// Stores each ring's already-parsed `Sources` once so updates never re-parse tile headers.
+/// Stores each ring's already-parsed `Sources` once so updates and row line attachment never
+/// re-parse tile headers.
 pub(crate) struct DisplayCache<'a> {
-    parsed: Vec<Vec<Option<Sources<'a>>>>,
+    parsed: Vec<Vec<Option<(TileId, Sources<'a>)>>>,
     records: Mutex<HashMap<(DisplayRef, Layer), serde_json::Value>>,
     passes: Mutex<HashMap<(DisplayRef, Layer), Passes>>,
 }
@@ -270,18 +271,29 @@ impl<'a> DisplayCache<'a> {
         if ring >= self.parsed.len() {
             self.parsed.resize_with(ring + 1, Vec::new);
         }
-        let mut slots: Vec<Option<Sources<'a>>> = (0..tile_count).map(|_| None).collect();
-        for (idx, _, src) in sources {
-            slots[idx] = Some(src);
+        let mut slots: Vec<Option<(TileId, Sources<'a>)>> = (0..tile_count).map(|_| None).collect();
+        for (idx, tile, src) in sources {
+            slots[idx] = Some((tile, src));
         }
         self.parsed[ring] = slots;
+    }
+
+    /// Returns every already-parsed `(TileId, &Sources)` held across all loaded rings.
+    pub fn parsed_tiles(&self) -> Vec<(TileId, &Sources<'a>)> {
+        self.parsed
+            .iter()
+            .flat_map(|ring| {
+                ring.iter()
+                    .filter_map(|slot| slot.as_ref().map(|(tile, src)| (*tile, src)))
+            })
+            .collect()
     }
 
     pub fn record(&self, display: DisplayRef, layer: Layer) -> Result<serde_json::Value, String> {
         if let Some(cached) = self.records.lock().unwrap().get(&(display, layer)) {
             return Ok(cached.clone());
         }
-        let sources = self
+        let (_, sources) = self
             .parsed
             .get(usize::from(display.ring))
             .and_then(|ring| ring.get(usize::from(display.tile)))

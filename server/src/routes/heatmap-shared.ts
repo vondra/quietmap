@@ -8,6 +8,9 @@
 export const WORLD_BASE_ZOOM = 13
 export const MIN_ZOOM = 2
 export const MAX_ZOOM = WORLD_BASE_ZOOM
+/** Valid heatmap tile zoom range for the 200 m surroundings ring mean (matches `surroundings.rs`). */
+export const SURROUNDINGS_MIN_ZOOM = 12
+export const SURROUNDINGS_MAX_ZOOM = WORLD_BASE_ZOOM
 
 // Each ID is its own tile tree / pmtiles archive with a distinct HM3
 // `source_id` byte in the header. `total` is every layer painted together — the

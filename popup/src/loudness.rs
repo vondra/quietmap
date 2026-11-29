@@ -234,35 +234,33 @@ pub struct PlaceLoudness {
     pub layers: Vec<(Layer, Option<f64>)>,
 }
 
-/// The mean loudness of levels with their shares of the time, `penalty_db` added.
-fn mean_over(levels: impl Iterator<Item = (f64, f64)>, curve: &Curve, penalty_db: f64) -> f64 {
-    levels
-        .map(|(level, share)| share * curve.at(level + penalty_db))
-        .sum()
-}
-
 /// Nden of per-period means taken with the penalties: the periods over their hours.
-fn day(penalised: [f64; PERIODS]) -> f64 {
+pub(crate) fn day(penalised: [f64; PERIODS]) -> f64 {
     (0..PERIODS)
         .map(|period| PERIOD_HOURS[period] * penalised[period])
         .sum::<f64>()
         / 24.0
 }
 
-/// The click's loudness from its level distributions.
+/// The click's loudness from its level distributions: one pass per period over occupied bins so
+/// each bin's logarithm is taken once while keeping both sums in identical order.
 pub fn loudness(distributions: &[Distribution; PERIODS], curves: &[Curve; PERIODS]) -> Loudness {
-    let mean = |penalty: &dyn Fn(usize) -> f64| -> [f64; PERIODS] {
-        std::array::from_fn(|period| {
-            mean_over(
-                distributions[period].levels(),
-                &curves[period],
-                penalty(period),
-            )
-        })
-    };
+    let mut mean_sone = [0.0; PERIODS];
+    let mut penalised = [0.0; PERIODS];
+    for period in 0..PERIODS {
+        let curve = &curves[period];
+        let penalty = PERIOD_PENALTY_DB[period];
+        let (mut unpen, mut pen) = (0.0, 0.0);
+        for (level, share) in distributions[period].levels() {
+            unpen += share * curve.at(level);
+            pen += share * curve.at(level + penalty);
+        }
+        mean_sone[period] = unpen;
+        penalised[period] = pen;
+    }
     Loudness {
-        mean_sone: mean(&|_| 0.0),
-        nden_sone: day(mean(&|period| PERIOD_PENALTY_DB[period])),
+        mean_sone,
+        nden_sone: day(penalised),
     }
 }
 

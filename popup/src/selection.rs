@@ -88,10 +88,9 @@ impl LayerSelection {
         sum
     }
 
-    /// The fewest loudest candidates whose evaluation could satisfy the rule: as if each
-    /// delivered its whole bound, the most any can.
-    fn fewest_to_satisfy(&self) -> usize {
-        let mut remaining = self.pending_bound();
+    /// The fewest loudest candidates whose evaluation could satisfy the rule starting from an
+    /// already-computed `omitted` pending bound: as if each delivered its whole bound.
+    fn fewest_to_satisfy_from(&self, mut remaining: [f64; PERIODS]) -> usize {
         let mut evaluated = self.energy;
         for (taken, candidate) in self.pending.iter().rev().enumerate() {
             if (0..PERIODS).all(|p| remaining[p] <= OMITTED_ENERGY_FRACTION * evaluated[p]) {
@@ -105,11 +104,7 @@ impl LayerSelection {
         self.pending.len()
     }
 
-    fn satisfied(&self, exact: bool) -> bool {
-        if exact || self.pending.is_empty() {
-            return self.pending.is_empty();
-        }
-        let omitted = self.pending_bound();
+    fn bound_satisfied(&self, omitted: &[f64; PERIODS]) -> bool {
         let answer = self.answer_energy();
         (0..PERIODS).all(|period| omitted[period] <= OMITTED_ENERGY_FRACTION * answer[period])
     }
@@ -233,13 +228,17 @@ pub fn select(
     loop {
         let mut work: Vec<(usize, Candidate)> = Vec::new();
         for (layer, selection) in selections.iter_mut().enumerate() {
-            if sampled[layer] || selection.satisfied(exact) {
+            if sampled[layer] || selection.pending.is_empty() {
                 continue;
             }
             let take = if exact {
                 selection.pending.len()
             } else {
-                selection.fewest_to_satisfy().max(MINIMUM_BATCH)
+                let omitted = selection.pending_bound();
+                if selection.bound_satisfied(&omitted) {
+                    continue;
+                }
+                selection.fewest_to_satisfy_from(omitted).max(MINIMUM_BATCH)
             };
             if !exact && taken[layer] + take.min(selection.pending.len()) > PROVEN_ROUND_LIMIT {
                 sampled[layer] = true;

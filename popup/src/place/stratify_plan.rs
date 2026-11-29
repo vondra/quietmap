@@ -1,5 +1,6 @@
-//! Length-systematic perimeter-stratified wall sampling plan, circular successive-differences
-//! variance estimator, and grouped visitor-row + aircraft + 6th-challenger refinement rule.
+//! Length-systematic perimeter-stratified wall sampling plan, within-stratum variance estimator
+//! (with circular successive-differences fallback), and grouped visitor-row + aircraft + 6th-challenger
+//! refinement rule.
 
 use crate::candidates::DisplayRef;
 use crate::place::io::DisplayCache;
@@ -9,9 +10,11 @@ use crate::selection::SplitMix;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use tiles::sources::Layer;
 
-/// Refine stratified walls (`8 -> 16`) when 2*SE exceeds 1.5 % of Nden or 1.5 pp on any of the
-/// top 6 visitor rows (487-building measurement: Nden P95 1.1 % with +0.12 % mean signed
-/// difference, and 99.0 % of the reference's top-5 shares within 2 pp).
+/// Refine stratified walls (`8 -> 16`) when the empirical refinement trigger
+/// (`2 * sqrt(design_variance)`: within-stratum sample variance, falling back to circular
+/// successive differences when a stratum's picks collapse to one wall) exceeds 1.5 % of Nden or
+/// 1.5 pp on any of the top 6 visitor rows (487-building measurement: Nden P95 1.00 % with
+/// +0.05 % mean signed difference, and 99.6 % of the reference's top-5 shares within 2 pp).
 const REFINE_TOLERANCE: f64 = 0.015;
 /// Perimeter quarters used to spread stratified wall picks around every side of a building.
 pub(crate) const PERIMETER_STRATA: usize = 4;
@@ -149,11 +152,13 @@ pub(crate) fn nested_systematic_plan(weights: &[f64], seed: u64, level: usize) -
         .collect()
 }
 
-/// Estimates variance of the stratified systematic PPS difference estimator. Complete strata
-/// contribute 0 variance; incomplete strata with `>= 2` distinct picks use their within-stratum
-/// sample variance so cross-corner differences between façade sides do not inflate variance; an
+/// Empirical refinement trigger for the stratified systematic PPS difference estimator. Complete
+/// strata contribute 0; incomplete strata with `>= 2` distinct picks use their within-stratum
+/// sample variance so cross-corner differences between façade sides do not inflate the trigger; an
 /// incomplete stratum whose picks collapsed onto a single long wall falls back to circular
-/// neighbours (and pooled variance). Any contrast unseen by the sampled picks cannot appear in it.
+/// neighbours (and pooled variance). Because systematic draws from one start can align with a
+/// periodic pattern (e.g. alternating `[0, 8, 0, 8]` gives zero within-quarter variance for every
+/// start), this is an empirical refinement trigger rather than a formal 2*SE error bound.
 pub(crate) fn design_variance(
     plan: &[StratumPlan],
     weights: &[f64],

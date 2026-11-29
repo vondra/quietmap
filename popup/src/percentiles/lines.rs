@@ -167,31 +167,44 @@ impl Line {
         self.means[period]
     }
 
-    /// The line's shape in hours of `period` with `factor` its flow then against the period's
-    /// mean; `None` where it holds its mean (a dense line) or is silent (an event off then).
-    pub(crate) fn shape(&self, period: usize, factor: f64) -> Option<Shape> {
+    /// Classifies how the line varies around its mean in hours of `period` with flow `factor`,
+    /// shared between [`Self::shape`] and [`Self::own_levels`].
+    fn kind(&self, period: usize, factor: f64) -> LineKind {
         if let Some(passing) = self.passing {
             // A class moves the level whenever it sounds, as an event does: held at its mean
             // beside a louder class, a quieter one would hum on between both classes' passes.
             // (A share of the time under the least normal number holds its mean too: no f64
             // holds its intensity while passing.)
             let mean = passing[period];
-            return (f64::MIN_POSITIVE..PASSES_HOLD_MEAN)
-                .contains(&mean)
-                .then(|| Shape {
-                    values: pass_values(mean),
-                    exceeded: None,
-                });
+            return if (f64::MIN_POSITIVE..PASSES_HOLD_MEAN).contains(&mean) {
+                LineKind::Passes(mean)
+            } else {
+                LineKind::Steady
+            };
         }
         let lambda = self.lambda[period] * factor;
         match self.duty.map(|duty| duty[period]) {
-            Some(duty) if duty > 0.0 => Some(Shape {
+            Some(duty) if duty > 0.0 => LineKind::Duty(duty),
+            Some(_) => LineKind::Silent,
+            None if lambda >= HOLDS_MEAN_LAMBDA => LineKind::Steady,
+            None => LineKind::Kurze(lambda),
+        }
+    }
+
+    /// The line's shape in hours of `period` with `factor` its flow then against the period's
+    /// mean; `None` where it holds its mean (a dense line) or is silent (an event off then).
+    pub(crate) fn shape(&self, period: usize, factor: f64) -> Option<Shape> {
+        match self.kind(period, factor) {
+            LineKind::Steady | LineKind::Silent => None,
+            LineKind::Passes(mean) => Some(Shape {
+                values: pass_values(mean),
+                exceeded: None,
+            }),
+            LineKind::Duty(duty) => Some(Shape {
                 values: line_values(0.0, Some(duty)),
                 exceeded: None,
             }),
-            Some(_) => None,
-            None if lambda >= HOLDS_MEAN_LAMBDA => None,
-            None => Some(Shape {
+            LineKind::Kurze(lambda) => Some(Shape {
                 values: line_values(lambda, None),
                 exceeded: Some(relative_intensity(lambda, 1.0 - HELD_EXCEEDED)),
             }),
@@ -207,33 +220,97 @@ impl Line {
             }
             return;
         }
-        let factors: Vec<f64> = match self.profile {
-            Some(profile) => (0..PERIOD_HOURS[period] as usize)
-                .map(|slot| hour_factor(profile, period, slot))
-                .collect(),
-            None => vec![1.0],
+        let mut factors_buf = [1.0; 12];
+        let factors: &[f64] = match self.profile {
+            Some(profile) => {
+                let hours = PERIOD_HOURS[period] as usize;
+                for (slot, dst) in factors_buf[..hours].iter_mut().enumerate() {
+                    *dst = hour_factor(profile, period, slot);
+                }
+                &factors_buf[..hours]
+            }
+            None => &factors_buf[..1],
         };
         let weight = 1.0 / (factors.len() * WEATHER_STATES) as f64;
-        for &factor in &factors {
-            let shape = self.shape(period, factor);
-            let values: &[(f64, f64)] = match &shape {
-                Some(shape) => shape.values.pairs(),
-                None if self.duty.is_some() => &[],
-                None => &[(1.0, 1.0)],
-            };
+        let mut state_weights_buf = [(0.0, 0.0); WEATHER_STATES];
+        let mut n_states = 0usize;
+        for mean in self.state_means(period) {
+            if let Some(existing) = state_weights_buf[..n_states]
+                .iter_mut()
+                .find(|(m, _)| *m == mean)
+            {
+                existing.1 += weight;
+            } else {
+                state_weights_buf[n_states] = (mean, weight);
+                n_states += 1;
+            }
+        }
+        let state_weights = &state_weights_buf[..n_states];
+        let visit_pairs = |values: &[(f64, f64)], factor: f64, visit: &mut dyn FnMut(f64, f64)| {
             let silent = 1.0 - values.iter().map(|(_, share)| share).sum::<f64>();
-            for mean in self.state_means(period) {
-                let scaled = values
-                    .iter()
-                    .map(|&(relative, share)| (mean * factor * relative, share));
-                for (value, share) in scaled.chain([(0.0, silent)]) {
-                    if floor + value > 0.0 && share > 0.0 {
-                        visit(10.0 * (floor + value).log10(), share * weight);
+            for &(mean, w) in state_weights {
+                for &(relative, share) in values.iter().chain([(0.0, silent)].iter()) {
+                    let total = floor + mean * factor * relative;
+                    if total > 0.0 && share > 0.0 {
+                        visit(10.0 * total.log10(), share * w);
                     }
+                }
+            }
+        };
+        for &factor in factors {
+            match self.kind(period, factor) {
+                LineKind::Steady => visit_pairs(&[(1.0, 1.0)], factor, visit),
+                LineKind::Silent => visit_pairs(&[], factor, visit),
+                LineKind::Duty(duty) => {
+                    visit_pairs(&[(0.0, 1.0 - duty), (1.0 / duty, duty)], factor, visit)
+                }
+                LineKind::Passes(mean) => visit_pairs(pass_values(mean).pairs(), factor, visit),
+                LineKind::Kurze(lambda) if lambda <= 0.0 => visit_pairs(&[], factor, visit),
+                LineKind::Kurze(lambda) if floor == 0.0 => {
+                    let mut base_dbs = [(0.0f64, 0.0f64); WEATHER_STATES];
+                    let mut count = 0usize;
+                    for &(mean, w) in state_weights {
+                        let m = mean * factor;
+                        if m > 0.0 {
+                            base_dbs[count] = (10.0 * m.log10(), w);
+                            count += 1;
+                        }
+                    }
+                    if count > 0 {
+                        let active = &base_dbs[..count];
+                        crate::distribution::visit_kurze_levels_db(lambda, |rel_db, share| {
+                            if rel_db.is_finite() && share > 0.0 {
+                                for &(base_db, w) in active {
+                                    visit(base_db + rel_db, share * w);
+                                }
+                            }
+                        });
+                    }
+                }
+                LineKind::Kurze(lambda) => {
+                    crate::distribution::visit_kurze_values(lambda, |relative, share| {
+                        if share > 0.0 {
+                            for &(mean, w) in state_weights {
+                                let total = floor + mean * factor * relative;
+                                if total > 0.0 {
+                                    visit(10.0 * total.log10(), share * w);
+                                }
+                            }
+                        }
+                    });
                 }
             }
         }
     }
+}
+
+/// How a line's instantaneous level varies around its mean in one hour.
+enum LineKind {
+    Steady,
+    Silent,
+    Kurze(f64),
+    Duty(f64),
+    Passes(f64),
 }
 
 /// A line at least this dense (Kurze's lambda) holds its mean: its level stays within about 0.5 dB.

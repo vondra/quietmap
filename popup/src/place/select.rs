@@ -102,6 +102,9 @@ impl PlaceLayer {
         out
     }
 
+    /// Estimated upper-level uncertainty per period (`omitted_carry + 2 * sqrt(mean_variance +
+    /// flight_variance)`): an estimate rather than a hard bound (unheard PPS samples contribute
+    /// zero sample variance, so a few quiet layers can still sit slightly below the exact level).
     pub fn mean_uncertainty(&self, place: &Place) -> [f64; PERIODS] {
         if place.is_outdoor() {
             return self.receivers[0].uncertainty();
@@ -196,11 +199,17 @@ pub(crate) fn select_place(
         }
         let previous_energy = layer.mean_energy(place);
         pieces.par_sort_unstable_by(evaluation_order);
-        let retained_base = layer.retained.len();
-        layer.retained.extend(pieces.iter().cloned());
+        let mut retained = std::mem::take(&mut layer.retained);
+        let retained_base = retained.len();
+        retained.append(&mut pieces);
 
-        let mut queue =
-            LazyPairQueue::new(&pieces, &receiver_bounds, place, attributes, max_weight);
+        let mut queue = LazyPairQueue::new(
+            &retained[retained_base..],
+            &receiver_bounds,
+            place,
+            attributes,
+            max_weight,
+        );
         let initial_remaining = queue.remaining_bound();
         let ceiling_energy: [f64; PERIODS] =
             std::array::from_fn(|p| previous_energy[p] + initial_remaining[p]);
@@ -222,7 +231,7 @@ pub(crate) fn select_place(
             SAMPLING_TOLERANCE
         };
 
-        let sampled = run_proven_prefix(
+        let sampled_res = run_proven_prefix(
             layer,
             retained_base,
             &mut queue,
@@ -232,9 +241,9 @@ pub(crate) fn select_place(
             proven_limit,
             omitted_fraction,
             known_total_lden,
-        )?;
-        if sampled && !queue.is_empty() {
-            sample_place_rest(
+        );
+        let sample_res = match sampled_res {
+            Ok(true) if !queue.is_empty() => sample_place_rest(
                 layer,
                 retained_base,
                 &mut queue,
@@ -246,8 +255,13 @@ pub(crate) fn select_place(
                 omitted_fraction,
                 known_total_lden,
                 seed ^ (layer_index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15),
-            )?;
-        }
+            ),
+            Ok(_) => Ok(()),
+            Err(err) => Err(err),
+        };
+        drop(queue);
+        layer.retained = retained;
+        sample_res?;
 
         let updated_energy = layer.mean_energy(place);
         for period in 0..PERIODS {

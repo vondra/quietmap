@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::{TILE, ring_box, road_attr, run_final_json, step, temp_release};
+use common::{TILE, make_low_flight_tile, ring_box, road_attr, run_final_json, step, temp_release};
 use tiles::Kind;
 use tiles::geo::LocalFrame;
 use tiles::obstacles::{EnvelopeClass, Outline, OutlineKind, encode as encode_obstacles};
@@ -169,8 +169,8 @@ fn opening_sole_road_preserves_building_level_and_row() {
     }
 }
 
-/// Many contributors on a stratified building must sum to 1.0 in emitted JSON and remain bitwise
-/// identical across repeated runs (zero `HashMap` last-bit drift in `rest_share`).
+/// Many contributors plus aircraft on a stratified building must sum to 1.0 in emitted JSON and
+/// stay identical across two separate `qm-popup` child processes (distinct OS HashMap random seeds).
 #[test]
 fn multi_contributor_building_shares_sum_to_one_and_stay_deterministic() {
     let (root, release) = temp_release("share-determinism");
@@ -205,7 +205,7 @@ fn multi_contributor_building_shares_sum_to_one_and_stay_deterministic() {
         attrs.push(road_attr(
             0xfeed_0000 + i as u64,
             &format!("Street {i:02}"),
-            72.0 + (i % 13) as f64 * 1.7,
+            40.0 + (i % 13) as f64 * 1.1,
         ));
     }
     write_tiles(
@@ -214,10 +214,46 @@ fn multi_contributor_building_shares_sum_to_one_and_stay_deterministic() {
         &[(TILE, encode(&pieces, &attrs, &[]))],
     )
     .unwrap();
+    let frame = LocalFrame::at(TILE.centre());
+    write_tiles(
+        &release.year_root,
+        Kind::Aircraft,
+        &[(
+            TILE,
+            make_low_flight_tile(&frame, [-200.0, 0.0, 40.0], [200.0, 0.0, 40.0]),
+        )],
+    )
+    .unwrap();
+    let track_file = tiles::aircraft_tracks::tracks_path(&release.year_root, 0x0011_2233);
+    std::fs::create_dir_all(track_file.parent().unwrap()).unwrap();
+    std::fs::write(&track_file, b"qmtrk4\n\0\0\0\0\0").unwrap();
 
     let (lat, lon) = TILE.centre().to_degrees();
-    let mut first = run_final_json(&release, lat, lon, Vec::new(), None);
-    let mut second = run_final_json(&release, lat, lon, Vec::new(), None);
+    let run_child = || -> serde_json::Value {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_qm-popup"))
+            .args([
+                "--prepared",
+                root.to_str().unwrap(),
+                "--year",
+                "2026",
+                "--lat",
+                &format!("{lat:.8}"),
+                "--lon",
+                &format!("{lon:.8}"),
+            ])
+            .output()
+            .expect("spawn qm-popup");
+        assert!(
+            out.status.success(),
+            "qm-popup failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8(out.stdout).unwrap();
+        let last = stdout.lines().rfind(|l| !l.trim().is_empty()).unwrap();
+        serde_json::from_str(last).unwrap()
+    };
+    let mut first = run_child();
+    let mut second = run_child();
 
     let rows = first["top_contributors"].as_array().unwrap();
     assert_eq!(
@@ -226,15 +262,29 @@ fn multi_contributor_building_shares_sum_to_one_and_stay_deterministic() {
         "more than 30 roads -> top 30 shown + unlisted in rest"
     );
     let row_sum: f64 = rows.iter().map(|r| r["share"].as_f64().unwrap()).sum();
+    let aircraft_share: f64 = first["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["source_type"] == "aircraft")
+        .and_then(|s| s["share"].as_f64())
+        .unwrap_or(0.0);
+    assert!(
+        aircraft_share > 0.001,
+        "aircraft flight must contribute measurable share, got {aircraft_share}"
+    );
     let rest = first["rest_share"].as_f64().unwrap();
     assert!(
-        (row_sum + rest - 1.0).abs() < 1e-6,
-        "emitted row shares ({row_sum}) + rest ({rest}) must equal 1.0"
+        (row_sum + aircraft_share + rest - 1.0).abs() < 1e-12,
+        "emitted row shares ({row_sum}) + aircraft ({aircraft_share}) + rest ({rest}) must equal 1.0"
     );
     for obj in [&mut first, &mut second] {
         obj.as_object_mut().unwrap().remove("stats");
     }
-    assert_eq!(first, second, "repeated runs must emit identical JSON");
+    assert_eq!(
+        first, second,
+        "two separate qm-popup processes must emit identical JSON"
+    );
 
     std::fs::remove_dir_all(root).unwrap();
 }

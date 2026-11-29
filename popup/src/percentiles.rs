@@ -32,7 +32,7 @@ pub use lines::{
     PASSES_HOLD_MEAN, click_lines, place_lines,
 };
 use traffic::lambda;
-pub use traffic::{Heard, Passes, hour_factor, hour_groups, passes_at};
+pub use traffic::{Heard, Passes, hour_factor, hour_groups, passes_at, passes_at_with};
 pub(crate) use weather::favourable_share;
 use weather::weather_means;
 pub use weather::{WEATHER_STATES, Weather, merge_close_states};
@@ -112,29 +112,52 @@ pub fn layered_distributions(
                             .then(|| layer_states(lines, steady[p], (p, slots), resolution))
                     })
                     .collect();
-                let wholes = (0..states)
-                    .map(|state| {
+                let wholes = if layers.len() == 1 {
+                    None
+                } else {
+                    let mut unique_keys: Vec<Vec<usize>> = Vec::with_capacity(states);
+                    let mut unique_wholes: Vec<Distribution> = Vec::with_capacity(states);
+                    let mut by_state = [0usize; WEATHER_STATES];
+                    let mut key_buf = Vec::with_capacity(layers.len());
+                    for (state, slot) in by_state.iter_mut().enumerate() {
+                        key_buf.clear();
+                        for (own, alike) in own.iter().zip(&alike) {
+                            key_buf.push(own.as_ref().or(alike.as_ref()).unwrap().by_state[state]);
+                        }
+                        if let Some(idx) = unique_keys.iter().position(|k| k == &key_buf) {
+                            *slot = idx;
+                            continue;
+                        }
                         // What holds steady in every layer at once, then the layers that move.
-                        let each = (own.iter().zip(&alike))
-                            .map(|(own, alike)| &own.as_ref().or(alike.as_ref()).unwrap()[state]);
+                        let each = (own.iter().zip(&alike)).map(|(own, alike)| {
+                            let st = own.as_ref().or(alike.as_ref()).unwrap();
+                            &st.unique[st.by_state[state]]
+                        });
                         let (steady, moving): (Vec<_>, Vec<_>) =
                             each.partition(|(_, floor)| floor.is_some());
                         let floor = steady.iter().filter_map(|(_, floor)| *floor).sum::<f64>();
-                        let mut whole = Distribution::empty(resolution.bin_db);
-                        whole.silent = 1.0;
-                        (moving.iter()).fold(whole.over(floor), |whole, (layer, _)| {
-                            whole.with_distribution(layer)
-                        })
-                    })
-                    .collect();
+                        let whole = match moving.split_first() {
+                            None => Distribution::steady(resolution.bin_db, floor),
+                            Some((&(first, _), rest)) => {
+                                let base = first.over(floor);
+                                rest.iter()
+                                    .fold(base, |whole, (layer, _)| whole.with_distribution(layer))
+                            }
+                        };
+                        *slot = unique_wholes.len();
+                        unique_keys.push(key_buf.clone());
+                        unique_wholes.push(whole);
+                    }
+                    Some((unique_wholes, by_state))
+                };
                 (slots.len() as f64 / (hours * states) as f64, own, wholes)
             })
             .collect();
         let mut each: Vec<Distribution> = (alike.iter())
             .map(|alike| {
                 let mut mixture = Distribution::empty(resolution.bin_db);
-                for (part, _) in alike.iter().flatten() {
-                    mixture.add_scaled(part, 1.0 / states as f64);
+                if let Some(st) = alike {
+                    st.add_to(&mut mixture, 1.0 / states as f64);
                 }
                 mixture
             })
@@ -142,13 +165,18 @@ pub fn layered_distributions(
         let mut whole = Distribution::empty(resolution.bin_db);
         for (weight, own, wholes) in &parts {
             for (mixture, own) in each.iter_mut().zip(own) {
-                for (part, _) in own.iter().flatten() {
-                    mixture.add_scaled(part, *weight);
+                if let Some(st) = own {
+                    st.add_to(mixture, *weight);
                 }
             }
-            for part in wholes {
-                whole.add_scaled(part, *weight);
+            if let Some((unique, by_state)) = wholes {
+                for &idx in by_state {
+                    whole.add_scaled(&unique[idx], *weight);
+                }
             }
+        }
+        if layers.len() == 1 {
+            whole = each[0].clone();
         }
         (each, whole)
     });
@@ -160,15 +188,33 @@ pub fn layered_distributions(
     (each, whole)
 }
 
-/// Per weather state a distribution, and its intensity where it holds steady (no line moves).
-type States = Vec<(Distribution, Option<f64>)>;
+/// Unique distributions across weather states and which unique entry each state maps to.
+struct States {
+    unique: Vec<(Distribution, Option<f64>)>,
+    by_state: [usize; WEATHER_STATES],
+}
+
+impl States {
+    /// Accumulates all `WEATHER_STATES` in state order so floating-point sums match the unmerged
+    /// per-state loop while computing each distinct weather distribution only once.
+    fn add_to(&self, mixture: &mut Distribution, weight_per_state: f64) {
+        for &idx in &self.by_state {
+            mixture.add_scaled(&self.unique[idx].0, weight_per_state);
+        }
+    }
+}
 
 /// A group of hours' share of its period, each layer's states there where they differ from the
-/// period's, and the place's distribution in each state.
-type GroupPart = (f64, Vec<Option<States>>, Vec<Distribution>);
+/// period's, and the place's unique distributions with their per-state map.
+type GroupPart = (
+    f64,
+    Vec<Option<States>>,
+    Option<(Vec<Distribution>, [usize; WEATHER_STATES])>,
+);
 
-/// One layer's distributions in the hours `slots` of `period`, one per weather state: its `steady` energy with its moving lines added, their shapes shared by the
-/// states; where none moves, that energy.
+/// One layer's distributions in the hours `slots` of `period`, one per unique weather state: its
+/// `steady` energy with its moving lines added, their shapes shared by the states; where none
+/// moves, that energy.
 fn layer_states(
     lines: &[Line],
     steady: f64,
@@ -188,29 +234,38 @@ fn layer_states(
     let shapes: Vec<Option<Shape>> = (lines.iter().zip(&factors))
         .map(|(line, &factor)| line.shape(period, factor))
         .collect();
-    let mut states: States = Vec::with_capacity(WEATHER_STATES);
-    for state in 0..WEATHER_STATES {
-        // Identical source means give the same distribution; keep every state's time weight.
-        if state > 0
-            && lines
-                .iter()
-                .all(|line| line.means[period][state] == line.means[period][state - 1])
-        {
-            states.push(states[state - 1].clone());
+    let mut unique: Vec<(Distribution, Option<f64>)> = Vec::with_capacity(WEATHER_STATES);
+    let mut unique_means: Vec<Vec<f64>> = Vec::with_capacity(WEATHER_STATES);
+    let mut by_state = [0usize; WEATHER_STATES];
+    let mut state_means_buf = Vec::with_capacity(lines.len());
+    for (state, slot) in by_state.iter_mut().enumerate() {
+        state_means_buf.clear();
+        state_means_buf.extend(lines.iter().map(|line| line.means[period][state]));
+        if let Some(idx) = unique_means.iter().position(|m| m == &state_means_buf) {
+            *slot = idx;
             continue;
         }
-        let state_means: Vec<f64> = lines.iter().map(|line| line.means[period][state]).collect();
-        let moment = moment(lines, &shapes, (&state_means, &factors), steady, period);
+        let moment = moment(lines, &shapes, (&state_means_buf, &factors), steady, period);
         // What holds steady first: a moving line's quiet moments fall into its bin.
-        let mut sum = Distribution::empty(resolution.bin_db);
-        sum.silent = 1.0;
-        sum = sum.over(moment.floor);
-        for &(_, values, mean) in &moment.moving {
-            sum = sum.with_line((values, mean));
-        }
-        states.push((sum, moment.moving.is_empty().then_some(moment.floor)));
+        let sum = match moment.moving.split_first() {
+            None => Distribution::steady(resolution.bin_db, moment.floor),
+            Some((&(_, values, mean), rest)) => {
+                let mut sum = Distribution::from_steady_and_line(
+                    resolution.bin_db,
+                    moment.floor,
+                    (values, mean),
+                );
+                for &(_, values, mean) in rest {
+                    sum = sum.with_line((values, mean));
+                }
+                sum
+            }
+        };
+        *slot = unique.len();
+        unique.push((sum, moment.moving.is_empty().then_some(moment.floor)));
+        unique_means.push(state_means_buf.clone());
     }
-    states
+    States { unique, by_state }
 }
 
 /// A line's moving values in hours of a period, relative to its mean then (each weather state

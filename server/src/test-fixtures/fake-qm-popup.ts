@@ -6,6 +6,7 @@
 //   3 streams a partial update, then hangs until killed
 //   4 streams a partial update and exits cleanly without a final one
 //   5 writes a line that is no update, then hangs until killed
+//   6 streams a partial and final update, writes a warning on stderr, and exits cleanly
 // With FAKE_POPUP_SPAWN_LOG set, every start appends its --lat to that file.
 import { appendFileSync } from 'node:fs'
 
@@ -43,5 +44,10 @@ switch (Math.trunc(lat)) {
   case 5:
     process.stdout.write('not an update\n')
     hang()
+    break
+  case 6:
+    update(1, true)
+    process.stderr.write('qm-popup: surroundings archive missing: /tiles/total.pmtiles\n')
+    update(2, false)
     break
 }

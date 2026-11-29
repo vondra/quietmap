@@ -271,13 +271,22 @@ test('a year-matched heatmap manifest passes resolved per-layer archives for sur
     layers,
   }))
   const popup = await listen(t, { tilesDir: tiles })
-  const [matched] = await lines(await popup('lat=1.5&lon=14.25&year=2026'))
-  assert.deepEqual(matched.value.argv, [
-    '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
-    '--surroundings-nden', join(tiles, 'total.b193.pmtiles'),
-    '--surroundings-lden', join(tiles, 'lden-total.b190.pmtiles'),
-    '--surroundings-zoom', '13',
-  ])
+  for (const zoom of [12, 13]) {
+    await writeFile(join(tiles, 'current.json'), JSON.stringify({
+      year: '2026',
+      hm3_version: 7,
+      build: 'b193',
+      zoom,
+      layers,
+    }))
+    const [matched] = await lines(await popup('lat=1.5&lon=14.25&year=2026'))
+    assert.deepEqual(matched.value.argv, [
+      '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
+      '--surroundings-nden', join(tiles, 'total.b193.pmtiles'),
+      '--surroundings-lden', join(tiles, 'lden-total.b190.pmtiles'),
+      '--surroundings-zoom', String(zoom),
+    ], `zoom=${zoom}`)
+  }
   const [otherYear] = await lines(await popup('lat=1.5&lon=14.25&year=2025'))
   assert.deepEqual(otherYear.value.argv, [
     '--prepared', PREPARED, '--year', '2025', '--lat', '1.5', '--lon', '14.25',
@@ -287,16 +296,42 @@ test('a year-matched heatmap manifest passes resolved per-layer archives for sur
     '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
     '--source', '9e478fec839d6d5f',
   ])
-  // Out-of-range manifest zoom (e.g. > 255) must omit surroundings arguments rather than failing qm-popup.
-  await writeFile(join(tiles, 'current.json'), JSON.stringify({
-    year: '2026',
-    hm3_version: 7,
-    build: 'b193',
-    zoom: 256,
-    layers,
-  }))
-  const [badZoom] = await lines(await popup('lat=1.5&lon=14.25&year=2026'))
-  assert.deepEqual(badZoom.value.argv, [
-    '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
-  ])
+  // Out-of-range manifest zooms (below 12 or above 13) omit surroundings rather than failing qm-popup.
+  for (const zoom of [11, 14, 256]) {
+    await writeFile(join(tiles, 'current.json'), JSON.stringify({
+      year: '2026',
+      hm3_version: 7,
+      build: 'b193',
+      zoom,
+      layers,
+    }))
+    const [badZoom] = await lines(await popup('lat=1.5&lon=14.25&year=2026'))
+    assert.deepEqual(badZoom.value.argv, [
+      '--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25',
+    ], `zoom=${zoom}`)
+  }
+})
+
+test('a clean exit with stderr warnings still succeeds and logs the warning on the server', async (t) => {
+  const warnings: { payload: unknown; message?: string }[] = []
+  const app = await buildApp(config())
+  app.addHook('onRequest', (request, _reply, done) => {
+    request.log.warn = ((payload: unknown, message?: string) => {
+      warnings.push({ payload, message })
+    }) as typeof request.log.warn
+    done()
+  })
+  t.after(() => app.close())
+  const address = await app.listen({ port: 0, host: '127.0.0.1' })
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    const req = httpRequest(`${address}/api/popup?lat=6&lon=14`, { agent: false }, resolve)
+    req.on('error', reject)
+    req.end()
+  })
+  assert.equal(response.statusCode, 200)
+  const read = await lines(response)
+  assert.deepEqual(read.map((line) => line.value.partial), [true, false])
+  assert.equal(warnings.length, 1)
+  assert.equal(warnings[0].message, 'popup warning')
+  assert.match(String((warnings[0].payload as { stderr?: string }).stderr), /surroundings archive missing/)
 })

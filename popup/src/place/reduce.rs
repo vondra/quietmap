@@ -8,12 +8,13 @@ use crate::aircraft::flights::LoudFlight;
 use crate::candidates::Attributes;
 use crate::evaluate::Receiver;
 use crate::loudness::Loudness;
-use crate::percentiles::{Group, Percentiles, Resolution};
+use crate::percentiles::{Group, Percentiles};
 use crate::place::Place;
+use crate::place::alone::score_building_rows;
 use crate::place::census::census_reduce;
 use crate::place::io::DisplayCache;
 use crate::place::outdoor::finalize_single;
-use crate::place::rows::{merge_contributors, score_building_rows};
+use crate::place::rows::merge_contributors;
 use crate::place::select::{PlaceLayer, QUIET_LAYER_RATIO};
 use crate::place::stratify::stratified_estimate;
 use crate::place::stratify_plan::{PERIMETER_STRATA, ROUND_ONE_PICKS_PER_STRATUM};
@@ -165,11 +166,11 @@ pub(crate) fn finalize_place(
             .map(|(rx, r)| r.weight * flight_energy[rx][period])
             .sum()
     });
-    let ac_mean_total = layers[Layer::Aircraft as usize].mean_energy(place);
+    let ac_mean_total = layer_answers[Layer::Aircraft as usize].energy;
     let airport_ground_mean: [f64; PERIODS] =
         std::array::from_fn(|period| (ac_mean_total[period] - mean_flight_energy[period]).max(0.0));
     let total_mean_e: [f64; PERIODS] =
-        std::array::from_fn(|p| layers.iter().map(|l| l.mean_energy(place)[p]).sum());
+        std::array::from_fn(|p| layer_answers.iter().map(|l| l.energy[p]).sum());
     let total_mean_lden = lden_energy(&total_mean_e);
     // Airborne flights are already evaluated per wall by `AircraftState`; per-wall ground
     // selection for `Layer::Aircraft` only needs to run when airport ground sources themselves
@@ -178,7 +179,7 @@ pub(crate) fn finalize_place(
         if li == Layer::Aircraft as usize {
             airport_ground_mean
         } else {
-            layers[li].mean_energy(place)
+            layer_answers[li].energy
         }
     };
     let wall_active: [bool; 6] = std::array::from_fn(|li| {
@@ -193,12 +194,14 @@ pub(crate) fn finalize_place(
             &wall_active,
             &wall_primary,
             place,
+            flight_energy,
             2.0 * place.receiver_radius_m() + 50.0,
         ))
     } else {
         None
     };
 
+    let layer_energies: [[f64; PERIODS]; 6] = std::array::from_fn(|li| layer_answers[li].energy);
     let reduced = if exact || m <= CENSUS_LIMIT {
         census_reduce(
             layers,
@@ -219,6 +222,7 @@ pub(crate) fn finalize_place(
         stratified_estimate(
             layers,
             prepared.as_deref().expect("prepared"),
+            &layer_energies,
             &wall_active,
             &wall_primary,
             place,
@@ -236,13 +240,11 @@ pub(crate) fn finalize_place(
         layers,
         place,
         Some(&reduced.group_shares),
-        reduced.energy_override.as_ref().map(|energies| {
-            (
-                energies,
-                &reduced.complete_walls[..],
-                &reduced.pilot_contributors[..],
-            )
-        }),
+        Some((
+            &reduced.energy_override,
+            &reduced.complete_walls[..],
+            &reduced.pilot_contributors[..],
+        )),
     );
     let orphan_share = orphan_group_share(&reduced.group_shares, &merged);
     let (heard, quiet): (Vec<_>, Vec<_>) = merged.iter().partition(|c| listed(c));
@@ -270,11 +272,6 @@ pub(crate) fn finalize_place(
         &reduced.pilots,
         &reduced.pilot_layer_curves,
         &place_weights,
-        if exact {
-            Resolution::CLICK
-        } else {
-            Resolution::MAP
-        },
     );
 
     if let Some(layer) = layer_answers

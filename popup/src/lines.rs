@@ -4,10 +4,8 @@
 //! the final update stays within its budget (100 KB, frontend/src/about/noise-at-a-point.md).
 
 use crate::obstacles::{Footprint, Scene};
-use crate::release::RingFiles;
 use rayon::prelude::*;
 use std::collections::HashMap;
-use tiles::Kind;
 use tiles::geo::{GlobalSteps, LocalFrame, TileId};
 use tiles::sources::{Layer, Sources, is_home_building_type};
 
@@ -22,11 +20,12 @@ const MOST_POINTS: usize = 2_000;
 pub type Lines = Vec<Vec<[f64; 2]>>;
 
 /// The lines of the groups `keys` (fewer than 65,535: the listed rows' parts) within `reach_m` of
-/// `receiver` (click metres), one entry per key in its order. When `excluded_home` is given, pieces
-/// of that home's own statistical outdoor plant are omitted so map highlights match what the façade
+/// `receiver` (click metres), one entry per key in its order, reading directly from already-parsed
+/// `(TileId, &Sources)` slices held by `DisplayCache`. When `excluded_home` is given, pieces of
+/// that home's own statistical outdoor plant are omitted so map highlights match what the façade
 /// evaluated (including multi-part footprints whose parts share one `group_key`).
 pub fn whole_lines(
-    rings: &[&RingFiles],
+    parsed_tiles: &[(TileId, &Sources<'_>)],
     frame: &LocalFrame,
     keys: &[u64],
     receiver: [f64; 2],
@@ -43,19 +42,27 @@ pub fn whole_lines(
         .map(|(position, &key)| (key, position as u16))
         .collect();
     sorted.sort_unstable();
-    let files: Vec<(TileId, &[u8])> = rings
-        .iter()
-        .flat_map(|ring| {
-            ring.tiles.iter().enumerate().filter_map(|(index, &tile)| {
-                ring.file(index, Kind::Sources).map(|bytes| (tile, bytes))
-            })
-        })
-        .collect();
-    let found = files
+    let found = parsed_tiles
         .par_iter()
-        .map(|&(tile, bytes)| group_pieces(tile, bytes, frame, &sorted, excluded_home))
+        .map(|&(tile, sources)| group_pieces(tile, sources, frame, &sorted, excluded_home))
         .collect::<Result<Vec<_>, String>>()?;
-    let mut pieces: Vec<Vec<[GlobalSteps; 2]>> = vec![Vec::new(); keys.len()];
+    Ok(finish_whole_lines(
+        found,
+        keys.len(),
+        frame,
+        receiver,
+        reach_m,
+    ))
+}
+
+fn finish_whole_lines(
+    found: Vec<Vec<(u16, [GlobalSteps; 2])>>,
+    key_count: usize,
+    frame: &LocalFrame,
+    receiver: [f64; 2],
+    reach_m: f64,
+) -> Vec<Lines> {
+    let mut pieces: Vec<Vec<[GlobalSteps; 2]>> = vec![Vec::new(); key_count];
     for (position, ends) in found.into_iter().flatten() {
         pieces[usize::from(position)].push(ends);
     }
@@ -94,19 +101,18 @@ pub fn whole_lines(
     for &(group, at) in points.iter().take(room) {
         out[group].push(vec![at]);
     }
-    Ok(out)
+    out
 }
 
-/// The pieces of one sources file whose group is among `sorted` (key, position), as positions and
-/// global ends, omitting pieces excluded by `excluded_home`.
+/// The pieces of one parsed sources tile whose group is among `sorted` (key, position), as
+/// positions and global ends, omitting pieces excluded by `excluded_home`.
 fn group_pieces(
     tile: TileId,
-    bytes: &[u8],
+    sources: &Sources<'_>,
     frame: &LocalFrame,
     sorted: &[(u64, u16)],
     excluded_home: Option<(&Footprint, &Scene<'_>)>,
 ) -> Result<Vec<(u16, [GlobalSteps; 2])>, String> {
-    let sources = Sources::parse(bytes).map_err(|error| error.to_string())?;
     let mut group = vec![u16::MAX; sources.attribute_count()];
     let mut check_part = vec![false; sources.attribute_count()];
     let mut any = false;

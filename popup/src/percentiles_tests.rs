@@ -76,7 +76,7 @@ fn quiet_road(_: &Group) -> Result<serde_json::Value, String> {
 }
 
 /// A road runs at the day, evening and night shares its fields carry (its country's), and at
-/// the fallback where sources built before them carry none.
+/// The fallback where sources built before them carry none.
 #[test]
 fn a_road_runs_at_the_period_shares_its_fields_carry() {
     let thai = serde_json::json!({"aadt_light": 800.0, "speed_kmh": 50.0,
@@ -94,9 +94,9 @@ fn a_road_runs_at_the_period_shares_its_fields_carry() {
 }
 
 /// A local road alone at night is loudest in its morning hour, its flow then well over its
-/// night mean; airport movements run in the periods their sound exposure fell in, ground vehicles
-/// counted: at an even mean power all day, at one rate every hour (the mean power alone put
-/// three times the day's rate into the evening's four hours).
+/// Night mean; airport movements run in the periods their sound exposure fell in, ground vehicles
+/// Counted: at an even mean power all day, at one rate every hour (the mean power alone put
+/// Three times the day's rate into the evening's four hours).
 #[test]
 fn a_road_follows_its_hours_and_movements_their_periods() {
     let steady = Line {
@@ -138,7 +138,7 @@ fn a_road_follows_its_hours_and_movements_their_periods() {
 }
 
 /// One sparse road alone: its levels are the quantiles of its line over the period's hours,
-/// each hour at its share of the day's vehicles, far below its Leq most of the time.
+/// Each hour at its share of the day's vehicles, far below its Leq most of the time.
 #[test]
 fn a_lone_sparse_road_has_its_lines_own_levels_over_the_hours() {
     let road = selection(Layer::Road, vec![contributor(7, Layer::Road, 40.0, 4.0)]);
@@ -171,9 +171,9 @@ fn a_lone_sparse_road_has_its_lines_own_levels_over_the_hours() {
 }
 
 /// A busy road's passes run together (lambda about 12), yet its 3 am carries a fifth of the
-/// night's mean flow: its night L90 sits several dB under its Leq, where one rate for the
-/// whole night kept it within 1 dB (Madrid's stations read L90 4.5 dB under the model's
-/// beyond its level offset, evidence 2026-10-02).
+/// Night's mean flow: its night L90 sits several dB under its Leq, where one rate for the
+/// Whole night kept it within 1 dB (Madrid's stations read L90 4.5 dB under the model's
+/// Beyond its level offset, evidence 2026-10-02).
 #[test]
 fn a_busy_roads_quiet_hours_lower_its_night_l90() {
     let road = selection(
@@ -194,8 +194,8 @@ fn a_busy_roads_quiet_hours_lower_its_night_l90() {
 }
 
 /// A car every half hour 4 m away is heard as passes about twice an hour by day; a
-/// motorway's 30,000 vehicles 300 m away run together into a steady sound; industry has no
-/// passes; a dense road's vehicles run together over its axis, 4 m below the receiver.
+/// Motorway's 30,000 vehicles 300 m away run together into a steady sound; industry has no
+/// Passes; a dense road's vehicles run together over its axis, 4 m below the receiver.
 #[test]
 fn a_contributor_is_heard_as_its_passes_or_as_a_steady_sound() {
     let lane = contributor(7, Layer::Road, 40.0, 4.0);
@@ -222,7 +222,7 @@ fn a_contributor_is_heard_as_its_passes_or_as_a_steady_sound() {
 }
 
 /// Industry is steady; the same click gives the same levels whatever order the hash maps
-/// hold the contributors in.
+/// Hold the contributors in.
 #[test]
 fn steady_sources_hold_their_mean_and_a_click_repeats() {
     let industry = selection(
@@ -252,8 +252,8 @@ fn steady_sources_hold_their_mean_and_a_click_repeats() {
 }
 
 /// A site's two pieces on either side of the click, one always downwind (favourable, 10 dB
-/// over calm) and the other never: its level holds at their sum, never all favourable or all
-/// calm together (one share for the whole put L90 7 dB low and L10 3 dB high).
+/// Over calm) and the other never: its level holds at their sum, never all favourable or all
+/// Calm together (one share for the whole put L90 7 dB low and L10 3 dB high).
 #[test]
 fn pieces_on_either_side_keep_their_own_weather() {
     let mut site = contributor(1, Layer::Industry, 0.0, 300.0);
@@ -280,8 +280,8 @@ fn pieces_on_either_side_keep_their_own_weather() {
 }
 
 /// Two pieces in one share bin, one louder downwind and one louder in calm air (tree crowns can
-/// take more from the arc): the weather states still average to their mean (summed together the
-/// states' difference cancelled, and the mean read 0.29 dB loud).
+/// Take more from the arc): the weather states still average to their mean (summed together the
+/// States' difference cancelled, and the mean read 0.29 dB loud).
 #[test]
 fn pieces_louder_in_opposite_states_keep_their_mean() {
     let mut site = contributor(1, Layer::Industry, 0.0, 300.0);
@@ -304,7 +304,7 @@ fn pieces_louder_in_opposite_states_keep_their_mean() {
 }
 
 /// A steady source alone keeps its weather: favourable (50 dB) half the time and calm (40 dB)
-/// the other half, it is at each for half the period, not at their mean.
+/// The other half, it is at each for half the period, not at their mean.
 #[test]
 fn a_source_alone_keeps_its_weather() {
     let mut plant = contributor(1, Layer::Industry, 0.0, 300.0);
@@ -336,8 +336,8 @@ fn a_source_alone_keeps_its_weather() {
 }
 
 /// A source's favourable share moves its levels smoothly: 24.9 % and 25.1 % of the time
-/// favourable (10 dB over calm) give nearly the same spread (ten states read at their middles
-/// jumped there by a whole state).
+/// Favourable (10 dB over calm) give nearly the same spread (ten states read at their middles
+/// Jumped there by a whole state).
 #[test]
 fn the_weather_moves_the_levels_smoothly() {
     let spread = |share: f64| {
@@ -367,8 +367,8 @@ fn the_weather_moves_the_levels_smoothly() {
 }
 
 /// Church bells sounding 2 % of the day at a mean of 40 dB beside a steady 40 dB: the
-/// percentiles keep the steady 40 (a steady source of the bells' energy would put L50 at 43)
-/// but for the bells' own 2 %, and the bells are heard as their rings a day.
+/// Percentiles keep the steady 40 (a steady source of the bells' energy would put L50 at 43)
+/// But for the bells' own 2 %, and the bells are heard as their rings a day.
 #[test]
 fn events_sound_for_their_duty_and_are_silent_otherwise() {
     let bells_fields = |c: &Group| {
@@ -409,12 +409,12 @@ fn events_sound_for_their_duty_and_are_silent_otherwise() {
 }
 
 /// The flights heard as passes: a class in progress 2 % of the day at a mean of 40 dB beside a
-/// steady 40 dB sounds 2 % of the time at 40 + 10 lg 51 dB and leaves the rest at 40 (one Kurze
-/// line of that energy put every moment above 40); the same energy in progress ten times as
-/// long moves the level longer and less; a class of 80 passes in progress on average holds its
-/// mean. A faint class beside a loud one is silent between its own passes: both in progress 1 %
-/// of the day at 55 and 100 dB a pass, the level exceeded half and nine tenths of the time
-/// stays the steady 30 dB (held at its mean beside the loud one, the faint one hummed at 35).
+/// Steady 40 dB sounds 2 % of the time at 40 + 10 lg 51 dB and leaves the rest at 40 (one Kurze
+/// Line of that energy put every moment above 40); the same energy in progress ten times as
+/// Long moves the level longer and less; a class of 80 passes in progress on average holds its
+/// Mean. A faint class beside a loud one is silent between its own passes: both in progress 1 %
+/// Of the day at 55 and 100 dB a pass, the level exceeded half and nine tenths of the time
+/// Stays the steady 30 dB (held at its mean beside the loud one, the faint one hummed at 35).
 #[test]
 fn flights_are_heard_while_they_pass() {
     use crate::aircraft::FlightPasses;
@@ -462,7 +462,7 @@ fn flights_are_heard_while_they_pass() {
 }
 
 /// Consecutive weather states whose every line stays within the spread take their mean (the
-/// period's energy kept); a line apart by more keeps its states apart from there, in every layer.
+/// Period's energy kept); a line apart by more keeps its states apart from there, in every layer.
 #[test]
 fn close_weather_states_merge_and_keep_their_energy() {
     let line = |means: [f64; WEATHER_STATES]| Line {
@@ -501,4 +501,54 @@ fn close_weather_states_merge_and_keep_their_energy() {
     let before = apart[0].0[0].means;
     merge_close_states(&mut apart, 1.2);
     assert_eq!(apart[0].0[0].means, before);
+}
+
+/// Steady intensity 1000 plus a moving layer adding 59.2537251772887 half the
+/// Time must match the release's bin-walk boundary comparison (30.1 dB at all four percentiles).
+#[test]
+fn steady_floor_plus_moving_layer_matches_release_bin_boundary() {
+    let event_intensity = 59.253_725_177_288_7;
+    let event_mean = 0.5 * event_intensity;
+    let moving_line = Line {
+        key: 1,
+        energy: [event_mean; PERIODS],
+        means: [[event_mean; WEATHER_STATES]; PERIODS],
+        lambda: [f64::INFINITY; PERIODS],
+        profile: None,
+        duty: Some([0.5; PERIODS]),
+        passing: None,
+    };
+    let (_, whole) = layered_distributions(
+        &[(&[], [1000.0; PERIODS]), (&[moving_line], [0.0; PERIODS])],
+        Resolution::CLICK,
+    );
+    let pct = Percentiles::of(&whole);
+    let round_tenth = |v: f64| (v * 10.0).round() / 10.0;
+    let printed = [
+        round_tenth(pct.l5[0]),
+        round_tenth(pct.l10[0]),
+        round_tenth(pct.l50[0]),
+        round_tenth(pct.l90[0]),
+    ];
+    assert_eq!(
+        printed,
+        [30.1, 30.1, 30.1, 30.1],
+        "steady 1000 + moving {event_intensity} (50% duty) must print [30.1; 4], got {printed:?} (raw {:?})",
+        [pct.l5[0], pct.l10[0], pct.l50[0], pct.l90[0]]
+    );
+}
+
+/// A single steady intensity 1035.1421666793424 across ten identical weather
+/// States must match the release's 10 x 0.1 accumulation order (30.2 dB printed).
+#[test]
+fn ten_equal_weather_states_match_release_rounding_boundary() {
+    let intensity = 1_035.142_166_679_342_4;
+    let dist = distributions_of(&[], [intensity; PERIODS], Resolution::CLICK);
+    let pct = Percentiles::of(&dist);
+    let printed = (pct.l50[0] * 10.0).round() / 10.0;
+    assert_eq!(
+        printed, 30.2,
+        "ten identical weather states at {intensity} must print 30.2, got {printed} (raw {:.15})",
+        pct.l50[0]
+    );
 }

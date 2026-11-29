@@ -230,6 +230,15 @@ fn load_tiles(
     Ok(tiles)
 }
 
+/// Valid heatmap tile zoom range for 200 m outdoor surroundings (shared with the server's
+/// `SURROUNDINGS_MIN_ZOOM..=SURROUNDINGS_MAX_ZOOM`). The world is painted at z13 (~9.5 m/pixel at
+/// the equator, ~6 m at 50 deg N); z12 (~19.1 m/pixel at the equator, ~12 m at 50 deg N) is
+/// accepted as the coarsest pyramid zoom compatible with z12 manifests.
+pub const SURROUNDINGS_MIN_ZOOM: u8 = 12;
+pub const SURROUNDINGS_MAX_ZOOM: u8 = 13;
+/// Default surroundings archive zoom when `--surroundings-zoom` is omitted.
+pub const SURROUNDINGS_DEFAULT_ZOOM: u8 = SURROUNDINGS_MAX_ZOOM;
+
 /// Computes the 200 m outdoor ring-weighted surroundings mean around `enclosing` (its exterior and
 /// courtyard boundaries, even if the building has zero exposed receivers) or around the frame
 /// origin for an outdoor click. Returns `Ok(None)` when neither quantity covers at least half of
@@ -240,7 +249,7 @@ pub fn compute(
     enclosing: Option<&Footprint>,
     archives: &SurroundingsArchives,
 ) -> Result<Option<Surroundings>, String> {
-    if archives.zoom < 12 || archives.zoom > 15 {
+    if archives.zoom < SURROUNDINGS_MIN_ZOOM || archives.zoom > SURROUNDINGS_MAX_ZOOM {
         return Err(format!("unsupported surroundings zoom {}", archives.zoom));
     }
     let boundary = Boundary::of(enclosing);
@@ -411,5 +420,38 @@ mod tests {
         // Silence counts as assessed (0.0 mean, 100% coverage).
         let silent_sums = [0.0; RINGS];
         assert_eq!(finish_quantity(&outdoor, &outdoor, &silent_sums), Some(0.0));
+    }
+
+    #[test]
+    fn zoom_boundaries_accept_12_and_13_and_refuse_11_and_14() {
+        let tile = tiles::geo::TileId { x: 2212, y: 1387 };
+        let frame = LocalFrame::at(tile.centre());
+        let obstacles = Scene::new(frame);
+        let missing = std::path::PathBuf::from("/nonexistent/surroundings-zoom-test.pmtiles");
+        for zoom in [12u8, 13u8] {
+            let archives = SurroundingsArchives {
+                zoom,
+                nden: missing.clone(),
+                lden: None,
+            };
+            assert_eq!(
+                compute(&frame, &obstacles, None, &archives),
+                Ok(None),
+                "zoom {zoom} must be accepted"
+            );
+        }
+        for zoom in [11u8, 14u8] {
+            let archives = SurroundingsArchives {
+                zoom,
+                nden: missing.clone(),
+                lden: None,
+            };
+            let err = compute(&frame, &obstacles, None, &archives)
+                .expect_err(&format!("zoom {zoom} must be refused"));
+            assert!(
+                err.contains(&format!("unsupported surroundings zoom {zoom}")),
+                "unexpected error for zoom {zoom}: {err}"
+            );
+        }
     }
 }

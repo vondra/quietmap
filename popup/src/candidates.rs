@@ -202,35 +202,6 @@ impl Candidate {
         received_energy_bound(&source.energy, self.spread(), distance_m, receiver_bound)
     }
 
-    /// Distance, bound and order for a receiver at `receiver` (click metres); `false` when the
-    /// piece lies beyond the reach.
-    pub fn bound_at(
-        &mut self,
-        receiver: [f64; 2],
-        source: &SourceAttribute,
-        receiver_bound: &ReceiverBound,
-    ) -> bool {
-        self.distance_m = self.distance_from(receiver);
-        self.bound = self.bound_at_distance(self.distance_m, source, receiver_bound);
-        self.order = lden_energy(&self.bound);
-        self.distance_m <= GROUND_REACH_M
-    }
-
-    /// Conservative lower-bound distance from the piece's AABB to the receiver box `[low, high]`
-    /// (guaranteed `<= distance_from(r)` for every `r` in `[low, high]`).
-    pub fn box_gap_from(&self, low: [f64; 2], high: [f64; 2]) -> f64 {
-        let [a, b] = self.ends_m;
-        let gap = |axis: usize| {
-            let (c_min, c_max) = if self.line {
-                (a[axis].min(b[axis]), a[axis].max(b[axis]))
-            } else {
-                (a[axis], a[axis])
-            };
-            (low[axis] - c_max).max(c_min - high[axis]).max(0.0)
-        };
-        gap(0).hypot(gap(1))
-    }
-
     /// The farthest any receiver can find the piece [`loud`]: its bound at the largest gain a
     /// receiver can have (the ground's and the reflection's) reaches the edge, at most
     /// [`GROUND_REACH_M`].
@@ -408,15 +379,11 @@ fn collect_target(
                 distance_m: near,
                 bound: [0.0; PERIODS],
             };
-            match target {
-                CollectTarget::Point(receiver) => {
-                    candidate.bound_at(receiver, source, receiver_bound);
-                }
-                CollectTarget::Box(_, _) => {
-                    candidate.bound = candidate.bound_at_distance(near, source, receiver_bound);
-                    candidate.order = lden_energy(&candidate.bound);
-                }
-            }
+            // Both targets already computed the bounding distance (`near`: exact point-to-segment
+            // distance for `Point`, conservative box-to-segment AABB gap for `Box`); reuse it
+            // directly instead of projecting the segment again.
+            candidate.bound = candidate.bound_at_distance(near, source, receiver_bound);
+            candidate.order = lden_energy(&candidate.bound);
             Ok(Some(candidate))
         })
         .filter_map(Result::transpose)

@@ -166,65 +166,85 @@ fn loudness_shares_inner(
     let shapes: Vec<Vec<Option<Shape>>> = (0..PERIODS)
         .map(|period| lines.iter().map(|line| line.shape(period, 1.0)).collect())
         .collect();
-    let run_task = |task: usize| -> Vec<f64> {
-        let (period, state) = (task / WEATHER_STATES, task % WEATHER_STATES);
-        let weight = PERIOD_HOURS[period] / 24.0 / WEATHER_STATES as f64;
+    let mut tasks: Vec<(usize, Vec<f64>)> = Vec::with_capacity(PERIODS * WEATHER_STATES);
+    let mut task_of = [[0usize; WEATHER_STATES]; PERIODS];
+    let mut state_means_buf = Vec::with_capacity(lines.len());
+    for period in 0..PERIODS {
+        let period_start = tasks.len();
+        for (state, slot) in task_of[period].iter_mut().enumerate() {
+            state_means_buf.clear();
+            state_means_buf.extend(means[period].iter().map(|m| m[state]));
+            if let Some(offset) = tasks[period_start..]
+                .iter()
+                .position(|(_, m)| m == &state_means_buf)
+            {
+                *slot = period_start + offset;
+            } else {
+                *slot = tasks.len();
+                tasks.push((period, state_means_buf.clone()));
+            }
+        }
+    }
+    let factors = vec![1.0; lines.len()];
+    let run_task = |(period, state_means): &(usize, Vec<f64>)| -> Vec<f64> {
         moment_shares(
-            (lines, &means[period], owners),
-            &shapes[period],
+            (lines, state_means, &factors, owners),
+            &shapes[*period],
             steady,
-            &curves[period],
-            (period, state),
+            &curves[*period],
+            *period,
             bin_db,
         )
-        .into_iter()
-        .map(|share| weight * share)
-        .collect()
     };
-    let parts: Vec<Vec<f64>> = if parallel {
-        (0..PERIODS * WEATHER_STATES)
-            .into_par_iter()
-            .map(run_task)
-            .collect()
+    let unique_parts: Vec<Vec<f64>> = if parallel {
+        tasks.par_iter().map(run_task).collect()
     } else {
-        (0..PERIODS * WEATHER_STATES).map(run_task).collect()
+        tasks.iter().map(run_task).collect()
     };
     (0..steady.len())
-        .map(|owner| parts.iter().map(|part| part[owner]).sum())
+        .map(|owner| {
+            let mut total = 0.0;
+            for (period, state_tasks) in task_of.iter().enumerate() {
+                let weight = PERIOD_HOURS[period] / 24.0 / WEATHER_STATES as f64;
+                for &task_idx in state_tasks {
+                    total += weight * unique_parts[task_idx][owner];
+                }
+            }
+            total
+        })
         .collect()
 }
 
-/// The owners' loudness over the moments of one weather `state` of `period`, the lines' `shapes`
+/// The owners' loudness over the moments of one weather state of `period`, the lines' `shapes`
 /// then.
 fn moment_shares(
-    (lines, means, owners): (&[Line], &[[f64; WEATHER_STATES]], &[usize]),
+    (lines, state_means, factors, owners): (&[Line], &[f64], &[f64], &[usize]),
     shapes: &[Option<Shape>],
     steady: &[[f64; PERIODS]],
     curve: &Curve,
-    (period, state): (usize, usize),
+    period: usize,
     bin_db: f64,
 ) -> Vec<f64> {
     let total_steady: f64 = steady.iter().map(|energy| energy[period]).sum();
-    let state_means: Vec<f64> = means.iter().map(|means| means[state]).collect();
-    let factors = vec![1.0; lines.len()];
-    let moment = moment(
-        lines,
-        shapes,
-        (&state_means, &factors),
-        total_steady,
-        period,
-    );
+    let moment = moment(lines, shapes, (state_means, factors), total_steady, period);
     // Forward: the moments before each moving line, from what holds steady.
-    let mut silence = Distribution::empty(bin_db);
-    silence.silent = 1.0;
-    let mut before = vec![silence.over(moment.floor)];
-    for &(_, values, mean) in &moment.moving {
-        let next = before[before.len() - 1].with_line((values, mean));
-        before.push(next);
+    let mut before = Vec::with_capacity(moment.moving.len() + 1);
+    before.push(Distribution::steady(bin_db, moment.floor));
+    if let Some((&(_, values, mean), rest)) = moment.moving.split_first() {
+        before.push(Distribution::from_steady_and_line(
+            bin_db,
+            moment.floor,
+            (values, mean),
+        ));
+        for &(_, values, mean) in rest {
+            let next = before[before.len() - 1].with_line((values, mean));
+            before.push(next);
+        }
     }
     // The loudness per energy at the end, by its bin; silence makes none.
     let penalty = PERIOD_PENALTY_DB[period];
-    let bins = silence.bin_count();
+    let bins = before[0].bin_count();
+    let has_silence = before[0].silent > 0.0;
     let mut after = vec![0.0; bins];
     let mut after_silent = 0.0;
     let mut per_energy_mean = 0.0;
@@ -254,11 +274,13 @@ fn moment_shares(
             next[bin] = expected;
             own += share * owned;
         }
-        let (expected_silent, owned_silent) = step(0.0);
-        own += prefix.silent * owned_silent;
+        if has_silence {
+            let (expected_silent, owned_silent) = step(0.0);
+            own += prefix.silent * owned_silent;
+            after_silent = expected_silent;
+        }
         shares[owners[line]] += own;
         std::mem::swap(&mut after, &mut next);
-        after_silent = expected_silent;
     }
     for (owner, energy) in steady.iter().enumerate() {
         shares[owner] += energy[period] * per_energy_mean;

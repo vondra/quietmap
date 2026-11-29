@@ -225,11 +225,12 @@ pub(super) fn lambda(
     per_hour.map(|passes| passes / 3_600.0 / speed_m_s * slant_distance_m.max(DISTANCE_MIN_M))
 }
 
-/// How `contributor` is heard, from its display fields: its passes, or its events (church bells
-/// ringing), per hour; `None` for a steady source.
-pub fn passes_at(
+/// How `contributor` is heard from its display fields and already-parsed `passes`: its passes, or
+/// its events (church bells ringing), per hour; `None` for a steady source.
+pub fn passes_at_with(
     contributor: &crate::update::Contributor,
     fields: &serde_json::Value,
+    passes: &Passes,
 ) -> Option<Heard> {
     if let Some(per_hour) = events_per_hour(fields) {
         return Some(Heard {
@@ -237,12 +238,21 @@ pub fn passes_at(
             steady: false,
         });
     }
-    let (per_hour, speed, _) =
-        Passes::read(contributor.layer, fields).traffic(contributor.energy)?;
+    let (per_hour, speed, _) = passes.traffic(contributor.energy)?;
     Some(Heard {
         per_hour,
         steady: lambda(per_hour, speed, contributor.slant_distance_m)[0] >= STEADY_LAMBDA,
     })
+}
+
+/// How `contributor` is heard, from its display fields: its passes, or its events (church bells
+/// ringing), per hour; `None` for a steady source.
+pub fn passes_at(
+    contributor: &crate::update::Contributor,
+    fields: &serde_json::Value,
+) -> Option<Heard> {
+    let passes = Passes::read(contributor.layer, fields);
+    passes_at_with(contributor, fields, &passes)
 }
 
 /// A period's hours in groups of `groups` (`None`: every hour apart) and how many there are: one
