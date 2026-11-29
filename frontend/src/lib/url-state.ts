@@ -28,6 +28,8 @@ export interface UrlState extends MapCamera {
   metric: Metric
   quietClusters: boolean
   quietThreshold: number
+  /** The heatmap shows each place's surroundings instead of its own level. */
+  surroundings: boolean
   detailPosition: Position | null
   basemap: BasemapId
   heatmapLayers: Record<string, boolean>
@@ -115,7 +117,7 @@ export function parseHash(hash = window.location.hash): UrlState {
     zoom: Math.max(0, Math.min(16, number(p.get('z'), view.zoom, -Infinity, Infinity))),
     bearing: number(p.get('b'), 0, -180, 180), pitch: number(p.get('p'), 0, 0, 60),
     padding: { top: number(padding[0], 0, 0, 1), right: number(padding[1], 0, 0, 1), bottom: number(padding[2], 0, 0, 1), left: number(padding[3], 0, 0, 1) },
-    metric, quietClusters: p.get('qc') === '1',
+    metric, quietClusters: p.get('qc') === '1', surroundings: p.get('sur') === '1',
     quietThreshold: QUIET_THRESHOLDS[metric].reduce((best, t) => distance(t) < distance(best) ? t : best),
     detailPosition,
     basemap: p.get('bm') === 'terrain' ? 'terrain' : p.get('bm') === 'satellite' ? 'satellite' : DEFAULT_BASEMAP,
@@ -142,6 +144,7 @@ export function buildHash(s: UrlState): string {
   if (Object.values(s.padding).some(value => value !== 0)) parts.push(`pad=${[s.padding.top, s.padding.right, s.padding.bottom, s.padding.left].map(value => value.toFixed(6)).join(',')}`)
   if (s.metric === 'lden') add('m', 'lden')
   if (s.quietClusters) add('qc', 1)
+  if (s.surroundings) add('sur', 1)
   if (s.quietThreshold !== QUIET_THRESHOLD_DEFAULT[s.metric]) add('qt', s.quietThreshold)
   if (s.detailPosition) parts.push(`d=${positionText(s.detailPosition)}`)
   if (s.basemap !== DEFAULT_BASEMAP) add('bm', s.basemap)

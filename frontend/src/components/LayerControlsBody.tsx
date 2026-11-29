@@ -1,5 +1,6 @@
 // The layer controls, shared by the desktop ControlCard and the phone LayersPanel: the noise layers,
-// the overlays (quiet zones, places to stay), and under Advanced the quantity shown and the data layers.
+// the switches over them (surroundings, quiet zones, places to stay), and under Advanced the quantity
+// shown and the data layers.
 import DataLayersSection, { type DataLayersSectionProps } from './DataLayersSection'
 import OverlayControls, { type OverlayControlsProps } from './OverlayControls'
 import SourceToggles from './SourceToggles'
@@ -23,6 +24,7 @@ export default function LayerControlsBody({
   return (
     <>
       <SourceToggles
+        resting={overlays.surroundings}
         heatmapLayers={heatmapLayers}
         onHeatmapLayersChange={onHeatmapLayersChange}
       />

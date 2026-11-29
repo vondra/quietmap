@@ -18,7 +18,7 @@ use crate::points::PointPainter;
 use crate::quiet::QuietBlocks;
 use crate::square::Square;
 use physics::bands::{energy, lden_energy};
-use popup::obstacles::{BuildingParts, Footprint};
+use popup::obstacles::Footprint;
 use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -34,39 +34,20 @@ pub(crate) fn building_pixels(
     n: usize,
     indoor: Vec<(usize, u64)>,
 ) -> Vec<BuildingPixels> {
-    let mut by_record = HashMap::<u64, Vec<usize>>::new();
-    for (pixel, id) in indoor {
-        by_record.entry(id).or_default().push(pixel);
-    }
-    let mut records: Vec<_> = by_record.into_iter().collect();
-    records.sort_unstable_by_key(|(id, _)| *id);
-    records
-        .into_par_iter()
-        .flat_map_iter(|(id, pixels)| {
-            let parts = match square.obstacles.building_parts(id) {
-                BuildingParts::One(footprint) => return vec![BuildingPixels { footprint, pixels }],
-                BuildingParts::Locate(parts) => parts,
-            };
-            let mut by_part = vec![Vec::new(); parts.len()];
-            for pixel in pixels {
-                let point = metres_at(
-                    square,
-                    n,
-                    (pixel % n) as f64 + 0.5,
-                    (pixel / n) as f64 + 0.5,
-                );
-                if let Some(index) = square.obstacles.part_at_indoor_point(&parts, point) {
-                    by_part[index].push(pixel);
-                }
-            }
-            parts
-                .into_iter()
-                .zip(by_part)
-                .filter(|(_, pixels)| !pixels.is_empty())
-                .map(|(footprint, pixels)| BuildingPixels { footprint, pixels })
-                .collect()
-        })
-        .collect()
+    let centre = |pixel: usize| {
+        metres_at(
+            square,
+            n,
+            (pixel % n) as f64 + 0.5,
+            (pixel / n) as f64 + 0.5,
+        )
+    };
+    (square
+        .obstacles
+        .buildings_of_indoor_points(indoor, &centre)
+        .into_iter())
+    .map(|(footprint, pixels)| BuildingPixels { footprint, pixels })
+    .collect()
 }
 
 /// A façade receiver to paint: its building, its point, the wall length it stands for (m), the

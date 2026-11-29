@@ -8,10 +8,20 @@
 //   5 writes a line that is no update, then hangs until killed
 //   6 streams a partial and final update, writes a warning on stderr, and exits cleanly
 // With FAKE_POPUP_SPAWN_LOG set, every start appends its --lat to that file.
+// As `qm-popup surroundings-tile`: --x 7 writes nothing (a tile with no level), --x 9 fails on
+// stderr with exit code 1; any other tile prints its arguments.
 import { appendFileSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
 const value = (key: string) => argv[argv.indexOf(`--${key}`) + 1]
+if (argv[0] === 'surroundings-tile') {
+  if (value('x') === '9') {
+    process.stderr.write('/prepared-release/2026 is not a complete release\n')
+    process.exit(1)
+  }
+  if (value('x') !== '7') process.stdout.write(JSON.stringify(argv))
+  process.exit(0)
+}
 const lat = Number(value('lat'))
 const lon = Number(value('lon'))
 

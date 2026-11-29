@@ -3,10 +3,8 @@
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
 import { Compression, type PMTiles, type RangeResponse } from 'pmtiles'
-import { parseTileParams } from './heatmap-shared.ts'
+import { BUILD_ID, TILE_ROUTE_OPTIONS, parseTileParams, sendTile } from './heatmap-shared.ts'
 import { openArchiveServedAsStored } from './pmtiles-file.ts'
-
-const BUILD_ID = /^b\d+$/
 
 // Retain parsed directories for up to 32 immutable layer archives, 100 directories each.
 const ARCHIVE_CACHE_MAX = 32
@@ -49,20 +47,7 @@ export async function heatmapPmtilesRoutes(app: FastifyInstance, { tilesDir }: {
 
   app.get<{ Params: { build: string; layer: string; z: string; x: string; y: string } }>(
     '/api/tiles/:build/:layer/:z/:x/:y.bin',
-    // Bodies are already Brotli (served with Content-Encoding: br) — opt out of
-    // @fastify/compress so it doesn't re-compress incompressible bytes.
-    // CORS on EVERY response (hits, misses, errors): tiles are public,
-    // immutable, cookie-less bytes — `*` is the correct scope.
-    {
-      compress: false,
-      onSend: async (_req, reply, payload) => {
-        reply.header('Access-Control-Allow-Origin', '*')
-        // Without this the browser hides the detailed cross-origin resource
-        // timing (phase breakdown, transferSize; total duration stays visible).
-        reply.header('Timing-Allow-Origin', '*')
-        return payload
-      },
-    },
+    TILE_ROUTE_OPTIONS,
     async (req, reply) => {
       if (!BUILD_ID.test(req.params.build)) return reply.code(404).send('unknown build')
       const parsed = parseTileParams(req.params)
@@ -82,20 +67,7 @@ export async function heatmapPmtilesRoutes(app: FastifyInstance, { tilesDir }: {
         return reply.code(500).send('archive read failed')
       }
 
-      // Published generations are immutable → cache the miss as hard as the hit.
-      reply.header('Cache-Control', 'public, max-age=31536000, immutable')
-      // "No tile" is 200 + empty body, NOT 204: CDNs do not cache 204s by
-      // default, so every unpainted tile would round-trip to the origin for
-      // every visitor forever. The decoder maps an empty body to a tile whose
-      // every cell is not assessed — never to silence.
-      if (tile === undefined) return reply.send(Buffer.alloc(0))
-      // application/octet-stream — the body is a custom binary format (HM3),
-      // stored as a whole-file Brotli stream; declare it so the browser
-      // decompresses natively. Set AFTER the empty-body return so a miss
-      // carries no encoding (an empty stream is not valid Brotli).
-      reply.header('Content-Type', 'application/octet-stream')
-      reply.header('Content-Encoding', 'br')
-      return reply.send(Buffer.from(tile.data))
+      return sendTile(reply, tile?.data && new Uint8Array(tile.data))
     },
   )
 }

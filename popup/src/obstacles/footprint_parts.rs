@@ -2,6 +2,8 @@
 
 use super::{Footprint, FootprintRing, Scene, WORLD_STEPS};
 use crate::selection::SplitMix;
+use rayon::prelude::*;
+use std::collections::HashMap;
 use tiles::geo::{GlobalSteps, LocalFrame, Mercator};
 use tiles::obstacles::OutlineKind;
 
@@ -132,6 +134,41 @@ impl Scene<'_> {
                 })
             });
         owner.is_some_and(|part| part.rings[0] == *target)
+    }
+
+    /// Indoor points (`indoor`: each one's index and the id of the record it stands in, `point_of`
+    /// its place in scene metres) by the building each stands in, records by id and a record's
+    /// exteriors in their order: one physical exterior a building, even when the input names
+    /// several together. A point in none of its record's exteriors is left out.
+    pub fn buildings_of_indoor_points(
+        &self,
+        indoor: Vec<(usize, u64)>,
+        point_of: &(dyn Fn(usize) -> [f64; 2] + Sync),
+    ) -> Vec<(Footprint, Vec<usize>)> {
+        let mut by_record = HashMap::<u64, Vec<usize>>::new();
+        for (index, id) in indoor {
+            by_record.entry(id).or_default().push(index);
+        }
+        let mut records: Vec<_> = by_record.into_iter().collect();
+        records.sort_unstable_by_key(|(id, _)| *id);
+        records
+            .into_par_iter()
+            .flat_map_iter(|(id, points)| {
+                let parts = match self.building_parts(id) {
+                    BuildingParts::One(footprint) => return vec![(footprint, points)],
+                    BuildingParts::Locate(parts) => parts,
+                };
+                let mut by_part = vec![Vec::new(); parts.len()];
+                for index in points {
+                    if let Some(part) = self.part_at_indoor_point(&parts, point_of(index)) {
+                        by_part[part].push(index);
+                    }
+                }
+                (parts.into_iter().zip(by_part))
+                    .filter(|(_, points)| !points.is_empty())
+                    .collect()
+            })
+            .collect()
     }
 
     /// The containing exterior of a point already classified indoors under this record's ID.

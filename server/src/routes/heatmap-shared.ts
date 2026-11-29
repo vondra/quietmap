@@ -1,6 +1,8 @@
 // Shared validation for the heatmap tile routes (heatmap-pmtiles.ts, heatmap-manifest.ts): one
 // layer allowlist and one z/x/y bound, so the two can never drift apart.
 
+import type { FastifyReply, FastifyRequest } from 'fastify'
+
 // The world is painted once at WORLD_BASE_ZOOM (512-px tiles); every zoom
 // below it is a pyramid level of that same paint, down to z2. Moving the base
 // zoom means repainting the whole world — an owner decision, never a
@@ -23,6 +25,38 @@ export const ALLOWED_LAYERS = new Set<string>([...NDEN_LAYERS, ...LDEN_LAYERS])
 
 /** The manifest naming the published archives, inside the tiles directory. */
 export const MANIFEST_FILENAME = 'current.json'
+
+/** A published generation of the archives, as a tile's address names it. */
+export const BUILD_ID = /^b\d+$/
+
+/** Every tile route's options. Bodies are already Brotli (served with Content-Encoding: br): opt
+ *  out of @fastify/compress so it doesn't re-compress incompressible bytes. CORS on EVERY response
+ *  (hits, misses, errors): tiles are public, immutable, cookie-less bytes, `*` is the correct
+ *  scope; without Timing-Allow-Origin the browser hides the detailed cross-origin resource timing
+ *  (phase breakdown, transferSize; total duration stays visible). */
+export const TILE_ROUTE_OPTIONS = {
+  compress: false,
+  onSend: async (_request: FastifyRequest, reply: FastifyReply, payload: unknown) => {
+    reply.header('Access-Control-Allow-Origin', '*')
+    reply.header('Timing-Allow-Origin', '*')
+    return payload
+  },
+} as const
+
+/** Sends a tile, or the fact that there is none. Published generations are immutable, so an
+ *  archive's miss is cached as hard as its hit. "No tile" is 200 + empty body, NOT 204:
+ *  CDNs do not cache 204s by default, so every unpainted tile would round-trip to the origin for
+ *  every visitor forever; the decoder maps an empty body to a tile whose every cell is not
+ *  assessed, never to silence. The body is a custom binary format (HM3) stored as a whole-file
+ *  Brotli stream, declared so the browser decompresses natively; a miss carries no encoding (an
+ *  empty stream is not valid Brotli). */
+export function sendTile(reply: FastifyReply, stream: Uint8Array | undefined, cacheControl = 'public, max-age=31536000, immutable'): FastifyReply {
+  reply.header('Cache-Control', cacheControl)
+  if (stream === undefined) return reply.send(Buffer.alloc(0))
+  reply.header('Content-Type', 'application/octet-stream')
+  reply.header('Content-Encoding', 'br')
+  return reply.send(Buffer.from(stream))
+}
 
 export interface TileParams {
   layer: string

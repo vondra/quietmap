@@ -146,6 +146,14 @@ pub fn write_pmtiles_v3(path: &std::path::Path, mut tiles: Vec<(u64, Vec<u8>)>) 
     put_u64(&mut header, 56, 127 + dir.len() as u64);
     put_u64(&mut header, 64, data_blob.len() as u64);
     header[97] = 1;
+    // The zooms held: a tile's id counts the tiles of the zooms above it, (4^z - 1) / 3 of them.
+    let zoom_of = |id: u64| {
+        (0..32u8)
+            .rfind(|&z| (4u64.pow(u32::from(z)) - 1) / 3 <= id)
+            .unwrap()
+    };
+    header[100] = tiles.iter().map(|(id, _)| zoom_of(*id)).min().unwrap_or(0);
+    header[101] = tiles.iter().map(|(id, _)| zoom_of(*id)).max().unwrap_or(0);
 
     let mut file = Vec::with_capacity(127 + dir.len() + data_blob.len());
     file.extend_from_slice(&header);

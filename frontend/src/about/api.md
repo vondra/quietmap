@@ -64,6 +64,8 @@ At zoom 13 the Rome coordinate above is in tile `13/4380/3044`, column 13, row 5
 
 At a building both give the mean across its exposed façades; a tile [painted before that change](/about/the-noise-map#how-it-is-painted) still holds the building's loudest façade.
 
+The layers `surroundings` (sone) and `lden-surroundings` (decibels) hold, in the same format and under the build of `total` or `lden-total`, the 200 m surroundings at each cell's centre: the `surroundings` a request for that point answers, and at a building's cells the building's. They are computed on request from the total's tiles, so the first request for a tile takes about a second; a tile is cached for a day. Below the manifest's `zoom` they are the same ring mean over that zoom's cells, with buildings among them.
+
 <details>
 <summary>Tile binary format (HM3 v7 and HMD v1)</summary>
 

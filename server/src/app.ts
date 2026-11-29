@@ -16,6 +16,7 @@ import { heatmapPmtilesRoutes } from './routes/heatmap-pmtiles.ts'
 import { heatmapManifestRoutes } from './routes/heatmap-manifest.ts'
 import { basemapRoutes } from './routes/basemap.ts'
 import { rasterRoutes } from './routes/raster.ts'
+import { surroundingsTilesRoutes } from './routes/surroundings-tiles.ts'
 import { sourceOutlineRoutes } from './routes/source-outline.ts'
 import { stayRoutes } from './routes/stay.ts'
 import { accountRoutes } from './routes/account.ts'
@@ -91,6 +92,7 @@ export async function buildApp(
   await app.register(searchRoutes, { photonUrl: config.photonUrl })
   await app.register(isochronRoutes, { valhallaUrl: config.valhallaUrl })
   await app.register(heatmapPmtilesRoutes, { tilesDir: config.tilesDir })
+  await app.register(surroundingsTilesRoutes, { popupBin: config.popupBin, preparedDir: config.preparedDir, year: config.years[0], tilesDir: config.tilesDir })
   await app.register(heatmapManifestRoutes, { tilesDir: config.tilesDir, expectedYear: config.years[0] })
   await app.register(basemapRoutes, { basemapDir: config.basemapDir })
   await app.register(rasterRoutes, { rasterBin: config.rasterBin, preparedDir: config.preparedDir, year: config.years[0] })

@@ -1,6 +1,6 @@
-// The overlay switches: the quiet zones with their threshold slider, and the places to stay with
-// the stay they are searched for.
-import { BedDouble, TreePine } from 'lucide-react'
+// The switches over the noise layers: the surroundings in the heatmap's place, the quiet zones with
+// their threshold slider, and the places to stay with the stay they are searched for.
+import { BedDouble, Radius, TreePine } from 'lucide-react'
 import { QUIET_THRESHOLDS } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
 import type { StaySearch } from '../lib/stays'
@@ -11,6 +11,8 @@ import { Switch } from './ui/switch'
 export interface OverlayControlsProps {
   /** The quantity shown: the quiet threshold is in its unit. */
   metric: Metric
+  surroundings: boolean
+  onSurroundingsChange: (on: boolean) => void
   quietClustersEnabled: boolean
   onQuietClustersChange: (enabled: boolean) => void
   quietThreshold: number
@@ -60,12 +62,19 @@ function LoudnessSlider({ metric, value, onChange, testId }: {
 }
 
 export default function OverlayControls({
-  metric, quietClustersEnabled, onQuietClustersChange,
+  metric, surroundings, onSurroundingsChange, quietClustersEnabled, onQuietClustersChange,
   quietThreshold, onQuietThresholdChange,
   staysOn, onStaysChange, staySearch, onStaySearchChange, stayMaxPrice, onStayMaxPriceChange, reachLabel, onClearReach,
 }: OverlayControlsProps) {
   return (
     <div>
+      <ToggleRow
+        active={surroundings}
+        icon={<Radius className="size-4" />}
+        label="Surroundings (200 m)"
+        tooltip="Colour each place by the noise around it: the mean of the outdoor levels within 200 m, the nearest counting most, as a click shows it"
+        onClick={() => onSurroundingsChange(!surroundings)}
+      />
       <ToggleRow
         active={quietClustersEnabled}
         icon={<TreePine className="size-4" />}

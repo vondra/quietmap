@@ -178,7 +178,8 @@ export async function loadTileProgressively(
   // The race guarantees the preview here (transparent fallback is defensive).
   const data: HeatTile = { image: previewImage ?? new ImageData(TILE_PX, TILE_PX), abortRefine: abortTail }
   void sharp.then(async () => {
-    if (ctl.signal.aborted) return
+    // A tile that failed keeps its preview: only one without levels is cleared.
+    if (ctl.signal.aborted || failure !== null) return
     previewCtl.abort()
     data.image = tile ? await composeOffThread(tile.cells, tile.metric, TILE_PX, TILE_PX) : new ImageData(TILE_PX, TILE_PX)
     if (!ctl.signal.aborted) onRefined()

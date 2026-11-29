@@ -201,7 +201,8 @@ building level. No indoor attenuation is applied.
 Every click also shows **Surroundings (200 m)**: the outdoor noise within 200 m of the clicked point
 — or of the building's boundary, courtyards included — with all buildings masked out, weighted more
 heavily close by and falling linearly to zero at 200 m. A building with no exposed façade still
-shows its surroundings.
+shows its surroundings. **Surroundings (200 m)** in the layers puts the same number on the
+[map](/about/the-noise-map#how-it-is-painted), at every place at once.
 
 <details>
 <summary>How the building mean and surroundings are computed</summary>
@@ -474,7 +475,8 @@ legal noise map or a property certificate.
 - `building.rs`: a point inside a building, anchored to its physical exterior with its exposed
   façade receivers and own-plant exclusions.
 - `surroundings.rs`, `tiles/src/hm3.rs`, `tiles/src/pmtiles.rs`: 200 m outdoor ring-weighted
-  surroundings read from the served HM3/HMD tile archives.
+  surroundings read from the served HM3/HMD tile archives; `surroundings/click.rs` around a click or
+  its building, `surroundings/tile.rs` at every pixel of a tile of the surroundings map.
 - `obstacles/reflection.rs`, `obstacles/reflection_coverage.rs`: the same covered area for the popup
   and the painter, tabulated only where the bounds of tall footprints and reachable receiver windows
   intersect; `physics/src/reflection.rs` turns its share into the receiver bonus.

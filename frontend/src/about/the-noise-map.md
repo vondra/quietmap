@@ -191,6 +191,15 @@ it is repainted. Quiet zones and the
 places-to-stay noise filter read the painted map colour; outdoor surroundings mask buildings out and
 read the outdoor cells directly.
 
+**Surroundings (200 m)** in the layers colours each place by the noise around it instead of the
+noise at it: the mean of the outdoor levels within 200 m, the nearest counting most, the number a
+click there shows as its surroundings. A house on a quiet street 150 m from a motorway is quiet at
+its door and louder in its surroundings, and the two maps show which is which. A building is one
+colour, its surroundings measured from its walls. This map is not painted ahead: each tile is
+computed from the painted one and the buildings when you first look at it, which takes about a
+second. Zoomed out, where a pixel is wider than a house, it is the same mean over the pixels shown
+there, buildings among them.
+
 <details>
 <summary>How a tile is painted</summary>
 

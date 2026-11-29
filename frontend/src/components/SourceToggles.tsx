@@ -23,6 +23,8 @@ const LAYER_ROWS: LayerRow[] = [
 ]
 
 interface SourceTogglesProps {
+  /** The map shows the surroundings, which are of every layer together: the switches rest. */
+  resting: boolean
   heatmapLayers: Record<string, boolean>
   onHeatmapLayersChange: (layers: Record<string, boolean>) => void
 }
@@ -33,20 +35,21 @@ function toggled(layers: Record<string, boolean>, id: HeatmapLayer): Record<stri
 }
 
 export default function SourceToggles({
-  heatmapLayers, onHeatmapLayersChange,
+  resting, heatmapLayers, onHeatmapLayersChange,
 }: SourceTogglesProps) {
   return (
     <div data-testid="layers-panel">
       {LAYER_ROWS.map(row => {
-        const active = !!heatmapLayers[row.id]
+        const active = resting || !!heatmapLayers[row.id]
         return (
           <button
             key={row.id}
             onClick={() => onHeatmapLayersChange(toggled(heatmapLayers, row.id))}
-            title={row.tooltip}
+            disabled={resting}
+            title={resting ? 'The surroundings are of every layer together' : row.tooltip}
             aria-pressed={active}
             data-testid={`layer-${row.id}`}
-            className="flex w-full items-center gap-2.5 py-1.5 px-1 rounded-lg hover:bg-accent transition-colors cursor-pointer"
+            className="flex w-full items-center gap-2.5 py-1.5 px-1 rounded-lg hover:bg-accent transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
           >
             <span className={active ? 'text-foreground' : 'text-muted-foreground'}>{row.icon}</span>
             <span className={`flex-1 text-left text-sm ${active ? 'text-foreground' : 'text-muted-foreground'}`}>{row.label}</span>

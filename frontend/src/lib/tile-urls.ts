@@ -34,7 +34,7 @@ export type HeatmapLayer = (typeof HEATMAP_LAYERS)[number]
 export type LayerCombination = `${HeatmapLayer}+${string}`
 /** The archives a source reads: Nden's by the layer ids, Lden's by the same with `lden-` before
  *  each (the packer's `Metric::archive_layer`). */
-export type HeatmapSource = HeatmapLayer | 'total' | LayerCombination | `lden-${string}`
+export type HeatmapSource = HeatmapLayer | 'total' | 'surroundings' | LayerCombination | `lden-${string}`
 
 /** The source showing `layers` (in the panel's order) in `metric`: every layer the total, one its
  *  own tiles, several their combination; none nothing. */
@@ -42,6 +42,18 @@ export function sourceOf(layers: readonly HeatmapLayer[], metric: Metric): Heatm
   if (layers.length === 0) return null
   const ids: readonly string[] = layers.length === HEATMAP_LAYERS.length ? ['total'] : layers
   return ids.map(id => (metric === 'lden' ? `lden-${id}` : id)).join('+') as HeatmapSource
+}
+
+/** The surroundings layer in `metric`: at every pixel the surroundings a click there answers, drawn
+ *  by the server from the total's tiles. */
+export function surroundingsOf(metric: Metric): HeatmapSource {
+  return metric === 'lden' ? 'lden-surroundings' : 'surroundings'
+}
+
+/** The build a tile source's tiles belong to: its archive's, and for the surroundings that of the
+ *  total they are drawn from. */
+function buildOf(builds: TileBuilds, layer: string): string {
+  return builds.byLayer[layer.replace(/surroundings$/, 'total')] ?? builds.latest
 }
 
 /** Whether a build publishes `metric`: Nden always, Lden once squares were painted with it. */
@@ -109,7 +121,7 @@ function snapshot(): TileBuilds | null {
 export function tileUrl(builds: TileBuilds, source: string, z: number, x: number, y: number): string {
   return source
     .split('+')
-    .map(layer => `/api/tiles/${builds.byLayer[layer] ?? builds.latest}/${layer}/${z}/${x}/${y}.bin`)
+    .map(layer => `/api/tiles/${buildOf(builds, layer)}/${layer}/${z}/${x}/${y}.bin`)
     .join(LAYER_URL_SEPARATOR)
 }
 
@@ -121,7 +133,7 @@ export function tileUrl(builds: TileBuilds, source: string, z: number, x: number
  * re-keys the layer it republished.
  */
 export function buildKey(builds: TileBuilds, source: string): string {
-  const layerBuilds = source.split('+').map(layer => builds.byLayer[layer] ?? builds.latest)
+  const layerBuilds = source.split('+').map(layer => buildOf(builds, layer))
   return `${source}:${layerBuilds.join(',')}|z${builds.zoom}`
 }
 

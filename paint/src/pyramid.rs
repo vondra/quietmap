@@ -3,14 +3,14 @@
 
 use crate::exact::LAYERS;
 use crate::hm3::{Metric, PaintedSquare, TILE_PX, encode_metric_tile};
-use crate::levels::lden_cell;
-use crate::levels::{Cells, NO_LEVEL, SILENCE, cell};
+use crate::levels::{Cells, NO_LEVEL, SILENCE};
 use crate::region::{self, REGION_ZOOM};
 use pmtiles::TileCoord;
 use rayon::prelude::*;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
+use tiles::hm3::{lden_energy_cell, sone_cell};
 
 pub(crate) const MIN_ZOOM: u8 = 2;
 
@@ -34,8 +34,8 @@ fn linear_of_cell(metric: Metric) -> [f32; 256] {
 
 fn cell_of_linear(metric: Metric, value: f64) -> Result<u8, String> {
     match metric {
-        Metric::Nden => Ok(cell(value)),
-        Metric::Lden => lden_cell(value),
+        Metric::Nden => Ok(sone_cell(value)),
+        Metric::Lden => lden_energy_cell(value),
     }
 }
 
@@ -316,12 +316,12 @@ mod tests {
         let (road, railway, total) = (0, 1, LAYERS);
         let mut pixels = vec![[NO_LEVEL; LAYERS + 1]; TILE_PX * TILE_PX];
         pixels[0] = [SILENCE; LAYERS + 1];
-        pixels[0][road] = cell(16.0);
-        pixels[0][total] = cell(16.0);
+        pixels[0][road] = sone_cell(16.0);
+        pixels[0][total] = sone_cell(16.0);
         for at in [2, 3, TILE_PX + 2, TILE_PX + 3] {
             pixels[at] = [SILENCE; LAYERS + 1];
-            pixels[at][railway] = cell(2.0);
-            pixels[at][total] = cell(2.0);
+            pixels[at][railway] = sone_cell(2.0);
+            pixels[at][total] = sone_cell(2.0);
         }
         let painted = AssessedMeans::from_painted(&pixels, 12, &linear_of_cell(Metric::Nden));
         let mut first = AssessedMeans::empty();
@@ -338,11 +338,11 @@ mod tests {
         assert_eq!(second.assessed_pixel_counts[0], 5);
         assert_eq!(
             second.layer_cells(total, Metric::Nden).unwrap()[0],
-            cell((16.0 + 4.0 * 2.0) / 5.0)
+            sone_cell((16.0 + 4.0 * 2.0) / 5.0)
         );
         assert_eq!(
             second.layer_cells(road, Metric::Nden).unwrap()[0],
-            cell(16.0 / 5.0)
+            sone_cell(16.0 / 5.0)
         );
         assert_eq!(second.layer_cells(2, Metric::Nden).unwrap()[0], SILENCE);
         assert_eq!(
@@ -357,7 +357,7 @@ mod tests {
         let mut pixels = vec![[NO_LEVEL; LAYERS + 1]; TILE_PX * TILE_PX];
         for (at, decibels) in [(0, 60.0), (1, 40.0)] {
             pixels[at] = [SILENCE; LAYERS + 1];
-            pixels[at][total] = lden_cell(10f64.powf(decibels / 10.0)).unwrap();
+            pixels[at][total] = lden_energy_cell(10f64.powf(decibels / 10.0)).unwrap();
         }
         let painted = AssessedMeans::from_painted(&pixels, 12, &linear_of_cell(Metric::Lden));
         let mut parent = AssessedMeans::empty();

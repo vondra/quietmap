@@ -11,7 +11,7 @@ import FlightTrackLayer from './FlightTrackLayer'
 import SegmentFanLayer from './SegmentFanLayer'
 import HeatmapOverlay from './HeatmapOverlay'
 import { useMediaQuery } from '../hooks/useMediaQuery'
-import { HEATMAP_LAYERS, publishes, sourceOf, useTileBuild, type HeatmapSource } from '../lib/tile-urls'
+import { HEATMAP_LAYERS, publishes, sourceOf, surroundingsOf, useTileBuild, type HeatmapSource } from '../lib/tile-urls'
 import HoverTooltip from './HoverTooltip'
 import AboutControl from './AboutControl'
 import MapCredits from './MapCredits'
@@ -61,6 +61,8 @@ interface MapViewProps {
   metric?: Metric
   quietClustersEnabled?: boolean
   quietThreshold?: number
+  /** The heatmap shows each place's surroundings (of every layer together) instead of its level. */
+  surroundings?: boolean
   heatmapLayers?: Record<string, boolean>
   dataLayers?: DataLayerId[]
   /** The places to stay for the stay searched, when shown; a click on one selects it. */
@@ -78,7 +80,7 @@ interface MapViewProps {
 export default function MapView({
   isCurrentDetailPosition, selectedLocation, view,
   basemap, onViewChange, onDetailData, onDetailPositionChange, onDetailError, detailPosition, highlight, segmentFan, isochron, fitIsochron,
-  metric = 'nden', quietClustersEnabled, quietThreshold, heatmapLayers, dataLayers, stays,
+  metric = 'nden', quietClustersEnabled, quietThreshold, surroundings, heatmapLayers, dataLayers, stays,
   registerGeolocateTrigger, onGeolocateActiveChange, onGeolocateReadyChange,
 }: MapViewProps) {
   const bm = basemap ?? DEFAULT_BASEMAP
@@ -134,10 +136,11 @@ export default function MapView({
   // archive painted yet) has no tiles to fetch, nor has Lden before squares are painted with it.
   const heatmapSource = useMemo((): HeatmapSource | null => {
     if (tileBuild !== null && !publishes(tileBuild, metric)) return null
+    if (surroundings) return surroundingsOf(metric)
     const active = HEATMAP_LAYERS.filter(s => !!heatmapLayers?.[s])
     if (active.length === HEATMAP_LAYERS.length) return sourceOf(active, metric)
     return sourceOf(active.filter(s => tileBuild === null || s in tileBuild.byLayer), metric)
-  }, [heatmapLayers, tileBuild, metric])
+  }, [heatmapLayers, tileBuild, metric, surroundings])
 
   return (
     <Map

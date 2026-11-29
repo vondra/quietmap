@@ -39,7 +39,7 @@ import type { MapCamera, Position, ReachOptions, ReachRequest } from './lib/url-
 export default function App() {
   const { state, updateUrl } = useUrlState()
   const { detailPosition, metric, quietThreshold, basemap, heatmapLayers, dataLayers,
-    stays: staysOn, quietClusters: quietClustersEnabled, staySearch, stayMaxPrice,
+    stays: staysOn, quietClusters: quietClustersEnabled, surroundings, staySearch, stayMaxPrice,
     controls: cardTab, calculation: calculationOpen, isochronOpen } = state
   const layersOpen = cardTab === 'layers'
   const setCardTab = (controls: typeof cardTab) => updateUrl({ controls })
@@ -208,6 +208,7 @@ export default function App() {
   }, [updateUrl])
   const handleViewChange = useCallback((view: MapCamera) => updateUrl(view), [updateUrl])
   const handleQuietClustersChange = (quietClusters: boolean) => updateUrl({ quietClusters })
+  const handleSurroundingsChange = (surroundings: boolean) => updateUrl({ surroundings })
   const handleQuietThresholdChange = (quietThreshold: number) => updateUrl({ quietThreshold })
   const handleMetricChange = (metric: Metric) => updateUrl(s => s.metric === metric ? {} : { metric, quietThreshold: QUIET_THRESHOLD_DEFAULT[metric] })
 
@@ -347,6 +348,8 @@ export default function App() {
             account={account}
             onSignOut={signOut}
             onDeleteAccount={deleteAccount}
+            surroundings={surroundings}
+            onSurroundingsChange={handleSurroundingsChange}
             quietClustersEnabled={quietClustersEnabled}
             onQuietClustersChange={handleQuietClustersChange}
             metric={metric}
@@ -400,6 +403,7 @@ export default function App() {
         isochron={isochron.area}
         fitIsochron={isochron.fit}
         quietClustersEnabled={quietClustersEnabled}
+        surroundings={surroundings}
         metric={metric}
         quietThreshold={quietThreshold}
         heatmapLayers={heatmapLayers}
@@ -431,6 +435,8 @@ export default function App() {
         <LayersPanel
           open={layersOpen && !desktop}
           onClose={() => setLayersOpen(false)}
+          surroundings={surroundings}
+          onSurroundingsChange={handleSurroundingsChange}
           quietClustersEnabled={quietClustersEnabled}
           onQuietClustersChange={handleQuietClustersChange}
           metric={metric}

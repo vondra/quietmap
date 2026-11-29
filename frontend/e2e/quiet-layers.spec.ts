@@ -166,6 +166,44 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
       await expect(page.getByTestId('heatmap-hover')).toHaveText('2.0 sone')
     }
   })
+  test('the surroundings take the painted map\'s place from the layers, in either quantity, and stay in the address', async ({ page }) => {
+    // The total is 0.5 sone everywhere; every other source, the surroundings among them, 2 sone.
+    // Two sources are on: the layer rests them and gives them back.
+    await fixtures(page)
+    await page.goto(mapUrl(POINT, 'road,railway') + '&panel=none')
+    const surroundings = page.getByRole('button', { name: 'Surroundings (200 m)', exact: true }).filter({ visible: true })
+    const road = page.getByTestId('layer-road').filter({ visible: true })
+    const ship = page.getByTestId('layer-ship').filter({ visible: true })
+    const drawn = page.waitForResponse('**/api/tiles/b1/surroundings/**/*.bin')
+    await controls(page, phone, async () => {
+      await surroundings.click()
+      // The surroundings are of every layer together: the source switches rest.
+      await expect(road).toBeDisabled()
+    })
+    await drawn
+    expect(new URL(page.url()).hash).toContain('sur=1')
+    expect(new URL(page.url()).hash).toContain('ro=road,railway')
+    if (!phone) {
+      const { x, y } = await canvasCenter(page)
+      await page.mouse.move(x, y)
+      await expect(page.getByTestId('heatmap-hover')).toHaveText('2.0 sone')
+    }
+    const decibels = page.waitForResponse('**/api/tiles/b1/lden-surroundings/**/*.bin')
+    await controls(page, phone, () => page.getByTestId('metric-lden').filter({ visible: true }).click())
+    await decibels
+    // The address reopens the layer; switched off, the painted map and its switches are back.
+    await page.reload()
+    const paintedAgain = page.waitForResponse('**/api/tiles/b1/lden-road/**/*.bin')
+    await controls(page, phone, async () => {
+      await expect(surroundings).toHaveAttribute('aria-pressed', 'true')
+      await surroundings.click()
+      await expect(road).toBeEnabled()
+      await expect(road).toHaveAttribute('aria-pressed', 'true')
+      await expect(ship).toHaveAttribute('aria-pressed', 'false')
+    })
+    await paintedAgain
+    expect(new URL(page.url()).hash).not.toContain('sur=1')
+  })
   test('a reachable area keeps stay pins clear whether drawn late or opened from its address', async ({ page }) => {
     await fixtures(page)
     const stayPoint = [POINT.lat, POINT.lng + 0.002] as const

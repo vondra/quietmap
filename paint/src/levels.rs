@@ -2,33 +2,23 @@
 
 use crate::exact::{LAYERS, PairEnergy};
 use crate::square::Square;
-use physics::bands::{PERIODS, lden_energy, level_db};
+use physics::bands::{PERIODS, lden_energy};
 use rayon::prelude::*;
 use tiles::sources::Layer;
 
 pub use tiles::hm3::{NO_LEVEL, SILENCE};
+use tiles::hm3::{lden_energy_cell, sone_cell};
 
-/// Per pixel (row-major from the north-west) its cell per layer and the total's last ([`cell`]),
+/// Per pixel (row-major from the north-west) its cell per layer and the total's last ([`sone_cell`]),
 /// [`SILENCE`] or [`NO_LEVEL`].
 pub type Cells = Vec<[u8; LAYERS + 1]>;
 
 /// An outdoor point painted: per layer its Lden energy and its loudness per layer and in total (sone).
 pub type Painted = ([f64; LAYERS], [f64; LAYERS + 1]);
 
-/// The cell of a loudness (sone): twice its loudness level in phon (40 + 10 log2 sone), so a step
-/// is half a phon (3.5 % of loudness) and a doubling 20 steps; [`SILENCE`] under 0 phon.
-pub fn cell(sone: f64) -> u8 {
-    let byte = 80.0 + 20.0 * sone.log2();
-    if byte.is_nan() || byte < 0.0 {
-        SILENCE
-    } else {
-        byte.round().min(f64::from(SILENCE - 1)) as u8
-    }
-}
-
 /// The cells of a pixel's loudness per layer and in total.
 pub fn cells_of(ndens: &[f64; LAYERS + 1]) -> [u8; LAYERS + 1] {
-    ndens.map(cell)
+    ndens.map(sone_cell)
 }
 
 /// Both quantities from the same assessed pixels, before they enter an atomic square bundle.
@@ -79,26 +69,14 @@ pub(crate) fn layer_energy(
     layers
 }
 
-/// Twice Lden in dB: half-dB steps, 254 below 0 dB, 255 reserved for unassessed pixels.
-pub(crate) fn lden_cell(energy: f64) -> Result<u8, String> {
-    if !energy.is_finite() || energy < 0.0 {
-        return Err(format!("invalid Lden energy {energy}"));
-    }
-    Ok(if energy < 1.0 {
-        SILENCE
-    } else {
-        (2.0 * level_db(energy)).round().min(f64::from(SILENCE - 1)) as u8
-    })
-}
-
 fn lden_cells(energy: &[f64; LAYERS], pixel: usize) -> Result<[u8; LAYERS + 1], String> {
     let mut cells = [SILENCE; LAYERS + 1];
     for (layer, &value) in energy.iter().enumerate() {
         cells[layer] =
-            lden_cell(value).map_err(|e| format!("pixel {pixel}, layer {layer}: {e}"))?;
+            lden_energy_cell(value).map_err(|e| format!("pixel {pixel}, layer {layer}: {e}"))?;
     }
     cells[LAYERS] =
-        lden_cell(energy.iter().sum()).map_err(|e| format!("pixel {pixel}, total: {e}"))?;
+        lden_energy_cell(energy.iter().sum()).map_err(|e| format!("pixel {pixel}, total: {e}"))?;
     Ok(cells)
 }
 
@@ -109,11 +87,11 @@ mod tests {
 
     #[test]
     fn decibels_quantize_energy_and_sum_layers_before_the_logarithm() {
-        assert_eq!(lden_cell(0.0).unwrap(), SILENCE);
-        assert_eq!(lden_cell(energy(-0.01)).unwrap(), SILENCE);
-        assert_eq!(lden_cell(1.0).unwrap(), 0);
-        assert_eq!(lden_cell(energy(60.26)).unwrap(), 121);
-        assert_eq!(lden_cell(energy(150.0)).unwrap(), 253);
+        assert_eq!(lden_energy_cell(0.0).unwrap(), SILENCE);
+        assert_eq!(lden_energy_cell(energy(-0.01)).unwrap(), SILENCE);
+        assert_eq!(lden_energy_cell(1.0).unwrap(), 0);
+        assert_eq!(lden_energy_cell(energy(60.26)).unwrap(), 121);
+        assert_eq!(lden_energy_cell(energy(150.0)).unwrap(), 253);
         let mut layers = [0.0; LAYERS];
         layers[0] = energy(60.0);
         layers[Layer::Aircraft as usize] = energy(60.0);
@@ -126,7 +104,7 @@ mod tests {
                 .unwrap_err()
                 .contains("pixel 12, layer 2")
         );
-        assert!(lden_cell(-1.0).is_err());
-        assert!(lden_cell(f64::INFINITY).is_err());
+        assert!(lden_energy_cell(-1.0).is_err());
+        assert!(lden_energy_cell(f64::INFINITY).is_err());
     }
 }

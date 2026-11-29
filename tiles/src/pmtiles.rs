@@ -62,6 +62,8 @@ struct DirEntry {
 
 /// An opened local PMTiles v3 archive with its parsed root directory.
 pub struct PmTilesArchive {
+    /// The deepest zoom the archive holds: the zoom a heatmap's archive was painted at.
+    pub max_zoom: u8,
     file: File,
     file_len: u64,
     leaf_offset: u64,
@@ -103,6 +105,7 @@ impl PmTilesArchive {
         )
         .map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Self {
+            max_zoom: header[101],
             file,
             file_len,
             leaf_offset,

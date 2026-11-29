@@ -57,6 +57,32 @@ pub fn cell_lden_energy(byte: u8) -> Option<f64> {
     }
 }
 
+/// The cell of a loudness (sone): twice its loudness level in phon (40 + 10 log2 sone), so a step
+/// is half a phon (3.5 % of loudness) and a doubling 20 steps; [`SILENCE`] under 0 phon.
+pub fn sone_cell(sone: f64) -> u8 {
+    let byte = 80.0 + 20.0 * sone.log2();
+    if byte.is_nan() || byte < 0.0 {
+        SILENCE
+    } else {
+        byte.round().min(f64::from(SILENCE - 1)) as u8
+    }
+}
+
+/// The cell of an Lden energy: twice its level in dB, so a step is half a decibel; [`SILENCE`]
+/// under 0 dB.
+pub fn lden_energy_cell(energy: f64) -> Result<u8, String> {
+    if !energy.is_finite() || energy < 0.0 {
+        return Err(format!("invalid Lden energy {energy}"));
+    }
+    Ok(if energy < 1.0 {
+        SILENCE
+    } else {
+        (2.0 * (10.0 * energy.log10()))
+            .round()
+            .min(f64::from(SILENCE - 1)) as u8
+    })
+}
+
 /// PNG's Paeth predictor, including its left/above/corner tie order (PNG specification, filter 4).
 pub fn paeth_prediction(cells: &[u8], at: usize) -> u8 {
     let has_left_pixel = !at.is_multiple_of(TILE_PX);

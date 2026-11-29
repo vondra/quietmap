@@ -531,13 +531,13 @@ pub(crate) fn pixel_sound(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::levels::cell;
     use crate::square::Files;
     use physics::bands::BANDS;
     use physics::weather::{COLUMNS, ROWS, WeatherNode, WeatherTable, encode as encode_weather};
     use popup::release::Release;
     use tiles::Kind;
     use tiles::geo::TileId;
+    use tiles::hm3::sone_cell;
     use tiles::sources::{Attribute, Piece, encode as encode_sources};
     use tiles::square::write_tiles;
 
@@ -655,7 +655,7 @@ mod tests {
             )
             .unwrap()
             .ndens(Resolution::MAP)[LAYERS];
-            (nden, cell(nden))
+            (nden, sone_cell(nden))
         };
         let (nden_zero, cell_zero) = sound_after(0);
         let (nden_eight, cell_eight) = sound_after(8);
