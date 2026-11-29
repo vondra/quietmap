@@ -2,7 +2,7 @@
 //!
 //! Pilot and completed walls both compute distributions natively on the CLICK 0.5 dB grid, so
 //! `pilot_all`, `pilot_sample`, and `full_sample` share one support with exact cancellation for
-//! every distribution shape. Combining `G_hat[b] = (G_all[b] + G_full[b] - G_sample[b]).clamp(0,
+//! every distribution shape. Combining `G_hat[b] = (G_all[b] + (G_full[b] - G_sample[b])).clamp(0,
 //! M_hat)` where `M_hat` is the corrected finite (non-silent) share `G_hat[0]`, projecting once
 //! onto non-increasing curves via uniform-grid Pool Adjacent Violators (PAVA), and reading all
 //! four percentiles in one reverse walk yields one ordered distribution (`L5 >= L10 >= L50 >= L90`).
@@ -17,6 +17,9 @@ pub(crate) struct CorrectedDistribution<'a> {
     pilot_all: &'a [[f64; 2]],
     pilot_sample: &'a [[f64; 2]],
     full_sample: &'a [[f64; 2]],
+    /// True when `pilot_sample` and `full_sample` match in every bin, so nothing was corrected and
+    /// each bin's level reads directly as the census reader's without bin-edge clamping.
+    unchanged: bool,
     /// Non-increasing PAVA blocks as `(sum_exceed, bin_count, last_bin)`.
     blocks: Vec<(f64, usize, usize)>,
 }
@@ -35,6 +38,7 @@ impl<'a> CorrectedDistribution<'a> {
         let pilot_all = pilot_all_dist.raw_bins();
         let pilot_sample = pilot_sample_dist.raw_bins();
         let full_sample = full_sample_dist.raw_bins();
+        let unchanged = pilot_sample == full_sample;
         let n = full_sample.len();
 
         let mut unclamped = vec![0.0; n];
@@ -43,7 +47,7 @@ impl<'a> CorrectedDistribution<'a> {
             g_all += pilot_all[bin][0];
             g_sample += pilot_sample[bin][0];
             g_full += full_sample[bin][0];
-            unclamped[bin] = g_all + g_full - g_sample;
+            unclamped[bin] = g_all + (g_full - g_sample);
         }
 
         let m_hat = unclamped.first().copied().unwrap_or(0.0).clamp(0.0, 1.0);
@@ -53,6 +57,7 @@ impl<'a> CorrectedDistribution<'a> {
                 pilot_all,
                 pilot_sample,
                 full_sample,
+                unchanged,
                 blocks: Vec::new(),
             };
         }
@@ -83,18 +88,20 @@ impl<'a> CorrectedDistribution<'a> {
             pilot_all,
             pilot_sample,
             full_sample,
+            unchanged,
             blocks,
         }
     }
 
-    /// Paired intensity level (dB) of `bin`, clamped to the bin's own edges (`<= hi_edge` on
+    /// Paired intensity level (dB) of `bin`. When nothing was corrected (`unchanged`), returns the
+    /// census bin mean directly; otherwise clamps to the bin's own edges (`<= hi_edge` on
     /// open-ended bin 0, `>= lo_edge` on the top bin) so higher bins never return lower levels.
     fn level_of_bin(&self, bin: usize) -> f64 {
         let [all_m, all_w] = self.pilot_all[bin];
         let [sample_m, sample_w] = self.pilot_sample[bin];
         let [full_m, full_w] = self.full_sample[bin];
-        let m_hat = all_m + full_m - sample_m;
-        let w_hat = all_w + full_w - sample_w;
+        let m_hat = all_m + (full_m - sample_m);
+        let w_hat = all_w + (full_w - sample_w);
         let raw_db = if m_hat > 0.0 && w_hat > 0.0 {
             10.0 * (w_hat / m_hat).log10()
         } else if all_m + full_m > 0.0 && all_w + full_w > 0.0 {
@@ -102,6 +109,9 @@ impl<'a> CorrectedDistribution<'a> {
         } else {
             LEVEL_MIN_DB + (bin as f64) * self.bin_db
         };
+        if self.unchanged {
+            return raw_db;
+        }
         let lo_edge = LEVEL_MIN_DB + (bin as f64 - 0.5) * self.bin_db;
         let hi_edge = lo_edge + self.bin_db;
         if bin == 0 {

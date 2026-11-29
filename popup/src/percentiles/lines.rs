@@ -186,13 +186,14 @@ impl Line {
         match self.duty.map(|duty| duty[period]) {
             Some(duty) if duty > 0.0 => LineKind::Duty(duty),
             Some(_) => LineKind::Silent,
-            None if lambda >= HOLDS_MEAN_LAMBDA => LineKind::Steady,
+            None if lambda <= 0.0 || lambda >= HOLDS_MEAN_LAMBDA => LineKind::Steady,
             None => LineKind::Kurze(lambda),
         }
     }
 
     /// The line's shape in hours of `period` with `factor` its flow then against the period's
-    /// mean; `None` where it holds its mean (a dense line) or is silent (an event off then).
+    /// mean; `None` where it holds its mean (a dense or zero-rate line) or is silent (an event off
+    /// then).
     pub(crate) fn shape(&self, period: usize, factor: f64) -> Option<Shape> {
         match self.kind(period, factor) {
             LineKind::Steady | LineKind::Silent => None,
@@ -211,8 +212,105 @@ impl Line {
         }
     }
 
+    fn hour_factors(&self, period: usize, buf: &mut [f64; 12]) -> usize {
+        match self.profile {
+            Some(profile) => {
+                let hours = PERIOD_HOURS[period] as usize;
+                for (slot, dst) in buf[..hours].iter_mut().enumerate() {
+                    *dst = hour_factor(profile, period, slot);
+                }
+                hours
+            }
+            None => {
+                buf[0] = 1.0;
+                1
+            }
+        }
+    }
+
+    fn unique_state_means(
+        &self,
+        period: usize,
+    ) -> ([f64; WEATHER_STATES], usize, [usize; WEATHER_STATES]) {
+        let mut unique = [0.0; WEATHER_STATES];
+        let mut n_unique = 0usize;
+        let mut by_state = [0usize; WEATHER_STATES];
+        for (state, mean) in self.state_means(period).into_iter().enumerate() {
+            if let Some(idx) = unique[..n_unique].iter().position(|&m| m == mean) {
+                by_state[state] = idx;
+            } else {
+                by_state[state] = n_unique;
+                unique[n_unique] = mean;
+                n_unique += 1;
+            }
+        }
+        (unique, n_unique, by_state)
+    }
+
+    fn visit_factor_unique(
+        kind: LineKind,
+        floor: f64,
+        factor: f64,
+        weight: f64,
+        unique_means: &[f64],
+        mut push: impl FnMut(usize, f64, f64),
+    ) {
+        let mut visit_pairs = |values: &[(f64, f64)]| {
+            let silent = 1.0 - values.iter().map(|(_, share)| share).sum::<f64>();
+            for (u, &mean) in unique_means.iter().enumerate() {
+                for &(relative, share) in values.iter().chain([(0.0, silent)].iter()) {
+                    let total = floor + mean * factor * relative;
+                    if total > 0.0 && share > 0.0 {
+                        push(u, 10.0 * total.log10(), share * weight);
+                    }
+                }
+            }
+        };
+        match kind {
+            LineKind::Steady => visit_pairs(&[(1.0, 1.0)]),
+            LineKind::Silent => visit_pairs(&[]),
+            LineKind::Duty(duty) => visit_pairs(&[(0.0, 1.0 - duty), (1.0 / duty, duty)]),
+            LineKind::Passes(mean) => visit_pairs(pass_values(mean).pairs()),
+            LineKind::Kurze(lambda) if floor == 0.0 => {
+                let mut base_dbs = [(0usize, 0.0f64); WEATHER_STATES];
+                let mut count = 0usize;
+                for (u, &mean) in unique_means.iter().enumerate() {
+                    let m = mean * factor;
+                    if m > 0.0 {
+                        base_dbs[count] = (u, 10.0 * m.log10());
+                        count += 1;
+                    }
+                }
+                if count > 0 {
+                    let active = &base_dbs[..count];
+                    crate::distribution::visit_kurze_levels_db(lambda, |rel_db, share| {
+                        if rel_db.is_finite() && share > 0.0 {
+                            let share_w = share * weight;
+                            for &(u, base_db) in active {
+                                push(u, base_db + rel_db, share_w);
+                            }
+                        }
+                    });
+                }
+            }
+            LineKind::Kurze(lambda) => {
+                crate::distribution::visit_kurze_values(lambda, |relative, share| {
+                    if share > 0.0 {
+                        let share_w = share * weight;
+                        for (u, &mean) in unique_means.iter().enumerate() {
+                            let total = floor + mean * factor * relative;
+                            if total > 0.0 {
+                                push(u, 10.0 * total.log10(), share_w);
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    }
+
     /// The line alone over a steady `floor` in `period`: each of its levels (dB) with its share of
-    /// the period, over every hour and weather state; silence apart.
+    /// the period, over every hour and weather state in state order; silence apart.
     pub fn own_levels(&self, period: usize, floor: f64, visit: &mut dyn FnMut(f64, f64)) {
         if self.energy[period] <= 0.0 {
             if floor > 0.0 {
@@ -221,86 +319,72 @@ impl Line {
             return;
         }
         let mut factors_buf = [1.0; 12];
-        let factors: &[f64] = match self.profile {
-            Some(profile) => {
-                let hours = PERIOD_HOURS[period] as usize;
-                for (slot, dst) in factors_buf[..hours].iter_mut().enumerate() {
-                    *dst = hour_factor(profile, period, slot);
-                }
-                &factors_buf[..hours]
+        let n_factors = self.hour_factors(period, &mut factors_buf);
+        let weight = 1.0 / (n_factors * WEATHER_STATES) as f64;
+        let (unique_buf, n_unique, by_state) = self.unique_state_means(period);
+        let unique = &unique_buf[..n_unique];
+        let mut per_unique: [Vec<(f64, f64)>; WEATHER_STATES] = std::array::from_fn(|_| Vec::new());
+        for &factor in &factors_buf[..n_factors] {
+            for v in &mut per_unique[..n_unique] {
+                v.clear();
             }
-            None => &factors_buf[..1],
-        };
-        let weight = 1.0 / (factors.len() * WEATHER_STATES) as f64;
-        let mut state_weights_buf = [(0.0, 0.0); WEATHER_STATES];
-        let mut n_states = 0usize;
-        for mean in self.state_means(period) {
-            if let Some(existing) = state_weights_buf[..n_states]
-                .iter_mut()
-                .find(|(m, _)| *m == mean)
-            {
-                existing.1 += weight;
+            Self::visit_factor_unique(
+                self.kind(period, factor),
+                floor,
+                factor,
+                weight,
+                unique,
+                |u, level_db, share_w| per_unique[u].push((level_db, share_w)),
+            );
+            for &u in &by_state {
+                for &(level_db, share_w) in &per_unique[u] {
+                    visit(level_db, share_w);
+                }
+            }
+        }
+    }
+
+    /// Sums `term(level_db, share)` over every hour and weather state in `period`, evaluating
+    /// `term` once per unique weather state and replaying the per-state terms in state order.
+    pub(crate) fn own_period_sum(
+        &self,
+        period: usize,
+        floor: f64,
+        mut term: impl FnMut(f64, f64) -> f64,
+    ) -> f64 {
+        if self.energy[period] <= 0.0 {
+            return if floor > 0.0 {
+                term(10.0 * floor.log10(), 1.0)
             } else {
-                state_weights_buf[n_states] = (mean, weight);
-                n_states += 1;
-            }
+                0.0
+            };
         }
-        let state_weights = &state_weights_buf[..n_states];
-        let visit_pairs = |values: &[(f64, f64)], factor: f64, visit: &mut dyn FnMut(f64, f64)| {
-            let silent = 1.0 - values.iter().map(|(_, share)| share).sum::<f64>();
-            for &(mean, w) in state_weights {
-                for &(relative, share) in values.iter().chain([(0.0, silent)].iter()) {
-                    let total = floor + mean * factor * relative;
-                    if total > 0.0 && share > 0.0 {
-                        visit(10.0 * total.log10(), share * w);
-                    }
-                }
+        let mut factors_buf = [1.0; 12];
+        let n_factors = self.hour_factors(period, &mut factors_buf);
+        let weight = 1.0 / (n_factors * WEATHER_STATES) as f64;
+        let (unique_buf, n_unique, by_state) = self.unique_state_means(period);
+        let unique = &unique_buf[..n_unique];
+        let mut per_unique: [Vec<f64>; WEATHER_STATES] = std::array::from_fn(|_| Vec::new());
+        let mut sum = 0.0;
+        for &factor in &factors_buf[..n_factors] {
+            for v in &mut per_unique[..n_unique] {
+                v.clear();
             }
-        };
-        for &factor in factors {
-            match self.kind(period, factor) {
-                LineKind::Steady => visit_pairs(&[(1.0, 1.0)], factor, visit),
-                LineKind::Silent => visit_pairs(&[], factor, visit),
-                LineKind::Duty(duty) => {
-                    visit_pairs(&[(0.0, 1.0 - duty), (1.0 / duty, duty)], factor, visit)
-                }
-                LineKind::Passes(mean) => visit_pairs(pass_values(mean).pairs(), factor, visit),
-                LineKind::Kurze(lambda) if lambda <= 0.0 => visit_pairs(&[], factor, visit),
-                LineKind::Kurze(lambda) if floor == 0.0 => {
-                    let mut base_dbs = [(0.0f64, 0.0f64); WEATHER_STATES];
-                    let mut count = 0usize;
-                    for &(mean, w) in state_weights {
-                        let m = mean * factor;
-                        if m > 0.0 {
-                            base_dbs[count] = (10.0 * m.log10(), w);
-                            count += 1;
-                        }
-                    }
-                    if count > 0 {
-                        let active = &base_dbs[..count];
-                        crate::distribution::visit_kurze_levels_db(lambda, |rel_db, share| {
-                            if rel_db.is_finite() && share > 0.0 {
-                                for &(base_db, w) in active {
-                                    visit(base_db + rel_db, share * w);
-                                }
-                            }
-                        });
-                    }
-                }
-                LineKind::Kurze(lambda) => {
-                    crate::distribution::visit_kurze_values(lambda, |relative, share| {
-                        if share > 0.0 {
-                            for &(mean, w) in state_weights {
-                                let total = floor + mean * factor * relative;
-                                if total > 0.0 {
-                                    visit(10.0 * total.log10(), share * w);
-                                }
-                            }
-                        }
-                    });
+            Self::visit_factor_unique(
+                self.kind(period, factor),
+                floor,
+                factor,
+                weight,
+                unique,
+                |u, level_db, share_w| per_unique[u].push(term(level_db, share_w)),
+            );
+            for &u in &by_state {
+                for &val in &per_unique[u] {
+                    sum += val;
                 }
             }
         }
+        sum
     }
 }
 

@@ -1,5 +1,6 @@
-//! Complete-wall loudness and share evaluation (`Resolution::CLICK`) plus the MAP-resolution
-//! pilot computed across all `M` walls for stratified paired-difference estimation.
+//! Complete-wall loudness and share evaluation (`Resolution::CLICK`) plus the all-wall pilot
+//! (`PILOT_RESOLUTION`: 0.5 dB level grid with `MAP` hour groups, `MAP` 2 dB share grid) for
+//! stratified paired-difference estimation.
 
 use crate::aircraft::FlightPasses;
 use crate::candidates::Attributes;
@@ -59,7 +60,8 @@ pub(crate) const PILOT_RESOLUTION: Resolution = Resolution {
     hour_groups: Resolution::MAP.hour_groups,
 };
 
-/// MAP-resolution loudness, distribution and share pilot computed at every wall `0..M-1`.
+/// Loudness, level-distribution (`PILOT_RESOLUTION`) and share (`Resolution::MAP.bin_db`) pilot
+/// computed at every wall `0..M-1`.
 pub(crate) struct WallPilot {
     pub total_nden: f64,
     pub mean_sone: [f64; PERIODS],

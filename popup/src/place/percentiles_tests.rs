@@ -447,3 +447,113 @@ fn perfect_pilots_moving_line_beside_steady_match_census() {
         );
     }
 }
+
+/// Paired residuals (`all + (completed - picked)`) must cancel identical pilot and completed terms
+/// to the bit at a percentile threshold, both when every bin is unchanged and when only the upper
+/// tail is unchanged.
+#[test]
+fn perfect_pilots_cancel_at_percentile_threshold_in_paired_residual() {
+    let loud_w = 0.499_999_999_999_500_07;
+    let quiet_w = 1.0 - loud_w;
+    let quiet = steady(40.0);
+    let loud = steady(60.0);
+
+    // 1. Bit-identical pilot and completed distributions: census gives L50 = 60.0 dB.
+    let mut pilot_all = empty_periods();
+    let mut pilot_sample = empty_periods();
+    let mut full_sample = empty_periods();
+    let mut census = empty_periods();
+    for p in 0..PERIODS {
+        pilot_all[p].add_scaled(&quiet, quiet_w);
+        pilot_all[p].add_scaled(&loud, loud_w);
+        pilot_sample[p].add_scaled(&quiet, 0.375);
+        pilot_sample[p].add_scaled(&loud, 0.625);
+        full_sample[p].add_scaled(&quiet, 0.375);
+        full_sample[p].add_scaled(&loud, 0.625);
+        census[p].add_scaled(&quiet, quiet_w);
+        census[p].add_scaled(&loud, loud_w);
+    }
+    let exp = Percentiles::of(&census);
+    assert!(
+        (exp.l50[0] - 60.0).abs() < 1e-12,
+        "census fixture must cross 0.5 at 60 dB, got {}",
+        exp.l50[0]
+    );
+    let got = pilot_corrected_percentiles(&pilot_all, &pilot_sample, &full_sample);
+    assert_eq!(
+        got.l50[0].to_bits(),
+        exp.l50[0].to_bits(),
+        "exact cancellation at L50 threshold must give {} dB, got {} dB",
+        exp.l50[0],
+        got.l50[0]
+    );
+
+    // 2. Quiet walls shift 40 -> 41 dB while loud walls stay identical (0.625 sample, loud_w pop):
+    //    upper-tail residual still cancels to 0.0 so L50 stays 60.0 dB.
+    let mut shifted_full = empty_periods();
+    let shifted_quiet = steady(41.0);
+    for dist in &mut shifted_full {
+        dist.add_scaled(&shifted_quiet, 0.375);
+        dist.add_scaled(&loud, 0.625);
+    }
+    let got_shifted = pilot_corrected_percentiles(&pilot_all, &pilot_sample, &shifted_full);
+    assert!(
+        (got_shifted.l50[0] - 60.0).abs() < 1e-12,
+        "unchanged upper-tail residual must stay 60.0 dB, got {}",
+        got_shifted.l50[0]
+    );
+}
+
+/// Sixteen identical walls of steady intensity 668.343917568614 across ten equal weather states
+/// and eight picks must read the census bin mean (28.249999999999996 -> 28.2 dB) rather than
+/// clamping to the nominal bin edge (28.25 -> 28.3 dB).
+#[test]
+fn identical_walls_at_bin_edge_match_census_without_clamp() {
+    let intensity = 668.343_917_568_614;
+    let wall_pilot =
+        crate::percentiles::distributions_of(&[], [intensity; PERIODS], PILOT_RESOLUTION);
+    let wall_full =
+        crate::percentiles::distributions_of(&[], [intensity; PERIODS], Resolution::CLICK);
+    assert_eq!(wall_pilot, wall_full);
+
+    let mut pilot_all = empty_periods();
+    let mut pilot_sample = empty_periods();
+    let mut full_sample = empty_periods();
+    let mut census = empty_periods();
+    for wall in 0..16usize {
+        for p in 0..PERIODS {
+            pilot_all[p].add_scaled(&wall_pilot[p], 1.0 / 16.0);
+            census[p].add_scaled(&wall_full[p], 1.0 / 16.0);
+            if wall < 8 {
+                pilot_sample[p].add_scaled(&wall_pilot[p], 1.0 / 8.0);
+                full_sample[p].add_scaled(&wall_full[p], 1.0 / 8.0);
+            }
+        }
+    }
+    let exp = Percentiles::of(&census);
+    let round_tenth = |v: f64| (v * 10.0).round() / 10.0;
+    assert_eq!(
+        round_tenth(exp.l50[0]),
+        28.2,
+        "census fixture must print 28.2 dB, raw {:.16}",
+        exp.l50[0]
+    );
+    let got = pilot_corrected_percentiles(&pilot_all, &pilot_sample, &full_sample);
+    let printed = [
+        round_tenth(got.l5[0]),
+        round_tenth(got.l10[0]),
+        round_tenth(got.l50[0]),
+        round_tenth(got.l90[0]),
+    ];
+    assert_eq!(
+        printed,
+        [28.2, 28.2, 28.2, 28.2],
+        "unchanged distribution must match census 28.2 dB without edge clamp, got {printed:?} (raw {:?} vs census {:?})",
+        [got.l5[0], got.l10[0], got.l50[0], got.l90[0]],
+        [exp.l5[0], exp.l10[0], exp.l50[0], exp.l90[0]]
+    );
+    assert_eq!(got.l5[0].to_bits(), exp.l5[0].to_bits());
+    assert_eq!(got.l10[0].to_bits(), exp.l10[0].to_bits());
+    assert_eq!(got.l50[0].to_bits(), exp.l50[0].to_bits());
+    assert_eq!(got.l90[0].to_bits(), exp.l90[0].to_bits());
+}

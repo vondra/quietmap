@@ -552,3 +552,67 @@ fn ten_equal_weather_states_match_release_rounding_boundary() {
         pct.l50[0]
     );
 }
+
+/// One sounding layer with steady intensity 1000 and a 55%-duty event of period mean
+/// 32.5895488475092 beside an empty layer must print 30.1 dB at all four percentiles (matching the
+/// zero-floor bin walk when combining layers).
+#[test]
+fn same_layer_steady_and_duty_event_matches_zero_floor_bin_walk() {
+    let event_mean = 32.589_548_847_509_2;
+    let event = Line {
+        key: 1,
+        energy: [event_mean; PERIODS],
+        means: [[event_mean; WEATHER_STATES]; PERIODS],
+        lambda: [f64::INFINITY; PERIODS],
+        profile: None,
+        duty: Some([0.55; PERIODS]),
+        passing: None,
+    };
+    let (_, whole) = layered_distributions(
+        &[(&[event], [1000.0; PERIODS]), (&[], [0.0; PERIODS])],
+        Resolution::CLICK,
+    );
+    let pct = Percentiles::of(&whole);
+    let round_tenth = |v: f64| (v * 10.0).round() / 10.0;
+    let printed = [
+        round_tenth(pct.l5[0]),
+        round_tenth(pct.l10[0]),
+        round_tenth(pct.l50[0]),
+        round_tenth(pct.l90[0]),
+    ];
+    assert_eq!(
+        printed,
+        [30.1, 30.1, 30.1, 30.1],
+        "same-layer steady 1000 + 55%-duty {event_mean} must print [30.1; 4], got {printed:?} (raw {:?})",
+        [pct.l5[0], pct.l10[0], pct.l50[0], pct.l90[0]]
+    );
+}
+
+/// Steady intensity 1000 in one layer and a 10%-duty event of period mean 1783.6490894897995 in
+/// another must print L5 and L10 = 42.7 dB (matching prefix-sum run arithmetic).
+#[test]
+fn cross_layer_steady_and_duty_event_matches_prefix_sum_arithmetic() {
+    let event_mean = 1_783.649_089_489_799_5;
+    let event = Line {
+        key: 1,
+        energy: [event_mean; PERIODS],
+        means: [[event_mean; WEATHER_STATES]; PERIODS],
+        lambda: [f64::INFINITY; PERIODS],
+        profile: None,
+        duty: Some([0.10; PERIODS]),
+        passing: None,
+    };
+    let (_, whole) = layered_distributions(
+        &[(&[], [1000.0; PERIODS]), (&[event], [0.0; PERIODS])],
+        Resolution::CLICK,
+    );
+    let pct = Percentiles::of(&whole);
+    let round_tenth = |v: f64| (v * 10.0).round() / 10.0;
+    let printed = [round_tenth(pct.l5[0]), round_tenth(pct.l10[0])];
+    assert_eq!(
+        printed,
+        [42.7, 42.7],
+        "cross-layer steady 1000 + 10%-duty {event_mean} must print [42.7, 42.7], got {printed:?} (raw {:?})",
+        [pct.l5[0], pct.l10[0]]
+    );
+}

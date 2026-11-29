@@ -388,3 +388,105 @@ fn multi_part_row_with_single_zero_rate_railway_part_keeps_steady_loudness() {
     );
     assert_eq!(w_rows[0].nden_sone.unwrap().to_bits(), w_expected.to_bits());
 }
+
+/// A single-part zero-rate railway row (40 dB, speed 80 km/h, no train count), an individual
+/// zero-rate part of a multi-part row, and the stratified pilot proxy (`OwnShape`) must all hold
+/// the line at its mean loudness (~4.641036 sone) rather than returning 0 sone.
+#[test]
+fn single_part_and_pilot_zero_rate_railway_hold_mean_loudness() {
+    let rc = road_curves(40.0);
+    let part_a = contributor(40, Layer::Railway, 40.0, 20.0);
+    let part_b = contributor(41, Layer::Railway, 40.0, 20.0);
+    let displays = HashMap::from([
+        (40, json!({"name": "Line A", "speed_kmh": 80})),
+        (41, json!({"name": "Line A", "speed_kmh": 80})),
+    ]);
+    let passes = Passes::read(Layer::Railway, &displays[&40]);
+    let line = Line::of(&part_a.group(), &passes).expect("railway speed produces a Line");
+    let expected = loudness(
+        &distributions_of(&[line], [0.0; PERIODS], Resolution::CLICK),
+        &rc,
+    )
+    .nden_sone;
+    assert!(
+        expected > 4.0,
+        "40 dB steady must be ~4.64 sone: {expected}"
+    );
+
+    let wall_weights = HashMap::from([(0, 1.0)]);
+
+    // 1. Single-part row on a completed wall (exact/census path).
+    let wall_single = wall_with(
+        0,
+        vec![(Layer::Railway, road_curves(40.0))],
+        BTreeMap::from([(40, part_a.clone())]),
+    );
+    let mut single_rows = vec![Row::of(part_a.clone())];
+    score_building_rows(
+        &mut single_rows,
+        &displays,
+        &[wall_single],
+        &wall_weights,
+        &[],
+        &[],
+        &[1.0],
+    );
+    let got_single_row = single_rows[0].nden_sone.unwrap();
+    let got_single_part = single_rows[0].parts[0].nden_sone.unwrap();
+    assert!(
+        (got_single_row - expected).abs() < 1e-9 && (got_single_part - expected).abs() < 1e-9,
+        "single-part zero-rate railway must hold mean ({expected:.6} sone), got row={got_single_row:.6} part={got_single_part:.6}"
+    );
+
+    // 2. Individual active part of a multi-part row must match its combined row.
+    let mut multi_row = Row::of(part_a.clone());
+    multi_row.parts.push(part_b);
+    let mut multi_rows = vec![multi_row];
+    let wall_multi = wall_with(
+        0,
+        vec![(Layer::Railway, road_curves(40.0))],
+        BTreeMap::from([(40, part_a.clone())]),
+    );
+    score_building_rows(
+        &mut multi_rows,
+        &displays,
+        &[wall_multi],
+        &wall_weights,
+        &[],
+        &[],
+        &[1.0],
+    );
+    let got_multi_part = multi_rows[0].parts[0].nden_sone.unwrap();
+    assert!(
+        (got_multi_part - expected).abs() < 1e-9,
+        "zero-rate railway part inside multi-part row must hold mean ({expected:.6} sone), got {got_multi_part:.6}"
+    );
+
+    // 3. Stratified pilot proxy on unpicked walls (3 of 4 walls hear part_a, picked wall 0 does not).
+    let silent_wall = wall_with(0, vec![(Layer::Railway, empty_curves())], BTreeMap::new());
+    let heard = BTreeMap::from([(40, part_a.clone())]);
+    let pilots = vec![
+        pilot_with(BTreeMap::new()),
+        pilot_with(heard.clone()),
+        pilot_with(heard.clone()),
+        pilot_with(heard),
+    ];
+    let mut pilot_rows = vec![Row::of(part_a)];
+    score_building_rows(
+        &mut pilot_rows,
+        &displays,
+        &[silent_wall],
+        &wall_weights,
+        &pilots,
+        &[(Layer::Railway, road_curves(40.0))],
+        &[0.25; 4],
+    );
+    let expected_pilot = 0.75 * expected;
+    let got_pilot_row = pilot_rows[0].nden_sone.unwrap();
+    let got_pilot_part = pilot_rows[0].parts[0].nden_sone.unwrap();
+    assert!(
+        (got_pilot_row - expected_pilot).abs() < 1e-6
+            && (got_pilot_part - expected_pilot).abs() < 1e-6,
+        "pilot zero-rate railway must hold mean ({expected_pilot:.6} sone), got row={got_pilot_row:.6} part={got_pilot_part:.6}"
+    );
+}

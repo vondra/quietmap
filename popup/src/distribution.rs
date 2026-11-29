@@ -249,55 +249,67 @@ impl Distribution {
         self.with_line((&LineValues::of(values), 1.0))
     }
 
-    /// The distribution with a steady `intensity` added at every moment, using the exact bin-walk
-    /// boundary comparison of [`Self::runs`] (`Distribution::steady(bin_db, floor).with_distribution`).
+    /// The distribution with a steady `intensity` (0: silence) added at every moment, matching
+    /// `Distribution::steady(self.bin_db, intensity).with_distribution(self)` bit-for-bit
+    /// (prefix-sum run differences and zero-floor bin merging) without allocating a [`LineValues`]
+    /// table.
     pub(crate) fn over(&self, intensity: f64) -> Self {
-        if intensity <= 0.0 {
-            return self.clone();
-        }
         let mut sum = Distribution::empty(self.bin_db);
+        let floor = intensity.max(0.0);
+        let mut prefix_s = 0.0;
+        let mut prefix_w = 0.0;
+        if self.silent > 0.0 && floor <= 0.0 {
+            prefix_s = self.silent;
+            sum.silent += self.silent;
+        }
         let last = sum.bins.len() - 1;
         let step = energy(self.bin_db);
         let mut current: Option<(usize, f64, f64, f64)> = None;
-        let mut push = |value: f64, share: f64, weighted: f64| {
-            let (bin, ceiling, run_s, run_w) = match current {
+        let mut push = |value: f64, share: f64| {
+            let next_s = prefix_s + share;
+            let next_w = prefix_w + share * value;
+            match current {
                 None => {
-                    let b = sum.bin_of_db(10.0 * (intensity + value).log10());
+                    let b = sum.bin_of_db(10.0 * (floor + value).log10());
                     let c = energy(LEVEL_MIN_DB + (b as f64 + 0.5) * self.bin_db);
-                    current = Some((b, c, share, weighted));
-                    return;
+                    current = Some((b, c, prefix_s, prefix_w));
                 }
-                Some(state) => state,
-            };
-            if bin == last || value < ceiling - intensity {
-                current = Some((bin, ceiling, run_s + share, run_w + weighted));
-            } else {
-                sum.bins[bin][0] += run_s;
-                sum.bins[bin][1] += intensity * run_s + run_w;
-                sum.touch(bin);
-                let mut next_bin = bin;
-                let mut next_ceiling = ceiling;
-                loop {
-                    next_bin += 1;
-                    next_ceiling *= step;
-                    if next_bin == last || intensity + value < next_ceiling {
-                        break;
+                Some((bin, ceiling, start_s, start_w)) => {
+                    if bin != last && value >= ceiling - floor {
+                        let run_s = prefix_s - start_s;
+                        let run_w = prefix_w - start_w;
+                        sum.bins[bin][0] += run_s;
+                        sum.bins[bin][1] += floor * run_s + run_w;
+                        sum.touch(bin);
+                        let mut next_bin = bin;
+                        let mut next_ceiling = ceiling;
+                        loop {
+                            next_bin += 1;
+                            next_ceiling *= step;
+                            if next_bin == last || floor + value < next_ceiling {
+                                break;
+                            }
+                        }
+                        current = Some((next_bin, next_ceiling, prefix_s, prefix_w));
                     }
                 }
-                current = Some((next_bin, next_ceiling, share, weighted));
             }
+            prefix_s = next_s;
+            prefix_w = next_w;
         };
-        if self.silent > 0.0 {
-            push(0.0, self.silent, 0.0);
+        if self.silent > 0.0 && floor > 0.0 {
+            push(0.0, self.silent);
         }
         for &[share, weighted] in self.active_slice().1 {
             if share > 0.0 {
-                push(weighted / share, share, weighted);
+                push(weighted / share, share);
             }
         }
-        if let Some((bin, _, run_s, run_w)) = current {
+        if let Some((bin, _, start_s, start_w)) = current {
+            let run_s = prefix_s - start_s;
+            let run_w = prefix_w - start_w;
             sum.bins[bin][0] += run_s;
-            sum.bins[bin][1] += intensity * run_s + run_w;
+            sum.bins[bin][1] += floor * run_s + run_w;
             sum.touch(bin);
         }
         sum
@@ -580,6 +592,46 @@ mod tests {
                             "{bin_db} {intensity} bin {at}: {shares} {weighted} {expected:?}"
                         );
                     }
+                }
+            }
+        }
+    }
+
+    /// `Distribution::over` must match `Distribution::steady(bin_db, floor).with_distribution`
+    /// bit-for-bit across zero and positive floors, including silent mass and boundary runs.
+    #[test]
+    fn over_matches_steady_with_distribution_bit_for_bit() {
+        let cases = [
+            Distribution::from_steady_and_line(
+                0.5,
+                1000.0,
+                (&line_values(0.0, Some(0.55)), 32.589_548_847_509_2),
+            ),
+            Distribution::from_steady_and_line(
+                0.5,
+                0.0,
+                (&line_values(0.0, Some(0.10)), 1_783.649_089_489_799_5),
+            ),
+            Distribution::from_steady_and_line(0.5, 0.0, (&line_values(0.4, None), 1e5)),
+            Distribution::from_steady_and_line(0.5, 1e-7, (&pass_values(0.03), 1e6)),
+            Distribution::steady(0.5, 0.0),
+            Distribution::steady(0.5, 1e4),
+        ];
+        for dist in &cases {
+            for floor in [0.0, 1e-7, 1000.0, 1e6] {
+                let fast = dist.over(floor);
+                let canon = Distribution::steady(dist.bin_db(), floor).with_distribution(dist);
+                assert_eq!(
+                    fast.silent.to_bits(),
+                    canon.silent.to_bits(),
+                    "silent mismatch at floor={floor}"
+                );
+                for (bin, (&f, &c)) in fast.raw_bins().iter().zip(canon.raw_bins()).enumerate() {
+                    assert_eq!(
+                        (f[0].to_bits(), f[1].to_bits()),
+                        (c[0].to_bits(), c[1].to_bits()),
+                        "bin {bin} mismatch at floor={floor}: fast={f:?} canon={c:?}"
+                    );
                 }
             }
         }

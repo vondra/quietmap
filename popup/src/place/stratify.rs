@@ -1,5 +1,5 @@
-//! Stratified paired-difference estimation over the all-wall MAP-resolution pilot (`8 -> 16`
-//! complete walls via `place::stratify_plan`) and pilot-corrected building percentiles.
+//! Stratified paired-difference estimation over the all-wall `PILOT_RESOLUTION` pilot
+//! (`8 -> 16` complete walls via `place::stratify_plan`) and pilot-corrected building percentiles.
 
 use crate::aircraft::FlightPasses;
 use crate::candidates::{Attributes, DisplayRef};
@@ -21,7 +21,7 @@ use physics::bands::PERIODS;
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// Runs MAP-resolution pilot at all `M` walls plus nested `8 -> 16` length-systematic
+/// Runs the `PILOT_RESOLUTION` pilot at all `M` walls plus nested `8 -> 16` length-systematic
 /// perimeter-stratified complete walls with paired-difference correction in deterministic order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stratified_estimate(

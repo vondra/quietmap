@@ -268,16 +268,13 @@ pub fn loudness(distributions: &[Distribution; PERIODS], curves: &[Curve; PERIOD
 /// its Nden.
 pub fn own_nden(line: Option<&Line>, floor: [f64; PERIODS], curves: &[Curve; PERIODS]) -> f64 {
     day(std::array::from_fn(|period| {
-        let mut sum = 0.0;
-        let mut visit = |level: f64, share: f64| {
-            sum += share * curves[period].at(level + PERIOD_PENALTY_DB[period]);
-        };
+        let penalty = PERIOD_PENALTY_DB[period];
+        let eval = |level: f64, share: f64| share * curves[period].at(level + penalty);
         match line {
-            Some(line) => line.own_levels(period, floor[period], &mut visit),
-            None if floor[period] > 0.0 => visit(10.0 * floor[period].log10(), 1.0),
-            None => {}
+            Some(line) => line.own_period_sum(period, floor[period], eval),
+            None if floor[period] > 0.0 => eval(10.0 * floor[period].log10(), 1.0),
+            None => 0.0,
         }
-        sum
     }))
 }
 
@@ -474,5 +471,51 @@ mod tests {
         assert!(rare > 0.0 && rare < 0.5 * steady, "{rare} {steady}");
         let over_floor = own_nden(Some(&lane), [energy(45.0); PERIODS], &road);
         assert!(over_floor > own_nden(None, [energy(45.0); PERIODS], &road));
+    }
+
+    /// One day-only industry duty row (duty 0.1985640100125751, mean 1985.640100125751, octave
+    /// shape of `road_curves`, ten identical weather states) must accumulate per-state loudness in
+    /// state order so its printed row Nden rounds to 0.305 sone rather than 0.304 sone.
+    #[test]
+    fn standalone_day_only_duty_row_matches_unmerged_weather_accumulation() {
+        use crate::percentiles::tests::contributor;
+        use crate::rows::{Row, score_rows};
+        use serde_json::json;
+        use std::collections::HashMap;
+
+        let duty = 0.198_564_010_012_575_1;
+        let mean = 1_985.640_100_125_751;
+        let mut part = contributor(1, Layer::Industry, 0.0, 50.0);
+        part.energy = [mean, 0.0, 0.0];
+        part.weather = Weather::default();
+        let display = json!({"duty": [duty, 0.0, 0.0]});
+        let passes = Passes::read(Layer::Industry, &display);
+        let line = Line::of(&part.group(), &passes).expect("duty industry produces a Line");
+
+        let ind_curves = curves(
+            &[LayerSound {
+                layer: Layer::Industry,
+                energy: [mean, 0.0, 0.0],
+                spectrum: [ROAD_SHAPE; PERIODS],
+            }],
+            &NONE,
+        );
+        let mut rows = vec![Row::of(part)];
+        let displays = HashMap::from([(1, display)]);
+        score_rows(&mut rows, &displays, &|_| &ind_curves);
+        let raw = rows[0].nden_sone.unwrap();
+        let printed = (raw * 1000.0).round() / 1000.0;
+        assert_eq!(
+            printed, 0.305,
+            "day-only industry duty row must print 0.305 sone, got {printed:.3} (raw {raw:.17})"
+        );
+
+        let mut visits = 0usize;
+        line.own_levels(0, 0.0, &mut |_, _| visits += 1);
+        assert_eq!(
+            visits,
+            crate::percentiles::WEATHER_STATES,
+            "own_levels must visit each weather state separately"
+        );
     }
 }
