@@ -108,6 +108,17 @@ pub fn encode(window: Window, details: &[i16]) -> Vec<u8> {
     bytes
 }
 
+/// A decoded fine-terrain block borrowed from its tile, cached across consecutive lookups.
+#[derive(Clone, Copy)]
+pub struct FineBlockRef<'a> {
+    tile: &'a FineTerrain,
+    index: usize,
+    codes: &'a [i16],
+    row_first: u32,
+    column_first: u32,
+    columns: u32,
+}
+
 /// A parsed fine terrain tile: its blocks decoded when first read.
 pub struct FineTerrain {
     window: Window,
@@ -240,25 +251,50 @@ impl FineTerrain {
     /// The bilinear detail (m) at fractional node coordinates; an error where the point is outside
     /// the window or a block does not decode.
     pub fn at(&self, row: f64, column: f64) -> Result<f64, FormatError> {
-        let last = |nodes: u32| f64::from(nodes - 1);
+        self.at_cached(row, column, &mut None)
+    }
+
+    /// The bilinear detail (m) at fractional node coordinates, reusing `cache` when the point lies
+    /// in the same block of this tile; bit-identical to [`FineTerrain::at`].
+    #[inline]
+    pub fn at_cached<'a>(
+        &'a self,
+        row: f64,
+        column: f64,
+        cache: &mut Option<FineBlockRef<'a>>,
+    ) -> Result<f64, FormatError> {
+        let last = |n: u32| f64::from(n - 1);
         if !(0.0..=last(self.window.rows)).contains(&row)
             || !(0.0..=last(self.window.columns)).contains(&column)
         {
             return Err(FormatError("terrain-fine: a point outside the window"));
         }
-        let (r, c) = (
-            (row.floor() as u32).min(self.window.rows - 2),
-            (column.floor() as u32).min(self.window.columns - 2),
-        );
+        let r = (row as u32).min(self.window.rows - 2);
+        let c = (column as u32).min(self.window.columns - 2);
         let (fr, fc) = (row - f64::from(r), column - f64::from(c));
-        let (codes, row_first, column_first, columns) = self.block(r, c)?;
-        let (at, columns) = (
-            (r - row_first) as usize * columns as usize + (c - column_first) as usize,
-            columns as usize,
-        );
-        let code = |k: usize| f64::from(codes[k]);
+        let br = (r / BLOCK_CELLS).min(self.blocks_down - 1);
+        let bc = (c / BLOCK_CELLS).min(self.blocks_across - 1);
+        let index = (br * self.blocks_across + bc) as usize;
+        let b = match *cache {
+            Some(x) if std::ptr::eq(x.tile, self) && x.index == index => x,
+            _ => {
+                let (codes, row_first, column_first, columns) = self.block(r, c)?;
+                let b = FineBlockRef {
+                    tile: self,
+                    index,
+                    codes,
+                    row_first,
+                    column_first,
+                    columns,
+                };
+                *cache.insert(b)
+            }
+        };
+        let cols = b.columns as usize;
+        let at = (r - b.row_first) as usize * cols + (c - b.column_first) as usize;
+        let code = |k: usize| f64::from(b.codes[k]);
         let detail = (1.0 - fr) * ((1.0 - fc) * code(at) + fc * code(at + 1))
-            + fr * ((1.0 - fc) * code(at + columns) + fc * code(at + columns + 1));
+            + fr * ((1.0 - fc) * code(at + cols) + fc * code(at + cols + 1));
         Ok(detail * DETAIL_STEP_M)
     }
 
@@ -369,5 +405,29 @@ mod tests {
         assert!(close(fine.on_line(2, 2, false, 0.0).unwrap(), -8.0));
         assert!(close(fine.on_line(1, 2, true, 1.0).unwrap(), -8.0));
         assert!(fine.at(2.5, 0.0).is_err());
+    }
+
+    #[test]
+    fn at_cached_ignores_block_cached_from_another_tile() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Option<FineBlockRef<'_>>>();
+        let w = |n, s| Window {
+            north_node: n,
+            west_node: 0,
+            rows: s,
+            columns: s,
+        };
+        let a = FineTerrain::parse(encode(w(6, 3), &[detail_code(1.2); 9])).unwrap();
+        let vals: Vec<_> = (0..100)
+            .map(|i| detail_code(i as f64 * 0.2 - 5.0))
+            .collect();
+        let b = FineTerrain::parse(encode(w(20, 10), &vals)).unwrap();
+        let mut c = None;
+        for (t, p) in [(&a, 0.5), (&b, 5.5)] {
+            assert_eq!(
+                t.at_cached(p, p, &mut c).unwrap().to_bits(),
+                t.at(p, p).unwrap().to_bits()
+            );
+        }
     }
 }

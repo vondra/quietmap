@@ -49,10 +49,15 @@ impl Mercator {
     /// The position with each coordinate within a millionth of a step of the step lattice put
     /// on it: a point that came from the lattice (a stored vertex or source end) and went through
     /// metres returns to it exactly, so a point on a tile's north or west edge stays in its tile.
+    #[inline]
     pub fn snapped_to_lattice(self) -> Self {
         let snap = |units: f64| {
             let steps = units * STEPS_PER_TILE;
-            let nearest = steps.round();
+            let nearest = if steps.abs() < 4_503_599_627_370_496.0 {
+                ((steps + 0.5_f64.copysign(steps)) as i64 as f64).copysign(steps)
+            } else {
+                steps.round()
+            };
             if (steps - nearest).abs() < LATTICE_SNAP_STEPS {
                 nearest / STEPS_PER_TILE
             } else {
@@ -91,6 +96,7 @@ impl TileId {
         dx.unsigned_abs().max(dy.unsigned_abs()) as u32
     }
 
+    #[inline]
     pub fn containing(position: Mercator) -> Self {
         let last = f64::from(TILES_PER_AXIS - 1);
         TileId {
@@ -278,6 +284,7 @@ impl LocalFrame {
         [position.x * STEPS_PER_TILE, position.y * STEPS_PER_TILE]
     }
 
+    #[inline]
     pub fn to_mercator(&self, metres: [f64; 2]) -> Mercator {
         Mercator {
             x: self.origin.x + metres[0] / self.east_m_per_unit,

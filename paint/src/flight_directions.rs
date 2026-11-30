@@ -17,11 +17,13 @@ use crate::paint::Grid;
 use crate::square::Square;
 use physics::bands::{PERIODS, energy};
 use physics::doc29::boxes::PieceAtReceiver;
-use popup::aircraft::boxes::{AIRCRAFT_REACH_M, AircraftReceiver, tile_flight_pieces};
-use popup::aircraft::horizons::{BUILDING_SECTORS, Horizons};
+use physics::ray::Crossing;
+use popup::aircraft::boxes::{AIRCRAFT_REACH_M, AircraftReceiver, tile_flight_pieces_many};
+use popup::aircraft::horizons::{BUILDING_SECTORS, Horizons, RangeHorizons};
 use popup::aircraft::rolls::roll_sums;
 use popup::aircraft::{FlightPasses, PASS_CLASSES};
 use std::f64::consts::TAU;
+use std::sync::LazyLock;
 
 /// The flights' Lden in the corners' blend (dB) from which a façade receiver hears them through its
 /// own horizons: a wall takes two to three decibels of a building's flights, which under this
@@ -57,6 +59,21 @@ const LEVEL_CLASSES: usize = 4;
 /// The classes of the lowest level together (under 30 dB), which hold little of any loudness.
 const LOWEST_LEVEL_CLASSES: usize = 20;
 const LEVELS: usize = (PASS_CLASSES - LOWEST_LEVEL_CLASSES).div_ceil(LEVEL_CLASSES) + 1;
+const _: () = assert!(DIRECTIONS * LEVELS <= u16::MAX as usize);
+
+/// Per elevation band, the three `(up_m, ASKED_RANGE_M.hypot(up_m))` pairs where horizons are asked.
+static ASKED_UP_AND_DIST: LazyLock<[[(f64, f64); 3]; ELEVATIONS]> = LazyLock::new(|| {
+    std::array::from_fn(|elevation| {
+        let low = (elevation.checked_sub(1)).map_or(0.0, |below| ELEVATION_LIMITS_DEG[below]);
+        let high = (ELEVATION_LIMITS_DEG.get(elevation))
+            .copied()
+            .unwrap_or(90.0);
+        ASKED_ELEVATIONS.map(|across| {
+            let up_m = ASKED_RANGE_M * (low + across * (high - low)).to_radians().tan();
+            (up_m, ASKED_RANGE_M.hypot(up_m))
+        })
+    })
+});
 
 /// The level of the sums a pass class belongs to.
 fn level_of(class: usize) -> usize {
@@ -69,127 +86,254 @@ fn level_of(class: usize) -> usize {
 /// Per level and period.
 type ByLevel = [[f64; PERIODS]; LEVELS];
 
+/// One non-empty `(direction, level)` entry of [`FlightDirections`].
+#[derive(Clone, Copy, Default)]
+struct DirectionLevel {
+    level: u16,
+    before_lateral: [f64; PERIODS],
+    after_lateral: [f64; PERIODS],
+}
+
 /// The energy at one point of the boxes `weight` takes, by direction and level, before any
-/// horizon: per direction (its bearing, then its elevation; the last the boxes above the screening
-/// ceiling) and level, per period, the energy before lateral attenuation and after.
-struct FlightDirections(Vec<[[f64; PERIODS]; 2]>);
+/// horizon: kept sparsely over only the non-empty `(direction, level)` entries (`after_lateral !=
+/// [0.0; PERIODS]`), grouped by ascending direction and ascending level.
+struct FlightDirections {
+    dir_start: [u16; DIRECTIONS + 1],
+    entries: Vec<DirectionLevel>,
+}
 
 impl FlightDirections {
-    /// The boxes within `within_m` of `point`, each weighed by `weight` at its distance.
-    fn at(square: &Square, point: &Point, weight: &dyn Fn(f64) -> f64, within_m: f64) -> Self {
-        let mut sums = vec![[[0.0; PERIODS]; 2]; DIRECTIONS * LEVELS];
-        let receiver = AircraftReceiver {
-            position: point.position,
-            altitude_m: point.altitude_m,
-        };
-        for tile in tiles_heard(square, point.position, within_m) {
-            let mut add = |piece: PieceAtReceiver, passing: [f64; PERIODS]| {
-                let lateral_gain = energy(-piece.lateral_attenuation_db);
-                let direction = match piece.asked_m {
-                    Some([_, [east_m, north_m, up_m]]) => {
-                        let bearing = north_m.atan2(east_m).rem_euclid(TAU) / TAU * BEARINGS as f64;
-                        let elevation_deg = up_m.atan2(east_m.hypot(north_m)).to_degrees();
-                        let elevation = (ELEVATION_LIMITS_DEG.iter())
-                            .position(|&limit| elevation_deg < limit)
-                            .unwrap_or(ELEVATIONS - 1);
-                        (bearing as usize).min(BEARINGS - 1) * ELEVATIONS + elevation
-                    }
-                    None => DIRECTIONS - 1,
-                };
-                for period in 0..PERIODS {
-                    let after_lateral = piece.before_lateral[period] * lateral_gain;
-                    // A piece without a share of the time is in no class of the passes either.
-                    let Some(class) = FlightPasses::pass_class(after_lateral, passing[period])
-                    else {
-                        continue;
-                    };
-                    let sum = &mut sums[direction * LEVELS + level_of(class)];
-                    sum[0][period] += piece.before_lateral[period];
-                    sum[1][period] += after_lateral;
+    #[inline]
+    fn dir(&self, d: usize) -> &[DirectionLevel] {
+        &self.entries[self.dir_start[d] as usize..self.dir_start[d + 1] as usize]
+    }
+
+    /// Evaluates a batch (`points.len() <= 16`) of lattice points together so each aircraft box is
+    /// decoded once per batch while preserving every point's exact tile and box order.
+    fn at_batch(
+        square: &Square,
+        points: &[&Point],
+        weight: &dyn Fn(f64) -> f64,
+        within_m: f64,
+    ) -> Vec<Self> {
+        let count = points.len();
+        let mut sums = vec![vec![[[0.0; PERIODS]; 2]; DIRECTIONS * LEVELS]; count];
+        let rxs: Vec<_> = points
+            .iter()
+            .map(|p| AircraftReceiver {
+                position: p.position,
+                altitude_m: p.altitude_m,
+            })
+            .collect();
+        let heard: Vec<_> = points
+            .iter()
+            .map(|p| tiles_heard(square, p.position, within_m))
+            .collect();
+        let mut cursor = [0usize; 16];
+        let mut add = |rx: usize, piece: PieceAtReceiver, passing: [f64; PERIODS]| {
+            let lat_gain = energy(-piece.lateral_attenuation_db);
+            let dir = match piece.asked_m {
+                Some([_, [e, n, u]]) => {
+                    let b = n.atan2(e).rem_euclid(TAU) / TAU * BEARINGS as f64;
+                    let deg = u.atan2(e.hypot(n)).to_degrees();
+                    let el = ELEVATION_LIMITS_DEG
+                        .iter()
+                        .position(|&l| deg < l)
+                        .unwrap_or(ELEVATIONS - 1);
+                    (b as usize).min(BEARINGS - 1) * ELEVATIONS + el
                 }
+                None => DIRECTIONS - 1,
             };
-            let frame = &square.frame;
-            tile_flight_pieces(&tile.boxes, tile.tile, frame, receiver, weight, &mut add);
+            for p in 0..PERIODS {
+                let after = piece.before_lateral[p] * lat_gain;
+                if let Some(class) = FlightPasses::pass_class(after, passing[p]) {
+                    let sum = &mut sums[rx][dir * LEVELS + level_of(class)];
+                    sum[0][p] += piece.before_lateral[p];
+                    sum[1][p] += after;
+                }
+            }
+        };
+        // Walk tiles in ascending `number` so every point visits its exact `tiles_heard` sequence.
+        while let Some(num) = (0..count)
+            .filter_map(|i| heard[i].get(cursor[i]).map(|h| h.number))
+            .min()
+        {
+            let (mut masks, mut pair) = ([0u16; 2], [None; 2]);
+            for i in 0..count {
+                if let Some(h) = heard[i].get(cursor[i])
+                    && h.number == num
+                {
+                    let f = h.file;
+                    masks[f] |= 1u16 << i;
+                    pair[f] = Some((h.tile, h.boxes));
+                    cursor[i] += 1;
+                }
+            }
+            for (mask, item) in masks.into_iter().zip(pair) {
+                if let Some((tile, boxes)) = item {
+                    tile_flight_pieces_many(
+                        &boxes,
+                        tile,
+                        &square.frame,
+                        &rxs,
+                        mask,
+                        weight,
+                        &mut add,
+                    );
+                }
+            }
         }
-        FlightDirections(sums)
+        sums.iter()
+            .map(|dense| {
+                let (mut dir_start, mut entries) = ([0u16; DIRECTIONS + 1], Vec::new());
+                for d in 0..DIRECTIONS {
+                    dir_start[d] = entries.len() as u16;
+                    for lvl in 0..LEVELS {
+                        let [b, a] = dense[d * LEVELS + lvl];
+                        if a != [0.0; PERIODS] {
+                            entries.push(DirectionLevel {
+                                level: lvl as u16,
+                                before_lateral: b,
+                                after_lateral: a,
+                            });
+                        }
+                    }
+                }
+                dir_start[DIRECTIONS] = entries.len() as u16;
+                FlightDirections { dir_start, entries }
+            })
+            .collect()
+    }
+}
+
+#[inline(always)]
+fn add_entry(
+    out: &mut [ByLevel; 3],
+    e: &DirectionLevel,
+    w: f64,
+    clear_n: [f64; PERIODS],
+    lowered: [f64; PERIODS],
+) {
+    let (lvl, asked_f) = (e.level as usize, ASKED as f64);
+    for p in 0..PERIODS {
+        let unchanged = e.after_lateral[p] * clear_n[p] / asked_f;
+        out[0][lvl][p] += w * (unchanged + lowered[p] / asked_f);
+        out[1][lvl][p] += w * unchanged;
+        out[2][lvl][p] += w * e.after_lateral[p];
     }
 }
 
 /// Of `sums`, each with its weight, heard through `horizons`, per level and period: the energy
-/// heard, the part of it that comes past no obstacle, and the energy without horizons. Of each
-/// direction of each of the sums the lesser of its energy before lateral attenuation less the
-/// horizons' loss and its energy with that attenuation is heard
-/// (`physics::doc29::screening::screened_sel_db`: the two do not add), the loss asked in each of
-/// the buildings' sectors and at three elevations across the direction.
+/// heard, the part of it that comes past no obstacle, and the energy without horizons. Walks
+/// occupied directions in ascending `(direction, sum_index)` order, preserving the exact addition
+/// sequence for every `(level, period)`.
 fn heard_through(
     sums: &[(&FlightDirections, f64)],
-    horizons: &Horizons,
+    horizons: &RangeHorizons,
 ) -> (ByLevel, ByLevel, ByLevel) {
-    let none = [[0.0; PERIODS]; LEVELS];
-    let (mut heard, mut clear, mut open) = (none, none, none);
-    let sectors = BUILDING_SECTORS / BEARINGS;
-    for direction in 0..DIRECTIONS {
-        // The horizons' gains toward the direction where something stands in the way; the other
-        // askings hear the lateral attenuation alone.
-        let mut gains = [0.0; ASKED];
-        let mut obstructed = 0;
-        let mut asked = false;
-        for (level, &(directions, weight)) in
-            (0..LEVELS).flat_map(|level| sums.iter().map(move |sum| (level, sum)))
-        {
-            let [before_lateral, after_lateral] = directions.0[direction * LEVELS + level];
-            if after_lateral == [0.0; PERIODS] {
+    let (mut out, mut gains) = ([[[0.0; PERIODS]; LEVELS]; 3], [0.0; ASKED]);
+    let asked_n = [ASKED as f64; PERIODS];
+    let accum_open = |dir: usize, out: &mut [ByLevel; 3]| {
+        for &(d, w) in sums {
+            for e in d.dir(dir) {
+                add_entry(out, e, w, asked_n, [0.0; PERIODS]);
+            }
+        }
+    };
+    for bearing in 0..BEARINGS {
+        let bearing_max = horizons.bearing_max_up_m(bearing);
+        for elevation in 0..ELEVATIONS {
+            let dir = bearing * ELEVATIONS + elevation;
+            if sums.iter().all(|&(d, _)| d.dir(dir).is_empty()) {
                 continue;
             }
-            if !asked && direction < DIRECTIONS - 1 {
-                let (bearing, elevation) = (direction / ELEVATIONS, direction % ELEVATIONS);
-                let low =
-                    (elevation.checked_sub(1)).map_or(0.0, |below| ELEVATION_LIMITS_DEG[below]);
-                let high = (ELEVATION_LIMITS_DEG.get(elevation))
-                    .copied()
-                    .unwrap_or(90.0);
-                for across in ASKED_ELEVATIONS {
-                    let up_m = ASKED_RANGE_M * (low + across * (high - low)).to_radians().tan();
-                    for sector in bearing * sectors..(bearing + 1) * sectors {
-                        let loss_db = horizons.loss_toward_sector_db(sector, ASKED_RANGE_M, up_m);
-                        if loss_db > 0.0 {
-                            gains[obstructed] = energy(-loss_db);
-                            obstructed += 1;
-                        }
-                    }
-                }
+            let asked = &ASKED_UP_AND_DIST[elevation];
+            let (obs, min_g, max_g) = if asked[0].0 >= bearing_max {
+                (0, 1.0, 0.0)
+            } else {
+                horizons.bearing_gains(bearing, asked, &mut gains)
+            };
+            if obs == 0 {
+                accum_open(dir, &mut out);
+                continue;
             }
-            asked = true;
-            for period in 0..PERIODS {
-                let mut past_no_obstacle = (ASKED - obstructed) as f64;
-                let mut lowered = 0.0;
-                for &gain in &gains[..obstructed] {
-                    let past = before_lateral[period] * gain;
-                    if past < after_lateral[period] {
-                        lowered += past;
+            let (gains, clear_n) = (&gains[..obs], (ASKED - obs) as f64);
+            for &(d, w) in sums {
+                for e in d.dir(dir) {
+                    let (b, a) = (e.before_lateral, e.after_lateral);
+                    if (0..PERIODS).all(|p| b[p] >= 0.0 && b[p] * min_g >= a[p]) {
+                        add_entry(&mut out, e, w, asked_n, [0.0; PERIODS]);
+                    } else if (0..PERIODS).all(|p| {
+                        (b[p].to_bits() == 0 && a[p].to_bits() == 0)
+                            || (b[p] >= 0.0 && b[p] * max_g < a[p])
+                    }) {
+                        let mut lo = [0.0; PERIODS];
+                        for &g in gains {
+                            for p in 0..PERIODS {
+                                lo[p] += b[p] * g;
+                            }
+                        }
+                        add_entry(&mut out, e, w, [clear_n; PERIODS], lo);
                     } else {
-                        past_no_obstacle += 1.0;
+                        let (mut cn, mut lo) = ([clear_n; PERIODS], [0.0; PERIODS]);
+                        for &g in gains {
+                            for p in 0..PERIODS {
+                                let past = b[p] * g;
+                                let take = past < a[p];
+                                lo[p] += if take { past } else { 0.0 };
+                                cn[p] += if take { 0.0 } else { 1.0 };
+                            }
+                        }
+                        add_entry(&mut out, e, w, cn, lo);
                     }
                 }
-                let unchanged = after_lateral[period] * past_no_obstacle / ASKED as f64;
-                heard[level][period] += weight * (unchanged + lowered / ASKED as f64);
-                clear[level][period] += weight * unchanged;
-                open[level][period] += weight * after_lateral[period];
             }
         }
     }
-    (heard, clear, open)
+    accum_open(DIRECTIONS - 1, &mut out);
+    (out[0], out[1], out[2])
 }
 
-/// A point's horizons.
-fn horizons_of(square: &Square, point: &Point) -> Result<Horizons, String> {
-    Horizons::build(
-        &square.ground,
-        &square.obstacles,
-        point.position,
-        point.altitude_m,
-        point.own_footprint,
-    )
+#[cfg(test)]
+thread_local! {
+    static SCRATCH_INITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static RANGE_INITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Reusable per-thread scratch for façade-receiver horizons and (lazily, only when boxes exist)
+/// range-prepared screening gains.
+pub(crate) struct FacadeFlightScratch {
+    horizons: Horizons,
+    crossings: Vec<Crossing>,
+    range: Option<RangeHorizons>,
+}
+
+impl FacadeFlightScratch {
+    fn new() -> Self {
+        #[cfg(test)]
+        SCRATCH_INITS.with(|c| c.set(c.get() + 1));
+        Self {
+            horizons: Horizons::empty(),
+            crossings: Vec::new(),
+            range: None,
+        }
+    }
+
+    fn rebuild(&mut self, sq: &Square, p: &Point) -> Result<(), String> {
+        let (x, alt, own) = (p.position, p.altitude_m, p.own_footprint);
+        self.horizons
+            .rebuild(&sq.ground, &sq.obstacles, x, alt, own, &mut self.crossings)
+    }
+
+    fn prepared_range(&mut self) -> &RangeHorizons {
+        let rh = self.range.get_or_insert_with(|| {
+            #[cfg(test)]
+            RANGE_INITS.with(|c| c.set(c.get() + 1));
+            RangeHorizons::default()
+        });
+        rh.prepare(&self.horizons, ASKED_RANGE_M);
+        rh
+    }
 }
 
 /// The centre of the pixel `pixel` (row-major) of `grid` in pixel coordinates.
@@ -233,34 +377,40 @@ impl<'s, 'a> FacadeFlights<'s, 'a> {
             |weight: FlightWeight, within_m: f64, (sums_spacing, spacing): (usize, usize)| {
                 let through_at = Lattice::new(grid, spacing, &receivers, &|_, _| Ok(()))?;
                 let places = [receivers.as_slice(), &through_at.places()].concat();
-                let sums = Lattice::new(grid, sums_spacing, &places, &|corner, _| {
+                let sums = Lattice::new_batched(grid, sums_spacing, &places, 16, &|chunk| {
                     let weight = |distance_m: f64| weight.at(distance_m, coarse_m);
-                    let point = &corner_points[corner];
-                    Ok(FlightDirections::at(square, point, &weight, within_m))
+                    let pts: Vec<_> = chunk.iter().map(|&(_, c)| &corner_points[c]).collect();
+                    Ok(FlightDirections::at_batch(square, &pts, &weight, within_m))
                 })?;
                 let through = Lattice::new(grid, spacing, &receivers, &|corner, place| {
-                    let around: Vec<_> = sums.at(place).collect();
-                    let horizons = horizons_of(square, &corner_points[corner])?;
-                    Ok(heard_through(&around, &horizons).0)
+                    let around = sums.around_values(place);
+                    let mut sc = FacadeFlightScratch::new();
+                    sc.rebuild(square, &corner_points[corner])?;
+                    Ok(heard_through(&around, sc.prepared_range()).0)
                 })?;
                 Ok::<_, String>((sums, through))
             };
         let far_sums = FAR_LATTICE_HUM_SPACINGS * grid.hum_spacing;
-        Ok(FacadeFlights {
-            square,
-            grid,
-            lattices: Some([
+        let (near, far) = rayon::join(
+            || {
                 lattices(
                     FlightWeight::Near,
                     3.0 * coarse_m,
                     (grid.hum_spacing, 2 * grid.block),
-                )?,
+                )
+            },
+            || {
                 lattices(
                     FlightWeight::Far,
                     AIRCRAFT_REACH_M,
                     (far_sums, grid.hum_spacing),
-                )?,
-            ]),
+                )
+            },
+        );
+        Ok(FacadeFlights {
+            square,
+            grid,
+            lattices: Some([near?, far?]),
         })
     }
 
@@ -271,12 +421,14 @@ impl<'s, 'a> FacadeFlights<'s, 'a> {
     /// wall in the open), its passes lowered where an obstacle stands
     /// ([`FlightSums::heard_as`]). A level the sums do not hold goes as all levels together. The
     /// runways' rolls in the blend are taken as the boxes of their level are; where the square
-    /// hears rolls alone they are summed at the receiver.
-    pub fn at(
+    /// hears rolls alone they are summed at the receiver. Lazily allocates `scratch` only when
+    /// horizons are needed.
+    pub fn at_with_scratch(
         &self,
         point: &Point,
         pixel: usize,
         blended: &FlightSums,
+        scratch: &mut Option<Box<FacadeFlightScratch>>,
     ) -> Result<FlightSums, String> {
         let square = self.square;
         let merged = |flights: FlightSums| FlightSums {
@@ -287,32 +439,30 @@ impl<'s, 'a> FacadeFlights<'s, 'a> {
             if square.rolls.is_empty() {
                 return Ok(*blended);
             }
+            let sc = scratch.get_or_insert_with(|| Box::new(FacadeFlightScratch::new()));
+            sc.rebuild(square, point)?;
             let receiver = AircraftReceiver {
                 position: point.position,
                 altitude_m: point.altitude_m,
             };
-            let rolls = roll_sums(
-                &square.rolls,
-                &square.frame,
-                receiver,
-                &horizons_of(square, point)?,
-            );
+            let rolls = roll_sums(&square.rolls, &square.frame, receiver, &sc.horizons);
             return Ok(merged((rolls.energy, rolls.passes).into()));
         };
+        let sc = scratch.get_or_insert_with(|| Box::new(FacadeFlightScratch::new()));
         let place = centre_of(self.grid, pixel);
-        let sums: Vec<_> = (lattices.iter())
-            .flat_map(|(sums, _)| sums.at(place))
-            .collect();
-        let (through_own, clear, open) = heard_through(&sums, &horizons_of(square, point)?);
+        let sums = [0, 1].map(|k| lattices[k].0.around_values(place));
+        sc.rebuild(square, point)?;
+        let (through_own, clear, open) = heard_through(sums.as_flattened(), sc.prepared_range());
+        let through_around = [0, 1].map(|k| lattices[k].1.around_values(place));
         // Per period, at each level and last at all together: through the lattice points'
         // horizons, through the point's own, past no obstacle, without horizons.
         let mut through = [[[0.0; 4]; LEVELS + 1]; PERIODS];
         for period in 0..PERIODS {
             for level in 0..LEVELS {
-                let through_lattice: f64 = (lattices.iter())
-                    .flat_map(|(_, through)| through.at(place))
-                    .map(|(through, weight)| weight * through[level][period])
-                    .sum();
+                let mut through_lattice = 0.0;
+                for &(values, weight) in through_around.as_flattened() {
+                    through_lattice += weight * values[level][period];
+                }
                 let of_level = [
                     through_lattice,
                     through_own[level][period],

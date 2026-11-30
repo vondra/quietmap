@@ -304,3 +304,95 @@ fn flight_line_over_building_outranks_nearer_box_passing_beside_it() {
         "box whose line passes over the building ({overhead_score}) must outrank nearer box beside it ({beside_score})"
     );
 }
+
+#[test]
+fn tile_flight_pieces_many_matches_single_receiver_at_reach_ceiling_and_nan() {
+    use crate::aircraft::boxes as bx;
+    use physics::bands::energy;
+    use physics::doc29::atmosphere::receiver_impedance_db;
+    use physics::doc29::boxes::box_pieces_at_receiver;
+    let (frame, mut box0) = (LocalFrame::at(TILE.centre()), sample_box(0.0));
+    // `(8620 - 4.2) - (1000 - 4.2) = 7619.999999999999 < 7620`: still below ceiling.
+    (box0.place.ground_m, box0.centroid_altitude_m) = (1_000.0, 8_620.0);
+    box0.gradient_spread = 0.01;
+    let bytes = encode(&[box0], &[], &[]);
+    let air = Aircraft::parse(&bytes).unwrap();
+    let g = TILE.global(air.box_centroid(0));
+    let xy = frame.metres_of_steps([g.x as f64, g.y as f64]);
+    let rx = |dx, dy| AircraftReceiver {
+        position: [xy[0] - dx, xy[1] - dy],
+        altitude_m: 4.2,
+    };
+    let rxs = [rx(16_000.0, 0.000_14), rx(1_200.0, -500.0)];
+    let (mut got, rec) = ([Vec::new(), Vec::new()], air.aircraft_box(0));
+    let mut push = |i: usize, p, ps| got[i].push((p, ps));
+    bx::tile_flight_pieces_many(&air, TILE, &frame, &rxs, 0b11, &|_| 1.0, &mut push);
+    assert!(got[0][0].0.asked_m.is_some());
+    let tm = [frame.east_m_per_unit, frame.north_m_per_unit];
+    let pass = bx::box_passing(&air, &rec, tm).map(|p| 0.5 * p);
+    let b3 = |v: [f64; 3]| v.map(f64::to_bits);
+    for (i, &r) in rxs.iter().enumerate() {
+        assert_eq!(got[i].len(), 2, "receiver {i} pieces");
+        let off = bx::centroid_offset_m(air.box_centroid(0), TILE, &frame, r);
+        let imp = 0.5 * energy(receiver_impedance_db(r.altitude_m));
+        let sc = PERIOD_HOURS.map(|h| imp / (h * 3_600.0));
+        let (lo, hi) = box_pieces_at_receiver(&bx::in_receiver_frame(&rec, off, r.altitude_m));
+        for ((a, ap), b) in got[i].iter().zip([lo.scaled(sc), hi.unwrap().scaled(sc)]) {
+            let l = (b3(a.before_lateral), a.lateral_attenuation_db.to_bits());
+            let r = (b3(b.before_lateral), b.lateral_attenuation_db.to_bits());
+            assert_eq!(l, r);
+            assert_eq!(a.asked_m.map(|m| m.map(b3)), b.asked_m.map(|m| m.map(b3)));
+            assert_eq!(b3(*ap), b3(pass));
+        }
+    }
+    // NaN weight and NaN receiver position match parent `tile_flight_pieces`; out-of-range mask
+    // bits do not panic.
+    let mut nan_w = Vec::new();
+    bx::tile_flight_pieces_many(
+        &air,
+        TILE,
+        &frame,
+        &rxs[1..2],
+        0b1,
+        &|_| f64::NAN,
+        &mut |_, p, ps| {
+            nan_w.push((p, ps));
+        },
+    );
+    assert!(
+        nan_w.len() == 2
+            && nan_w
+                .iter()
+                .all(|(p, ps)| p.before_lateral[0].is_nan() && ps[0].is_nan())
+    );
+    let nan_rx = AircraftReceiver {
+        position: [f64::NAN, 0.0],
+        altitude_m: 4.2,
+    };
+    let mut nan_p = Vec::new();
+    bx::tile_flight_pieces_many(
+        &air,
+        TILE,
+        &frame,
+        &[nan_rx],
+        0b1,
+        &|_| 1.0,
+        &mut |_, p, _| {
+            nan_p.push(p);
+        },
+    );
+    assert_eq!(nan_p.len(), 2);
+    let mut oob = 0usize;
+    bx::tile_flight_pieces_many(
+        &air,
+        TILE,
+        &frame,
+        &rxs[..1],
+        0b10,
+        &|_| 1.0,
+        &mut |_, _, _| {
+            oob += 1;
+        },
+    );
+    assert_eq!(oob, 0);
+}

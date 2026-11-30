@@ -49,3 +49,32 @@ fn an_edge_screens_only_what_lies_behind_it() {
     // High enough to clear the ridge's line of sight: no loss.
     assert_eq!(edges.loss_db([5_000.0, 10.0, 400.0]), 0.0);
 }
+
+#[test]
+fn range_horizons_matches_sector_loss_to_the_bit_with_far_steepest_and_grazing() {
+    let edge = |range_m, tangent| Edge { range_m, tangent };
+    let (mut h, r, rm) = (Horizons::empty(), 286.967_040_482_605_6, 3_000.0);
+    h.terrain.offer(0, 0, edge(r, 4.174_060_748_518_101 / r));
+    h.terrain.offer(0, 4, edge(5_000.0, 0.02));
+    h.buildings.offer(0, 0, edge(10.0, 0.02));
+    let (mut rh, mut gains) = (RangeHorizons::default(), [0.0; 24]);
+    rh.prepare(&h, rm);
+    let t = |d: f64| rm * d.to_radians().tan();
+    let ups = [t(1.0 / 6.0), t(0.5), 43.636_308_282_983_21];
+    let (n, mn, mx) = rh.bearing_gains(0, &ups.map(|u| (u, rm.hypot(u))), &mut gains);
+    let mut want = Vec::new();
+    for u in ups {
+        for s in 0..8 {
+            let l = h.loss_toward_sector_db(s, rm, u);
+            if l > 0.0 {
+                want.push(energy(-l));
+            }
+        }
+    }
+    assert!(!want.is_empty());
+    let gb = gains[..n].iter().map(|g| g.to_bits());
+    assert!(gb.eq(want.iter().map(|w| w.to_bits())));
+    let wmn = want.iter().copied().fold(1.0, f64::min).to_bits();
+    let wmx = want.iter().copied().fold(0.0, f64::max).to_bits();
+    assert_eq!((mn.to_bits(), mx.to_bits()), (wmn, wmx));
+}

@@ -174,7 +174,7 @@ pub fn minimum_box_slant_m(
 }
 
 /// A box centroid's horizontal offset from the receiver, east and north (m).
-fn centroid_offset_m(
+pub(super) fn centroid_offset_m(
     centroid: [i16; 2],
     tile: TileId,
     frame: &LocalFrame,
@@ -204,7 +204,7 @@ pub(crate) fn box_at(
 }
 
 /// A box `horizontal_offset_m` east and north of a receiver at `altitude_m`.
-fn in_receiver_frame(
+pub(super) fn in_receiver_frame(
     record: &AircraftBox,
     [east_m, north_m]: [f64; 2],
     altitude_m: f64,
@@ -244,29 +244,78 @@ pub fn tile_flight_pieces(
     weight: &dyn Fn(f64) -> f64,
     visit: &mut dyn FnMut(PieceAtReceiver, [f64; PERIODS]),
 ) {
-    let impedance_gain = energy(receiver_impedance_db(receiver.altitude_m));
+    let mut one = |_, p, ps| visit(p, ps);
+    tile_flight_pieces_many(aircraft, tile, frame, &[receiver], 1, weight, &mut one);
+}
+
+/// As [`tile_flight_pieces`], evaluated across a batch (`receivers.len() <= 16`, bit `i` of
+/// `active_mask` set when receiver `i` hears `tile`) so each box decodes once in exact box order.
+pub fn tile_flight_pieces_many(
+    aircraft: &Aircraft<'_>,
+    tile: TileId,
+    frame: &LocalFrame,
+    receivers: &[AircraftReceiver],
+    active_mask: u16,
+    weight: &dyn Fn(f64) -> f64,
+    visit: &mut dyn FnMut(usize, PieceAtReceiver, [f64; PERIODS]),
+) {
+    let valid = if receivers.len() >= 16 {
+        u16::MAX
+    } else {
+        (1u16 << receivers.len()) - 1
+    };
+    let active_mask = active_mask & valid;
+    let imp_gains: [f64; 16] = std::array::from_fn(|i| {
+        if active_mask & (1u16 << i) != 0 {
+            energy(receiver_impedance_db(receivers[i].altitude_m))
+        } else {
+            0.0
+        }
+    });
     let tile_m = [frame.east_m_per_unit, frame.north_m_per_unit];
     for index in 0..aircraft.box_count() {
-        let offset_m = centroid_offset_m(aircraft.box_centroid(index), tile, frame, receiver);
-        let distance_m = offset_m[0].hypot(offset_m[1]);
-        if distance_m > AIRCRAFT_REACH_M {
-            continue;
+        let g = tile.global(aircraft.box_centroid(index));
+        let xy = frame.metres_of_steps([g.x as f64, g.y as f64]);
+        let (mut offsets, mut shares, mut hit_mask, mut m) =
+            ([[0.0; 2]; 16], [0.0; 16], 0u16, active_mask);
+        while m != 0 {
+            let i = m.trailing_zeros() as usize;
+            m &= m - 1;
+            let p = receivers[i].position;
+            let off = [xy[0] - p[0], xy[1] - p[1]];
+            let dist = off[0].hypot(off[1]);
+            let share = if dist > AIRCRAFT_REACH_M {
+                0.0
+            } else {
+                weight(dist)
+            };
+            if share > 0.0 || share.is_nan() {
+                (offsets[i], shares[i]) = (off, share);
+                hit_mask |= 1u16 << i;
+            }
         }
-        let share = weight(distance_m);
-        if share <= 0.0 {
+        if hit_mask == 0 {
             continue;
         }
         let record = aircraft.aircraft_box(index);
-        let impedance_gain = own_impedance_gain(&record, impedance_gain);
-        let (lower, upper) =
-            box_pieces_at_receiver(&in_receiver_frame(&record, offset_m, receiver.altitude_m));
-        let part = if upper.is_some() { 0.5 * share } else { share };
-        let passing = box_passing(aircraft, &record, tile_m).map(|passing| part * passing);
-        for piece in std::iter::once(lower).chain(upper) {
-            visit(
-                piece.scaled(PERIOD_HOURS.map(|hours| part * impedance_gain / (hours * 3_600.0))),
-                passing,
-            );
+        let raw_passing = box_passing(aircraft, &record, tile_m);
+        let mut rem = hit_mask;
+        while rem != 0 {
+            let i = rem.trailing_zeros() as usize;
+            rem &= rem - 1;
+            let imp = own_impedance_gain(&record, imp_gains[i]);
+            let alt = receivers[i].altitude_m;
+            let (lo, hi) = box_pieces_at_receiver(&in_receiver_frame(&record, offsets[i], alt));
+            let part = if hi.is_some() {
+                0.5 * shares[i]
+            } else {
+                shares[i]
+            };
+            let passing = raw_passing.map(|p| part * p);
+            let scale = PERIOD_HOURS.map(|h| part * imp / (h * 3_600.0));
+            for piece in std::iter::once(lo).chain(hi) {
+                visit(i, piece.scaled(scale), passing);
+            }
         }
     }
 }

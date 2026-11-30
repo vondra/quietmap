@@ -15,7 +15,7 @@ use tiles::terrain::{
     GroundSample, HEIGHT_MISSING, NODES_PER_DEGREE, Node, NodePosition, OCEAN, PERCENT_MAX,
     Terrain, height_m_of_code,
 };
-use tiles::terrain_fine::{FINE_PER_NODE, FineTerrain, fine_window};
+use tiles::terrain_fine::{FINE_PER_NODE, FineBlockRef, FineTerrain, fine_window};
 
 /// Lattice columns around the globe.
 const COLUMNS_AROUND: i64 = 360 * NODES_PER_DEGREE as i64;
@@ -215,6 +215,17 @@ impl Ground {
             return Ok(None);
         };
         Ok(Some(sample.height_m + self.detail_at(tile, place)?))
+    }
+
+    /// A reader that caches the last tile and decoded fine-terrain block across lookups.
+    pub fn height_reader(&self) -> HeightReader<'_> {
+        HeightReader {
+            ground: self,
+            tile: None,
+            terrain: None,
+            fine: None,
+            fine_block: None,
+        }
     }
 
     /// Whether a tile under the stretch from `a` to `b` has fine terrain: the tiles of its box's
@@ -494,6 +505,58 @@ impl Ground {
                 .map_err(|error| error.to_string())?;
         }
         Ok(Some(sample))
+    }
+}
+
+/// Repeated ground-height reader caching the last tile and decoded fine-terrain block.
+/// Bit-identical to [`Ground::read_height_m`] and [`Ground::at`]'s `height_m`.
+pub struct HeightReader<'a> {
+    ground: &'a Ground,
+    tile: Option<TileId>,
+    terrain: Option<&'a Terrain>,
+    fine: Option<Option<&'a FineTerrain>>,
+    fine_block: Option<FineBlockRef<'a>>,
+}
+
+impl<'a> HeightReader<'a> {
+    /// As [`Ground::read_height_m`]: `Ok(None)` at a node without data, `Err` on unread tiles.
+    #[inline]
+    pub fn read_height_m(&mut self, metres: [f64; 2]) -> Result<Option<f64>, String> {
+        let pos = self.ground.frame.to_mercator(metres).snapped_to_lattice();
+        let tile = TileId::containing(pos);
+        if self.tile != Some(tile) {
+            self.terrain = self.ground.terrain_of(tile)?;
+            (self.tile, self.fine, self.fine_block) = (Some(tile), None, None);
+        }
+        let Some(terrain) = self.terrain else {
+            return Ok(Some(OCEAN.height_m));
+        };
+        let Some(place) = terrain.locate(pos) else {
+            return Ok(None);
+        };
+        let Some(mut height_m) = terrain.height_m_at(place) else {
+            return Ok(None);
+        };
+        let fine = match self.fine {
+            Some(fine) => fine,
+            None => *self.fine.insert(self.ground.fine_of(tile)?),
+        };
+        if let Some(fine) = fine {
+            let per = f64::from(FINE_PER_NODE);
+            let r = per * (f64::from(place.row) + place.row_fraction);
+            let c = per * (f64::from(place.column) + place.column_fraction);
+            height_m += fine
+                .at_cached(r, c, &mut self.fine_block)
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(Some(height_m))
+    }
+
+    /// As [`Ground::at`]'s `height_m`: `Err` at a node without data, unread tiles, or fine errors.
+    #[inline]
+    pub fn height_m_at(&mut self, metres: [f64; 2]) -> Result<f64, String> {
+        self.read_height_m(metres)?
+            .ok_or_else(|| no_data_at(self.ground.frame.to_mercator(metres).snapped_to_lattice()))
     }
 }
 

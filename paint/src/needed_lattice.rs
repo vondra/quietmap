@@ -11,15 +11,8 @@ pub(crate) struct Lattice<T> {
 }
 
 impl<T: Send> Lattice<T> {
-    /// The lattice with a value at each of its points around one of `places` (pixel coordinates):
-    /// `of` takes the point's place among the block corners and its own pixel coordinates.
-    pub fn new(
-        grid: Grid,
-        spacing: usize,
-        places: &[[f64; 2]],
-        of: &(dyn Fn(usize, [f64; 2]) -> Result<T, String> + Sync),
-    ) -> Result<Self, String> {
-        let mut lattice = Lattice {
+    fn prepare(grid: Grid, spacing: usize, places: &[[f64; 2]]) -> (Self, Vec<usize>, Vec<bool>) {
+        let lattice = Lattice {
             pixels: grid.pixels,
             spacing,
             points: Vec::new(),
@@ -31,13 +24,55 @@ impl<T: Send> Lattice<T> {
                 needed[at] = true;
             }
         }
+        (lattice, corners, needed)
+    }
+
+    /// The lattice with a value at each of its points around one of `places` (pixel coordinates):
+    /// `of` takes the point's place among the block corners and its own pixel coordinates.
+    pub fn new(
+        grid: Grid,
+        spacing: usize,
+        places: &[[f64; 2]],
+        of: &(dyn Fn(usize, [f64; 2]) -> Result<T, String> + Sync),
+    ) -> Result<Self, String> {
+        let (mut lattice, corners, needed) = Self::prepare(grid, spacing, places);
         let side = grid.pixels / spacing + 1;
-        lattice.points = (corners.into_par_iter().zip(needed).enumerate())
-            .map(|(at, (corner, needed))| {
+        lattice.points = (corners.into_par_iter().enumerate())
+            .map(|(at, corner)| {
+                if !needed[at] {
+                    return Ok(None);
+                }
                 let place = [at % side, at / side].map(|along| (along * spacing) as f64);
-                needed.then(|| of(corner, place)).transpose()
+                of(corner, place).map(Some)
             })
             .collect::<Result<_, String>>()?;
+        Ok(lattice)
+    }
+
+    /// As [`Lattice::new`], evaluating needed `(lattice_index, corner_index)` entries in parallel
+    /// batches of up to `batch_size`.
+    pub fn new_batched(
+        grid: Grid,
+        spacing: usize,
+        places: &[[f64; 2]],
+        batch_size: usize,
+        of: &(impl Fn(&[(usize, usize)]) -> Result<Vec<T>, String> + Sync),
+    ) -> Result<Self, String> {
+        let (mut lattice, corners, needed) = Self::prepare(grid, spacing, places);
+        let active: Vec<_> = corners
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|&(i, _)| needed[i])
+            .collect();
+        let batches: Vec<Vec<_>> = active
+            .par_chunks(batch_size.max(1))
+            .map(|c| Ok(c.iter().map(|&(i, _)| i).zip(of(c)?).collect()))
+            .collect::<Result<_, String>>()?;
+        lattice.points = (0..corners.len()).map(|_| None).collect();
+        for (at, value) in batches.into_iter().flatten() {
+            lattice.points[at] = Some(value);
+        }
         Ok(lattice)
     }
 
@@ -61,14 +96,14 @@ impl<T: Send> Lattice<T> {
         )
     }
 
-    /// The values around `place` with their weights there.
-    pub fn at(&self, place: [f64; 2]) -> impl Iterator<Item = (&T, f64)> {
+    /// The four values around `place` with their weights there, on the stack.
+    pub fn around_values(&self, place: [f64; 2]) -> [(&T, f64); 4] {
         let (around, weights) = self.around(place);
-        (around.into_iter().zip(weights)).map(|(at, weight)| {
-            let value = self.points[at].as_ref();
+        std::array::from_fn(|index| {
+            let value = self.points[around[index]].as_ref();
             (
                 value.expect("a value at every needed lattice point"),
-                weight,
+                weights[index],
             )
         })
     }

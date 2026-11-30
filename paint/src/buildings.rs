@@ -201,14 +201,17 @@ pub(crate) fn building_levels(
             .collect();
         let points = &points[points_run.clone()];
         let flights: Vec<FlightSums> = (points.par_iter().zip(&pixels[points_run.clone()]))
-            .map(|(point, &pixel)| {
-                let blended = blended_at(pixel);
-                if behind_walls(&blended) {
-                    facade_flights.at(point, pixel, &blended)
-                } else {
-                    Ok(blended)
-                }
-            })
+            .map_init(
+                || None,
+                |scratch, (point, &pixel)| {
+                    let blended = blended_at(pixel);
+                    if behind_walls(&blended) {
+                        facade_flights.at_with_scratch(point, pixel, &blended, scratch)
+                    } else {
+                        Ok(blended)
+                    }
+                },
+            )
             .collect::<Result<_, String>>()?;
         let paint = painter.paint_beside(&pass, points, &places, &|_, _| None, Some(&flights))?;
         Ok((points_run, paint))

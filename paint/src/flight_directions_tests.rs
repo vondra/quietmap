@@ -215,7 +215,8 @@ fn a_building_hears_the_flights_its_facades_hear() {
         .map(|corner| &corner_flights[corner]);
         let within = |t: usize| ((t % block) as f64 + 0.5) / block as f64;
         let blended = crate::flights::blend_flights(around, within(x), within(y));
-        let by_direction = (facade_flights.at(point, pixel, &blended).unwrap()).energy;
+        let by_direction = facade_flights.at_with_scratch(point, pixel, &blended, &mut None);
+        let by_direction = by_direction.unwrap().energy;
         let summed = crate::flights::aircraft_sums(&square, point)
             .unwrap()
             .energy;
@@ -257,4 +258,289 @@ fn passes_behind_an_obstacle_are_lowered_and_stay_as_long() {
     assert!(lowered < at_60_db);
     assert!((heard.passes.passing[0][lowered] - 0.075).abs() < 1e-12);
     assert!((heard.passes.energy[0][lowered] - 0.15e5).abs() < 1e-6);
+}
+
+fn ref_heard_through(sums: &[(&[[[f64; PERIODS]; 2]], f64)], h: &Horizons) -> [ByLevel; 3] {
+    let (mut out, secs) = ([[[0.0; PERIODS]; LEVELS]; 3], BUILDING_SECTORS / BEARINGS);
+    for dir in 0..DIRECTIONS {
+        let (mut gains, mut obs, mut asked) = ([0.0; ASKED], 0, false);
+        for lvl in 0..LEVELS {
+            for &(dense, weight) in sums {
+                let [before, after] = dense[dir * LEVELS + lvl];
+                if after == [0.0; PERIODS] {
+                    continue;
+                }
+                if !asked && dir < DIRECTIONS - 1 {
+                    let (b, e) = (dir / ELEVATIONS, dir % ELEVATIONS);
+                    let lo = e.checked_sub(1).map_or(0.0, |i| ELEVATION_LIMITS_DEG[i]);
+                    let hi = ELEVATION_LIMITS_DEG.get(e).copied().unwrap_or(90.0);
+                    for a in ASKED_ELEVATIONS {
+                        let up = ASKED_RANGE_M * (lo + a * (hi - lo)).to_radians().tan();
+                        for s in b * secs..(b + 1) * secs {
+                            let l = h.loss_toward_sector_db(s, ASKED_RANGE_M, up);
+                            if l > 0.0 {
+                                gains[obs] = energy(-l);
+                                obs += 1;
+                            }
+                        }
+                    }
+                }
+                asked = true;
+                for p in 0..PERIODS {
+                    let (mut cn, mut lo) = ((ASKED - obs) as f64, 0.0);
+                    for &g in &gains[..obs] {
+                        let past = before[p] * g;
+                        let take = past < after[p];
+                        lo += if take { past } else { 0.0 };
+                        cn += if take { 0.0 } else { 1.0 };
+                    }
+                    let u = after[p] * cn / ASKED as f64;
+                    out[0][lvl][p] += weight * (u + lo / ASKED as f64);
+                    out[1][lvl][p] += weight * u;
+                    out[2][lvl][p] += weight * after[p];
+                }
+            }
+        }
+    }
+    out
+}
+
+fn open_rel(tile: TileId, layers: &[(Kind, Vec<u8>)]) -> (tempfile::TempDir, WeatherTable, Files) {
+    let wb = encode_weather(&vec![WeatherNode::default(); ROWS * COLUMNS]);
+    let root = tempfile::tempdir().unwrap();
+    let y = root.path().join("2026");
+    std::fs::create_dir(&y).unwrap();
+    std::fs::write(y.join("weather"), &wb).unwrap();
+    tiles::mark_year_complete(&y, br#"{"year":"2026","as_of":"2027-01-01"}"#, "test").unwrap();
+    for (k, b) in layers {
+        write_tiles(&y, *k, &[(tile, b.clone())]).unwrap();
+    }
+    let files = Files::read(&Release::open(root.path(), "2026").unwrap(), tile).unwrap();
+    (root, WeatherTable::parse(&wb).unwrap(), files)
+}
+
+fn ref_dense_at(
+    sq: &Square,
+    pt: &Point,
+    weight: &dyn Fn(f64) -> f64,
+    within_m: f64,
+) -> Vec<[[f64; PERIODS]; 2]> {
+    let mut dense = vec![[[0.0; PERIODS]; 2]; DIRECTIONS * LEVELS];
+    let rx = AircraftReceiver {
+        position: pt.position,
+        altitude_m: pt.altitude_m,
+    };
+    let mut add = |piece: PieceAtReceiver, passing: [f64; PERIODS]| {
+        let lat_gain = energy(-piece.lateral_attenuation_db);
+        let dir = match piece.asked_m {
+            Some([_, [e, n, u]]) => {
+                let b = n.atan2(e).rem_euclid(TAU) / TAU * BEARINGS as f64;
+                let deg = u.atan2(e.hypot(n)).to_degrees();
+                let el = ELEVATION_LIMITS_DEG
+                    .iter()
+                    .position(|&l| deg < l)
+                    .unwrap_or(ELEVATIONS - 1);
+                (b as usize).min(BEARINGS - 1) * ELEVATIONS + el
+            }
+            None => DIRECTIONS - 1,
+        };
+        for p in 0..PERIODS {
+            let after = piece.before_lateral[p] * lat_gain;
+            if let Some(class) = FlightPasses::pass_class(after, passing[p]) {
+                let sum = &mut dense[dir * LEVELS + level_of(class)];
+                sum[0][p] += piece.before_lateral[p];
+                sum[1][p] += after;
+            }
+        }
+    };
+    for h in tiles_heard(sq, pt.position, within_m) {
+        popup::aircraft::boxes::tile_flight_pieces(
+            &h.boxes, h.tile, &sq.frame, rx, weight, &mut add,
+        );
+    }
+    dense
+}
+
+#[test]
+fn sparse_heard_through_is_bit_identical_to_dense_reference() {
+    use tiles::obstacles::{EnvelopeClass, Outline, OutlineKind, encode as enc_obs};
+    let tile = TileId { x: 2212, y: 1387 };
+    let frame = tiles::geo::LocalFrame::at(tile.centre());
+    // Tall neighbour building (id 99) north of the receiver screens the low northern flight line;
+    // receiver stands on building 42 so id 99 is not excluded by `own_footprint`.
+    let screen = Outline {
+        footprint_id: 99,
+        kind: OutlineKind::Exterior,
+        envelope: EnvelopeClass::Residential,
+        height_m: 40.0,
+        vertices: vec![
+            [-1200, -450],
+            [1200, -450],
+            [1200, -350],
+            [-1200, -350],
+            [-1200, -450],
+        ],
+    };
+    let ls = [
+        [[-400.0, 300.0, 120.0], [400.0, 300.0, 120.0]],
+        [[-800.0, -2_500.0, 350.0], [800.0, -2_500.0, 350.0]],
+    ];
+    let layers = [
+        (Kind::Obstacles, enc_obs(&[screen])),
+        (Kind::Aircraft, low_flight_tile(&frame, &ls)),
+    ];
+    let (_r, w, f) = open_rel(tile, &layers);
+    let (sq, cm) = (
+        Square::new(&w, tile, &f).unwrap(),
+        frame.east_m_per_unit / 4.0,
+    );
+    let cs = crate::paint::lattice_points(&sq, 64, 8).unwrap();
+    let pts = [0, 1, 9, 10].map(|o| &cs[40 + o]);
+    let (near_w, far_w) = (
+        |d| FlightWeight::Near.at(d, cm),
+        |d| FlightWeight::Far.at(d, cm),
+    );
+    let near = FlightDirections::at_batch(&sq, &pts, &near_w, 3.0 * cm);
+    let far = FlightDirections::at_batch(&sq, &pts, &far_w, AIRCRAFT_REACH_M);
+    assert!(near.iter().any(|d| !d.entries.is_empty()));
+    assert!(far.iter().any(|d| !d.entries.is_empty()));
+    let denses: Vec<_> = pts
+        .iter()
+        .map(|p| ref_dense_at(&sq, p, &near_w, 3.0 * cm))
+        .chain(
+            pts.iter()
+                .map(|p| ref_dense_at(&sq, p, &far_w, AIRCRAFT_REACH_M)),
+        )
+        .collect();
+    let ws = [0.35, 0.25, 0.4, 0.0, 0.15, 0.35, 0.3, 0.2];
+    let pt = Point::on_facade(&sq, [0.0, 40.0], 42, None).unwrap();
+    let h = Horizons::build(&sq.ground, &sq.obstacles, pt.position, pt.altitude_m, 42).unwrap();
+    let mut rh = RangeHorizons::default();
+    rh.prepare(&h, ASKED_RANGE_M);
+    let sp: Vec<_> = near.iter().chain(&far).zip(ws).collect();
+    let dn: Vec<_> = denses.iter().map(Vec::as_slice).zip(ws).collect();
+    let (g0, g1, g2) = heard_through(&sp, &rh);
+    let lowered = (0..LEVELS).any(|l| (0..PERIODS).any(|p| g2[l][p] > 0.0 && g0[l][p] < g2[l][p]));
+    assert!(
+        lowered,
+        "expected roof 99 to screen a nonzero weighted entry"
+    );
+    let b = |x: &ByLevel| x.map(|r| r.map(f64::to_bits));
+    assert_eq!(
+        [g0, g1, g2].map(|g| b(&g)),
+        ref_heard_through(&dn, &h).map(|w| b(&w))
+    );
+}
+
+#[test]
+fn building_levels_skips_unused_scratch_on_quiet_and_rolls_only_squares() {
+    use crate::paint::paint_pixels;
+    use tiles::aircraft_rolls::{Roll, encode as enc_rolls};
+    use tiles::obstacles::{EnvelopeClass, Outline, OutlineKind, encode as enc_obs};
+
+    let tile = TileId { x: 2212, y: 1387 };
+    let grid = Grid {
+        pixels: 64,
+        block: 8,
+        hum_spacing: 16,
+    };
+    let bldg = Outline {
+        footprint_id: 42,
+        kind: OutlineKind::Exterior,
+        envelope: EnvelopeClass::Residential,
+        height_m: 12.0,
+        vertices: vec![
+            [-1200, -350],
+            [1200, -350],
+            [1200, 350],
+            [-1200, 350],
+            [-1200, -350],
+        ],
+    };
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+
+    // 1. Flight-free square with a road and building: `building_levels` runs and allocates no
+    //    flight scratch.
+    let road = tiles::sources::encode(
+        &[tiles::sources::Piece {
+            ends: [[2200, -1500], [2200, 1500]],
+            attribute: 0,
+        }],
+        &[tiles::sources::Attribute {
+            layer: Layer::Road,
+            height_m: 0.05,
+            ground_percent: 0,
+            platform_half_width_m: 5.0,
+            exclusion_radius_m: 0.0,
+            footprint_id: 0,
+            group_key: 1,
+            emission: [[66.0; physics::bands::BANDS]; PERIODS],
+            display: vec![serde_json::json!("lane")],
+        }],
+        &[],
+    );
+    let (_r1, w1, f1) = open_rel(
+        tile,
+        &[
+            (Kind::Obstacles, enc_obs(std::slice::from_ref(&bldg))),
+            (Kind::Sources, road),
+        ],
+    );
+    let sq1 = Square::new(&w1, tile, &f1).unwrap();
+    let (sc1, rg1, road_cell) = pool.install(|| {
+        SCRATCH_INITS.with(|c| c.set(0));
+        RANGE_INITS.with(|c| c.set(0));
+        let corners = corners_of(&sq1, grid, None).unwrap().unwrap();
+        let painted = paint_pixels(&sq1, grid, None, corners).unwrap();
+        let cell = painted.lden[32 * grid.pixels + 32][Layer::Road as usize];
+        (
+            SCRATCH_INITS.with(|c| c.get()),
+            RANGE_INITS.with(|c| c.get()),
+            cell,
+        )
+    });
+    assert!(road_cell < crate::levels::SILENCE, "building was painted");
+    assert_eq!((sc1, rg1), (0, 0), "quiet square allocated flight scratch");
+
+    // 2. Rolls-only square above 25 dB: allocates horizon scratch, never `RangeHorizons`.
+    let roll = Roll {
+        start: [0, 800],
+        heading_rad: 0.0,
+        length_m: 1_800.0,
+        speed_ms: 77.2,
+        field_m: 0.0,
+        class: 0,
+        landing: false,
+        movements_per_day: [80.0, 0.0, 0.0],
+    };
+    let (_r2, w2, f2) = open_rel(
+        tile,
+        &[
+            (Kind::Obstacles, enc_obs(&[bldg])),
+            (Kind::AircraftRolls, enc_rolls(&[roll])),
+        ],
+    );
+    let sq2 = Square::new(&w2, tile, &f2).unwrap();
+    assert!(!sq2.has_aircraft_boxes() && !sq2.rolls.is_empty());
+    let (sc2, rg2, bldg_cell) = pool.install(|| {
+        SCRATCH_INITS.with(|c| c.set(0));
+        RANGE_INITS.with(|c| c.set(0));
+        let corners = corners_of(&sq2, grid, None).unwrap().unwrap();
+        let painted = paint_pixels(&sq2, grid, None, corners).unwrap();
+        let cell = painted.lden[32 * grid.pixels + 32][Layer::Aircraft as usize];
+        (
+            SCRATCH_INITS.with(|c| c.get()),
+            RANGE_INITS.with(|c| c.get()),
+            cell,
+        )
+    });
+    assert!(
+        bldg_cell < crate::levels::SILENCE,
+        "rolls must exceed threshold"
+    );
+    assert!(sc2 > 0, "rolls-only square should use horizon scratch");
+    assert_eq!(rg2, 0, "rolls-only square must not allocate RangeHorizons");
 }

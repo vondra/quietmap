@@ -56,6 +56,7 @@ impl Window {
     /// The column (fractional, 0 at `west_node`) of Mercator x: across the antimeridian from the
     /// window (a ray's end west of -180 degrees, the frame of a square at its other side) the same
     /// meridian a world away, the column nearest the window.
+    #[inline]
     pub fn column_of(&self, x: f64) -> f64 {
         let world = f64::from(360 * NODES_PER_DEGREE);
         let column =
@@ -287,6 +288,7 @@ impl Terrain {
 
     /// Where a point falls among the window's nodes, `None` outside the window: rows found on
     /// Mercator y, so a row's fraction is linear in y between two rows (as the walk's).
+    #[inline]
     pub fn locate(&self, position: Mercator) -> Option<NodePosition> {
         let column_position = self.window.column_of(position.x);
         // A point on the window's west edge may land a rounding error outside it.
@@ -295,11 +297,17 @@ impl Terrain {
         } else {
             column_position
         };
-        let column = column_position.floor();
-        let column_fraction = column_position - column;
         let rows = &self.row_mercator_y;
+        if position.y < rows[0] - 1e-9
+            || column_position < 0.0
+            || column_position >= f64::from(self.window.columns)
+        {
+            return None;
+        }
+        let col_u = column_position as u32;
+        let column_fraction = column_position - f64::from(col_u);
         let spacing = (rows[rows.len() - 1] - rows[0]) / (rows.len() - 1).max(1) as f64;
-        let mut row = (((position.y - rows[0]) / spacing).floor() as isize)
+        let mut row = (((position.y - rows[0]) / spacing) as isize)
             .clamp(0, rows.len() as isize - 1) as usize;
         while row > 0 && position.y < rows[row] {
             row -= 1;
@@ -307,15 +315,12 @@ impl Terrain {
         while row + 1 < rows.len() && position.y >= rows[row + 1] {
             row += 1;
         }
-        if position.y < rows[0] - 1e-9 || column < 0.0 {
-            return None;
-        }
         let row_fraction = if row + 1 < rows.len() {
             (position.y - rows[row]) / (rows[row + 1] - rows[row])
         } else {
             0.0
         };
-        let (row, column) = (row as u32, column as u32);
+        let (row, column) = (row as u32, col_u);
         if row + u32::from(row_fraction > 0.0) >= self.window.rows
             || column + u32::from(column_fraction > 0.0) >= self.window.columns
         {
@@ -339,6 +344,7 @@ impl Terrain {
     /// fraction of exactly one half takes the trees of the node south or east of it: the fine
     /// walk's vertices on every sixth line lie there, and their place comes exact from its
     /// indices, so the CPU and the card take the same node.
+    #[inline]
     pub fn sample_at(&self, at: NodePosition) -> Option<GroundSample> {
         let NodePosition {
             row,
@@ -383,6 +389,35 @@ impl Terrain {
             forest_cover: f64::from(nearest.forest_percent) / 100.0,
             canopy_m: f64::from(nearest.canopy_m),
         })
+    }
+
+    /// Bilinear height (m) at `at`, bit-identical to `sample_at(at).map(|s| s.height_m)`.
+    #[inline]
+    pub fn height_m_at(&self, at: NodePosition) -> Option<f64> {
+        let (r0, c0, rf, cf) = (at.row, at.column, at.row_fraction, at.column_fraction);
+        let (r1, c1) = (r0 + u32::from(rf > 0.0), c0 + u32::from(cf > 0.0));
+        if r1 >= self.window.rows || c1 >= self.window.columns {
+            return None;
+        }
+        let cols = self.window.columns as usize;
+        let rec = |r: u32, c: u32| &self.nodes[NODE_BYTES * (r as usize * cols + c as usize)..];
+        let cs = [rec(r0, c0), rec(r0, c1), rec(r1, c0), rec(r1, c1)];
+        let near = cs[usize::from(rf >= 0.5) * 2 + usize::from(cf >= 0.5)];
+        let code = |n: &[u8]| u16::from_le_bytes([n[0], n[1]]);
+        if near[3] > PERCENT_MAX
+            || cs
+                .iter()
+                .any(|n| code(n) == HEIGHT_MISSING || n[2] > PERCENT_MAX)
+        {
+            return None;
+        }
+        let (w0, w1) = (1.0 - rf, 1.0 - cf);
+        let ws = [w0 * w1, w0 * cf, rf * w1, rf * cf];
+        let mut h = 0.0;
+        for (n, w) in cs.iter().zip(ws) {
+            h += w * height_m_of_code(code(n));
+        }
+        Some(h)
     }
 }
 
@@ -514,5 +549,34 @@ mod tests {
             None
         );
         assert!(Terrain::parse(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn column_of_matches_rem_euclid_at_half_and_rejects_eastern_missing_forest() {
+        let w = Window {
+            north_node: 180_001,
+            west_node: -331_594,
+            rows: 2,
+            columns: 2,
+        };
+        let (x, world) = (1_000.000_790_123_456_6_f64, 1_296_000.0);
+        let raw = x * world / f64::from(TILES_PER_AXIS) - world / 2.0 - f64::from(w.west_node);
+        let ref_col = (raw + world / 2.0).rem_euclid(world) - world / 2.0;
+        assert_eq!(w.column_of(x).to_bits(), ref_col.to_bits());
+        assert_eq!(w.column_of(x), 0.5);
+        let mut ns = [Node {
+            height_code: 3_000,
+            impervious_percent: 25,
+            forest_percent: 40,
+            canopy_m: 8,
+        }; 4];
+        let pos = Mercator {
+            x,
+            y: Mercator::from_degrees(180_000.75 / 3600.0, 0.0).y,
+        };
+        let sample = |ns: &[Node]| Terrain::parse(&encode(w, ns)).unwrap().sample(pos);
+        assert!(sample(&ns).is_some());
+        ns[1].forest_percent = 255;
+        assert_eq!(sample(&ns), None);
     }
 }
