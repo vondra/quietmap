@@ -112,6 +112,23 @@ pub struct HeardTile<'a> {
     pub boxes: Aircraft<'a>,
 }
 
+/// The file (0 fine, 1 far) and boxes of `tile` a click at `position` reads within `within_m`.
+pub(crate) fn tile_heard_at<'a>(
+    frame: &tiles::geo::LocalFrame,
+    tile: &crate::square::AircraftTile<'a>,
+    position: [f64; 2],
+    within_m: f64,
+) -> Option<(usize, Aircraft<'a>)> {
+    let gap = gap_to_tile(frame, tile.tile, position);
+    if gap > within_m {
+        return None;
+    }
+    match (gap <= FINE_BOXES_WITHIN_M, tile.fine) {
+        (true, Some(fine)) => Some((0, fine)),
+        _ => Some((1, tile.far?)),
+    }
+}
+
 /// The aircraft tiles a click at `position` reads within `within_m`: fine boxes from tiles within
 /// their distance of it, else the far ones.
 pub fn tiles_heard<'a>(
@@ -121,14 +138,7 @@ pub fn tiles_heard<'a>(
 ) -> Vec<HeardTile<'a>> {
     (square.aircraft.iter().enumerate())
         .filter_map(|(number, tile)| {
-            let gap = gap_to_tile(&square.frame, tile.tile, position);
-            if gap > within_m {
-                return None;
-            }
-            let (file, boxes) = match (gap <= FINE_BOXES_WITHIN_M, tile.fine) {
-                (true, Some(fine)) => (0, fine),
-                _ => (1, tile.far?),
-            };
+            let (file, boxes) = tile_heard_at(&square.frame, tile, position, within_m)?;
             Some(HeardTile {
                 number,
                 file,

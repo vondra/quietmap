@@ -411,23 +411,29 @@ mod tests {
     fn at_cached_ignores_block_cached_from_another_tile() {
         fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<Option<FineBlockRef<'_>>>();
-        let w = |n, s| Window {
+        let w = |n, rows, cols| Window {
             north_node: n,
             west_node: 0,
-            rows: s,
-            columns: s,
+            rows,
+            columns: cols,
         };
-        let a = FineTerrain::parse(encode(w(6, 3), &[detail_code(1.2); 9])).unwrap();
-        let vals: Vec<_> = (0..100)
-            .map(|i| detail_code(i as f64 * 0.2 - 5.0))
+        let a = FineTerrain::parse(encode(w(6, 3, 3), &[detail_code(1.2); 9])).unwrap();
+        let (rows, cols) = (BLOCK_CELLS + 10, 10);
+        let vals: Vec<_> = (0..rows * cols)
+            .map(|i| {
+                let block_offset = if i / cols >= BLOCK_CELLS { 25.0 } else { -5.0 };
+                detail_code(block_offset + (i % cols) as f64 * 0.2)
+            })
             .collect();
-        let b = FineTerrain::parse(encode(w(20, 10), &vals)).unwrap();
+        let b = FineTerrain::parse(encode(w(200, rows, cols), &vals)).unwrap();
         let mut c = None;
-        for (t, p) in [(&a, 0.5), (&b, 5.5)] {
-            assert_eq!(
-                t.at_cached(p, p, &mut c).unwrap().to_bits(),
-                t.at(p, p).unwrap().to_bits()
-            );
+        let r_second_block = f64::from(BLOCK_CELLS) + 2.5;
+        let mut out = Vec::new();
+        for (t, r, col) in [(&a, 0.5, 0.5), (&b, 5.5, 5.5), (&b, r_second_block, 5.5)] {
+            let got = t.at_cached(r, col, &mut c).unwrap();
+            assert_eq!(got.to_bits(), t.at(r, col).unwrap().to_bits());
+            out.push(got);
         }
+        assert_ne!(out[1].to_bits(), out[2].to_bits());
     }
 }

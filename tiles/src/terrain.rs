@@ -340,23 +340,31 @@ impl Terrain {
         self.sample_at(self.locate(position)?)
     }
 
+    /// Returns `(next_row, next_column)` when both base and upper corner indices lie in the window.
+    #[inline]
+    fn cell_bounds(&self, at: NodePosition) -> Option<(u32, u32)> {
+        if at.row >= self.window.rows || at.column >= self.window.columns {
+            return None;
+        }
+        let next_row = at.row + u32::from(at.row_fraction > 0.0);
+        let next_column = at.column + u32::from(at.column_fraction > 0.0);
+        (next_row < self.window.rows && next_column < self.window.columns)
+            .then_some((next_row, next_column))
+    }
+
     /// The ground at a place among the nodes, as [`Terrain::sample`]; `None` outside the window. A
     /// fraction of exactly one half takes the trees of the node south or east of it: the fine
     /// walk's vertices on every sixth line lie there, and their place comes exact from its
     /// indices, so the CPU and the card take the same node.
     #[inline]
     pub fn sample_at(&self, at: NodePosition) -> Option<GroundSample> {
+        let (next_row, next_column) = self.cell_bounds(at)?;
         let NodePosition {
             row,
             row_fraction,
             column,
             column_fraction,
         } = at;
-        let next_row = row + u32::from(row_fraction > 0.0);
-        let next_column = column + u32::from(column_fraction > 0.0);
-        if next_row >= self.window.rows || next_column >= self.window.columns {
-            return None;
-        }
         let corners = [
             self.node(row, column),
             self.node(row, next_column),
@@ -394,11 +402,8 @@ impl Terrain {
     /// Bilinear height (m) at `at`, bit-identical to `sample_at(at).map(|s| s.height_m)`.
     #[inline]
     pub fn height_m_at(&self, at: NodePosition) -> Option<f64> {
+        let (r1, c1) = self.cell_bounds(at)?;
         let (r0, c0, rf, cf) = (at.row, at.column, at.row_fraction, at.column_fraction);
-        let (r1, c1) = (r0 + u32::from(rf > 0.0), c0 + u32::from(cf > 0.0));
-        if r1 >= self.window.rows || c1 >= self.window.columns {
-            return None;
-        }
         let cols = self.window.columns as usize;
         let rec = |r: u32, c: u32| &self.nodes[NODE_BYTES * (r as usize * cols + c as usize)..];
         let cs = [rec(r0, c0), rec(r0, c1), rec(r1, c0), rec(r1, c1)];
@@ -574,9 +579,30 @@ mod tests {
             x,
             y: Mercator::from_degrees(180_000.75 / 3600.0, 0.0).y,
         };
-        let sample = |ns: &[Node]| Terrain::parse(&encode(w, ns)).unwrap().sample(pos);
-        assert!(sample(&ns).is_some());
+        let parse = |ns: &[Node]| Terrain::parse(&encode(w, ns)).unwrap();
+        let ok = parse(&ns);
+        let place = ok.locate(pos).unwrap();
+        assert!(ok.sample(pos).is_some() && ok.height_m_at(place).is_some());
         ns[1].forest_percent = 255;
-        assert_eq!(sample(&ns), None);
+        let bad = parse(&ns);
+        assert_eq!(bad.sample(pos), None);
+        assert_eq!(bad.height_m_at(place), None);
+        for oob in [
+            NodePosition {
+                row: u32::MAX,
+                row_fraction: 0.5,
+                column: 0,
+                column_fraction: 0.0,
+            },
+            NodePosition {
+                row: 0,
+                row_fraction: 0.0,
+                column: u32::MAX,
+                column_fraction: 0.5,
+            },
+        ] {
+            assert_eq!(ok.sample_at(oob), None);
+            assert_eq!(ok.height_m_at(oob), None);
+        }
     }
 }

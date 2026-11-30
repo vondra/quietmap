@@ -11,7 +11,7 @@
 use crate::exact::Point;
 use crate::flight_boxes::FlightWeight;
 use crate::flight_streams::fewer_streams;
-use crate::flights::{FlightSums, tiles_heard};
+use crate::flights::{FlightSums, tile_heard_at};
 use crate::needed_lattice::Lattice;
 use crate::paint::Grid;
 use crate::square::Square;
@@ -116,8 +116,8 @@ impl FlightDirections {
         weight: &dyn Fn(f64) -> f64,
         within_m: f64,
     ) -> Vec<Self> {
-        let count = points.len();
-        let mut sums = vec![vec![[[0.0; PERIODS]; 2]; DIRECTIONS * LEVELS]; count];
+        assert!(points.len() <= 16);
+        let mut sums = vec![vec![[[0.0; PERIODS]; 2]; DIRECTIONS * LEVELS]; points.len()];
         let rxs: Vec<_> = points
             .iter()
             .map(|p| AircraftReceiver {
@@ -125,11 +125,6 @@ impl FlightDirections {
                 altitude_m: p.altitude_m,
             })
             .collect();
-        let heard: Vec<_> = points
-            .iter()
-            .map(|p| tiles_heard(square, p.position, within_m))
-            .collect();
-        let mut cursor = [0usize; 16];
         let mut add = |rx: usize, piece: PieceAtReceiver, passing: [f64; PERIODS]| {
             let lat_gain = energy(-piece.lateral_attenuation_db);
             let dir = match piece.asked_m {
@@ -153,27 +148,19 @@ impl FlightDirections {
                 }
             }
         };
-        // Walk tiles in ascending `number` so every point visits its exact `tiles_heard` sequence.
-        while let Some(num) = (0..count)
-            .filter_map(|i| heard[i].get(cursor[i]).map(|h| h.number))
-            .min()
-        {
-            let (mut masks, mut pair) = ([0u16; 2], [None; 2]);
-            for i in 0..count {
-                if let Some(h) = heard[i].get(cursor[i])
-                    && h.number == num
-                {
-                    let f = h.file;
+        for tile in &square.aircraft {
+            let (mut masks, mut files) = ([0u16; 2], [None; 2]);
+            for (i, p) in points.iter().enumerate() {
+                if let Some((f, boxes)) = tile_heard_at(&square.frame, tile, p.position, within_m) {
                     masks[f] |= 1u16 << i;
-                    pair[f] = Some((h.tile, h.boxes));
-                    cursor[i] += 1;
+                    files[f] = Some(boxes);
                 }
             }
-            for (mask, item) in masks.into_iter().zip(pair) {
-                if let Some((tile, boxes)) = item {
+            for (mask, boxes) in masks.into_iter().zip(files) {
+                if let Some(boxes) = boxes {
                     tile_flight_pieces_many(
                         &boxes,
-                        tile,
+                        tile.tile,
                         &square.frame,
                         &rxs,
                         mask,
@@ -296,8 +283,8 @@ fn heard_through(
 
 #[cfg(test)]
 thread_local! {
-    static SCRATCH_INITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static RANGE_INITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static SCRATCH_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static RANGE_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Reusable per-thread scratch for façade-receiver horizons and (lazily, only when boxes exist)
@@ -305,13 +292,13 @@ thread_local! {
 pub(crate) struct FacadeFlightScratch {
     horizons: Horizons,
     crossings: Vec<Crossing>,
-    range: Option<RangeHorizons>,
+    range: Option<Box<RangeHorizons>>,
 }
 
 impl FacadeFlightScratch {
     fn new() -> Self {
         #[cfg(test)]
-        SCRATCH_INITS.with(|c| c.set(c.get() + 1));
+        SCRATCH_BYTES.with(|c| c.set(c.get() + std::mem::size_of::<Self>()));
         Self {
             horizons: Horizons::empty(),
             crossings: Vec::new(),
@@ -328,8 +315,8 @@ impl FacadeFlightScratch {
     fn prepared_range(&mut self) -> &RangeHorizons {
         let rh = self.range.get_or_insert_with(|| {
             #[cfg(test)]
-            RANGE_INITS.with(|c| c.set(c.get() + 1));
-            RangeHorizons::default()
+            RANGE_BYTES.with(|c| c.set(c.get() + std::mem::size_of::<RangeHorizons>()));
+            Box::default()
         });
         rh.prepare(&self.horizons, ASKED_RANGE_M);
         rh

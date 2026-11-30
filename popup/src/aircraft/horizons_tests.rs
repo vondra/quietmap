@@ -57,10 +57,18 @@ fn range_horizons_matches_sector_loss_to_the_bit_with_far_steepest_and_grazing()
     h.terrain.offer(0, 0, edge(r, 4.174_060_748_518_101 / r));
     h.terrain.offer(0, 4, edge(5_000.0, 0.02));
     h.buildings.offer(0, 0, edge(10.0, 0.02));
+    // In-range edge in sector 1 with path difference ~6.225 m at ups[0] (above 6.0 m, below the
+    // 18 dB clamp at ~6.3797 m), locking CAP_DELTA_M above the clamp.
+    h.buildings.offer(1, 3, edge(100.0, 35.5 / 100.0));
     let (mut rh, mut gains) = (RangeHorizons::default(), [0.0; 24]);
     rh.prepare(&h, rm);
     let t = |d: f64| rm * d.to_radians().tan();
     let ups = [t(1.0 / 6.0), t(0.5), 43.636_308_282_983_21];
+    let near_cap_loss = h.loss_toward_sector_db(1, rm, ups[0]);
+    assert!(
+        near_cap_loss > 17.5 && near_cap_loss < SCREENING_CAP_DB,
+        "expected sub-cap loss near 6.2 m delta, got {near_cap_loss} dB"
+    );
     let (n, mn, mx) = rh.bearing_gains(0, &ups.map(|u| (u, rm.hypot(u))), &mut gains);
     let mut want = Vec::new();
     for u in ups {

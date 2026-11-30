@@ -377,11 +377,33 @@ fn tile_flight_pieces_many_matches_single_receiver_at_reach_ceiling_and_nan() {
         &[nan_rx],
         0b1,
         &|_| 1.0,
-        &mut |_, p, _| {
-            nan_p.push(p);
+        &mut |_, p, ps| {
+            nan_p.push((p, ps));
         },
     );
+    let nan_off = bx::centroid_offset_m(air.box_centroid(0), TILE, &frame, nan_rx);
+    let nan_imp = 0.5 * energy(receiver_impedance_db(nan_rx.altitude_m));
+    let nan_sc = PERIOD_HOURS.map(|h| nan_imp / (h * 3_600.0));
+    let (nlo, nhi) =
+        box_pieces_at_receiver(&bx::in_receiver_frame(&rec, nan_off, nan_rx.altitude_m));
+    let same_f64 = |a: f64, b: f64| (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits();
     assert_eq!(nan_p.len(), 2);
+    for ((a, ap), b) in nan_p
+        .iter()
+        .zip([nlo.scaled(nan_sc), nhi.unwrap().scaled(nan_sc)])
+    {
+        assert!((0..3).all(|k| same_f64(a.before_lateral[k], b.before_lateral[k])));
+        assert!(same_f64(a.lateral_attenuation_db, b.lateral_attenuation_db));
+        assert!(a.before_lateral[0] != 0.0 && ap[0] > 0.0);
+        assert_eq!(b3(*ap), b3(pass));
+        match (a.asked_m, b.asked_m) {
+            (Some(am), Some(bm)) => {
+                assert!((0..2).all(|r| (0..3).all(|k| same_f64(am[r][k], bm[r][k]))))
+            }
+            (None, None) => {}
+            _ => panic!("asked_m mismatch on NaN receiver"),
+        }
+    }
     let mut oob = 0usize;
     bx::tile_flight_pieces_many(
         &air,
