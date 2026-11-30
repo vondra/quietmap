@@ -16,8 +16,8 @@ intro: What changed in the data and the model, and what comes next.
 
 ## November 2026
 
-- **Polish roadside measurements.** You can now compare the map with continuous recordings at
-  393 locations. Half of its daytime estimates are within 2.7 dB of the microphone. The
+- **Polish roadside measurements.** Continuous recordings cover 393 locations. At the 381
+  that fall outdoors on the map, half the daytime estimates are within 2.7 dB. The
   [validation page](/about/validation) also shows the wider register of road assessments.
 - **Saved places.** A history entry now keeps the exact position you named, even if you later
   open another address nearby. Its level belongs to the point it reopens.
@@ -158,4 +158,4 @@ intro: What changed in the data and the model, and what comes next.
   as a continuous canopy density.
 - **Traffic data.** National counts for Thailand, Mexico and Japan.
 
-*Last updated 14 November 2026.*
+*Last updated 30 November 2026.*

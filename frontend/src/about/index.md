@@ -51,7 +51,9 @@ Six pages, each from the simple to the exact, down to the code:
 Computed — a physics model (CNOSSOS-EU for ground sources, ECAC Doc 29 for aircraft) over public data. Every version is checked against real monitoring stations before it goes live; see [Validation](/about/validation).
 
 **How accurate is it?**
-It's an engineering estimate, not a measurement, a legal noise map or a certificate. On roads measured in Poland and near the airports of Prague, Minneapolis–St Paul and Zurich, half the readings in each comparison are within about 1 to 3 dB of the map. In the streets of Paris, Barcelona, Madrid and Dublin, half are within 2 to 6 dB. Beside [railways around Paris](/about/validation#railway-noise), the map reads too high on some lines and too low on others. The [validation](/about/validation#map-against-microphone) page shows each network. For a single address, open the popup there to see exactly what the number is built from.
+The map gives an engineering estimate. A legal noise assessment or certificate requires its own evidence.
+
+At 381 Polish road-monitoring locations that fall outdoors on the map, half the daytime readings are within 2.7 dB of the estimate. In the streets of Paris, Barcelona, Madrid and Dublin, half are within about 2 to 4 dB in each comparison. Beside [railways around Paris](/about/validation#railway-noise), the map reads too high on some lines and too low on others. The [validation](/about/validation#map-against-microphone) page gives the field data and the estimates for monitoring coordinates that fall on buildings. Open the popup at an address to see what makes its noise.
 
 **Why is my quiet street orange?**
 Open the popup there: it lists what makes the noise, the largest share first. Most surprises have a visible cause: a road nobody counted carries the trips the buildings around it make or its class's average, a nearby factory is as loud as its sector, or the loudest source is one you no longer notice. If the inputs are genuinely wrong for your street, [tell us](mailto:info@quietmap.org) — reports with an address are how the map gets better.

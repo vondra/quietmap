@@ -15,7 +15,9 @@ test.describe('reading a shared article without JavaScript', () => {
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://quietmap.org/about/validation')
     await page.getByText('Two nearby monitoring points in Gdańsk', { exact: true }).click()
     await expect(page.getByRole('link', { name: 'GIOŚ road-noise register, 2020' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'number 253' })).toHaveAttribute('href', /^\/#lat=/)
+    const registerPoint = page.getByRole('link', { name: 'number 253', exact: true })
+    await registerPoint.click()
+    await expect(page).toHaveURL(/[&#]d=54\.38515,18\.429874(?:&|$)/)
   })
 })
 

@@ -7,10 +7,9 @@ We compare the map's 2026 outdoor noise levels with microphone readings. Each co
 gives the sound sources and hours. The map calculates at 4 m above ground. Microphone heights
 vary. The Prague airport microphone positions are approximate.
 
-For aircraft alone in Prague, Minneapolis–St Paul and Zurich, half the readings in each comparison
-are within 1.0 to 2.2 dB of the map. In the streets of Paris, Barcelona, Madrid and Dublin, half
-are within 2 to 6 dB. In Accra, where the microphones hear speech, music and animals too, the map
-reads about 10 dB below them. For scale: twice the traffic on a road adds 3 dB.
+In Barcelona, half the readings from 147 monitors whose coordinates fall outdoors on the map are within 4.3 dB
+of the model. In Accra the map reads about 10 dB below the microphones, which also hear voices,
+music and animals. Doubling the traffic on a road adds about 3 dB.
 
 A gap is first traced to its cause. It can be the input data (traffic nobody counted, a flight no
 receiver heard), a justified difference of method, or a defect of the model. Only a defect leads to
@@ -20,8 +19,12 @@ by sector are calibrated on Czechia's strategic maps of 2022, for want of measur
 
 ## Map against microphone
 
-Each row compares the model with measurements from one network. **Model minus measured** is the
-median difference. In Barcelona the map reads 1.1 dB quieter at the typical microphone.
+This table uses the monitoring coordinates where the map calculates an outdoor point. Some
+coordinates come from a street address or an airport map. Heights and survey years can differ.
+When a coordinate falls inside a mapped building, the map gives the average of its façades.
+The table under “When the monitoring coordinates fall on a building” compares those readings.
+
+**Model minus measured** is the median difference. In Barcelona the map reads 0.9 dB quieter.
 **Half are within** gives the size of the difference for half the comparisons, whether the map
 reads louder or quieter. In Barcelona half are within 4.3 dB. The values are
 <abbr title="the day-evening-night level: a year's average, the evening 5 dB and the night 10 dB heavier">Lden</abbr>,
@@ -31,47 +34,86 @@ the current version, November 2026.
 
 | Network | Measurements | Model minus measured | Half are within ± |
 |---|---:|---:|---:|
-| Paris near its airports: [Bruitparif](https://www.bruitparif.fr), Lden 2024 | 22 | −0.7 dB | 1.7 dB |
-| Paris streets: [Ville de Paris](https://opendata.paris.fr/explore/dataset/bruit-evolution-de-l-indice-du-bruit-mesure-sur-des-stations-parisiennes) (ODbL), measured by Bruitparif, Lden 2025 | 16 | −2.2 dB | 2.3 dB |
-| Barcelona: [Ajuntament de Barcelona](https://opendata-ajuntament.barcelona.cat/data/dataset/xarxasoroll-equipsmonitor-dades) (CC BY 4.0), Lden 2025 | 154 | −1.1 dB | 4.3 dB |
+| Paris near its airports: [Bruitparif](https://www.bruitparif.fr), Lden 2024 | 18 | −0.4 dB | 1.7 dB |
+| Paris streets: [Ville de Paris](https://opendata.paris.fr/explore/dataset/bruit-evolution-de-l-indice-du-bruit-mesure-sur-des-stations-parisiennes) (ODbL), measured by Bruitparif, Lden 2025 | 9 | −1.5 dB | 1.6 dB |
+| Barcelona: [Ajuntament de Barcelona](https://opendata-ajuntament.barcelona.cat/data/dataset/xarxasoroll-equipsmonitor-dades) (CC BY 4.0), Lden 2025 | 147 | −0.9 dB | 4.3 dB |
 | Madrid: [Ayuntamiento de Madrid](https://datos.madrid.es/dataset/211356-0-contaminacion-acustica) (CC BY 4.0), Lden 2025 | 31 | +2.3 dB | 3.3 dB |
-| Dublin: [Dublin City Council](https://data.smartdublin.ie/sonitus-api) (CC BY), Lden 2025 | 14 | −4.4 dB | 5.6 dB |
-| Poland's roads: [GIOŚ continuous recordings](https://inspire.gios.gov.pl/portal/en/zbiory-inspire/the-noise-monitoring/), latest matched 06–22 h recording per position, 2018–2020 | 393 | −1.7 dB | 2.7 dB |
-| Prague airport: [Letiště Praha](https://www.prg.aero/en/noise-air-traffic-and-noise-airport-operations), aircraft only, positions read from the airport map, 06–22 and 22–06 h, January 2026 | 14 and 13 | −0.3 and +1.0 dB | 1.8 and 1.8 dB |
-| Minneapolis–St Paul airport: [Metropolitan Airports Commission](https://www.macnoise.com), aircraft only, DNL 2025–26 | 39 | +0.2 dB | 1.0 dB |
-| Zurich airport: [Flughafen Zürich](https://report.flughafen-zuerich.ch/2024/ar/en/laerm), aircraft only, 06–22 h, 2024 | 4 | −2.2 dB | 2.2 dB |
-| Accra: Clark et al. 2021 ([Zenodo](https://zenodo.org/records/11223686), CC BY 4.0), 24 h, 2019–2020 | 146 | −9.8 dB | 9.8 dB |
+| Dublin: [Dublin City Council](https://data.smartdublin.ie/sonitus-api) (CC BY), Lden 2025 | 10 | −4.1 dB | 4.1 dB |
+| Poland's roads: [GIOŚ continuous recordings](https://inspire.gios.gov.pl/portal/en/zbiory-inspire/the-noise-monitoring/), latest matched 06–22 h recording per position, 2018–2020 | 381 | −1.7 dB | 2.7 dB |
+| Prague airport: [Letiště Praha](https://www.prg.aero/en/noise-air-traffic-and-noise-airport-operations), aircraft only, positions read from the airport map, 06–22 and 22–06 h, January 2026 | 13 and 12 | +0.1 and +1.6 dB | 1.8 and 2.0 dB |
+| Minneapolis–St Paul airport: [Metropolitan Airports Commission](https://www.macnoise.com), aircraft only, DNL 2025–26 | 38 | +0.2 dB | 1.0 dB |
+| Zurich airport: [Flughafen Zürich](https://report.flughafen-zuerich.ch/2024/ar/en/laerm), aircraft only, 06–22 h, 2024 | 1 | −0.9 dB | — |
+| Accra: Clark et al. 2021 ([Zenodo](https://zenodo.org/records/11223686), CC BY 4.0), 24 h, 2019–2020 | 110 | −9.6 dB | 9.6 dB |
 
-The city microphones hear all the sounds around them. For windows such as 06–22 h, the model uses
-the corresponding hours of its day, evening and night averages.
+The city microphones hear all the sounds around them. In Accra the team sampled 136 sites for
+a week and ten for a year. In Minneapolis–St Paul, 11 of the 38 outdoor monitors recorded less
+than 70% of the year. For windows such as 06–22 h, the model uses the corresponding hours of
+its day, evening and night averages.
+
+<details>
+<summary>When the monitoring coordinates fall on a building</summary>
+
+In Accra, 36 of the 146 monitoring locations fall inside mapped buildings. The field records
+put 16 microphones on poles or trees, 14 on roofs and six on balconies. At
+[site s160](/#lat=5.58459&lng=-0.18627&z=16&d=5.58459,-0.18627&m=lden&calc=1)
+the microphone was on a pole or tree, 4 m above ground. Its 24-hour level averaged 59.6 dB
+over 10–16 July 2019. The map opens the building at those coordinates. Its façades average
+49.4 dB over the same hours. Our earlier comparison used the building's loudest façade,
+26 m from the published coordinates. It gives 54.6 dB. The distance between that wall
+and the actual microphone is unknown.
+
+The table uses what a click on each reported building gives, over the sources and hours
+listed for its network above. A microphone at one side or on the roof can hear a different level.
+
+| Network | Measurements | Model minus measured | Half are within ± |
+|---|---:|---:|---:|
+| Paris near its airports | 4 | −3.4 dB | 3.4 dB |
+| Paris streets | 7 | −7.6 dB | 7.6 dB |
+| Barcelona | 7 | −7.7 dB | 7.7 dB |
+| Dublin | 4 | −8.8 dB | 8.8 dB |
+| Poland's roads | 12 | −7.9 dB | 7.9 dB |
+| Prague airport, day and night | 1 and 1 | −2.8 and −0.2 dB | — |
+| Minneapolis–St Paul airport | 1 | −1.9 dB | — |
+| Zurich airport | 3 | −3.4 dB | 3.4 dB |
+| Accra | 36 | −14.7 dB | 14.7 dB |
+
+In Zurich, the four points use the mast positions in [Empa's survey, table 12](https://www.aramis.admin.ch/Default?DocumentID=70193&Load=true).
+One falls outdoors and three fall inside mapped buildings. The airport's [December 2024 bulletin](https://media.flughafen-zuerich.ch/-/jssmedia/airport/portal/dokumente/das-unternehmen/politics-and-responsibility/noise-and-sound-insulation/2412_lrmbulletin_dezember.pdf)
+shows the sites and lists 9 to 12 months of daytime readings per mast during equipment replacement.
+
+Across Accra's week-long sites, the researchers detected road transport in 64% of sampled
+clips. In the low- and medium-density residential areas, they detected animals and insects
+in 43%. A clip can contain several sources, and the meter recorded their combined level.
+[Field study, table 2](https://www.nature.com/articles/s41598-021-90454-6#Tab2).
+
+</details>
 
 For Poland, 800 daytime levels in the national register match a continuous recording by station
 name, coordinates, the 16-hour daytime period and corrected level. Its reference date must fall
 within the campaign and identify just one observation. We use the latest matched recording at
-each of 393 positions. At 364 the campaign began and ended on the same or consecutive dates,
+each of 393 positions. Of the 381 that fall outdoors, 354 campaigns began and ended on the same or consecutive dates,
 mostly on weekdays. The map gives a 2026 annual average over the same hours for all mapped
-sources. Only 30 readings were below 55 dB and one was below 45 dB. This comparison tells us
+sources. Only 29 of those 381 readings were below 55 dB and one was below 45 dB. This comparison tells us
 much less about quiet roads. The national table does not identify each microphone's mounting
 height or window correction.
-
-In Zurich, the four points use the mast positions in [Empa's survey, table 12](https://www.aramis.admin.ch/Default?DocumentID=70193&Load=true).
-Three fall on buildings; there we compare at the building's loudest façade. The airport's [December 2024 bulletin](https://media.flughafen-zuerich.ch/-/jssmedia/airport/portal/dokumente/das-unternehmen/politics-and-responsibility/noise-and-sound-insulation/2412_lrmbulletin_dezember.pdf)
-shows the sites and lists 9 to 12 months of daytime readings per mast during equipment replacement.
 
 ## Poland's road-noise register
 
 The national register includes the state monitoring programme and other campaigns. Its files give
 the purpose of each campaign. To identify a microphone at a particular address we use the
-inspectorate's observation records or the original field report.
+inspectorate's observation records or the original field report. The following daytime
+levels cover 06:00–22:00 at 4,912 locations from 2018 to 2024.
+[Chief Inspectorate of Environmental Protection (CC BY 4.0)](https://dane.gov.pl/pl/dataset/1404).
 
 | Register | Periods | Model minus reported | Half are within ± |
 |---|---:|---:|---:|
-| Poland's roads: [Chief Inspectorate of Environmental Protection](https://dane.gov.pl/pl/dataset/1404) (CC BY 4.0), 06–22 h, 2018–2024, at 4,912 locations | 6,191 | +0.2 dB | 3.0 dB |
+| Outdoor point at the register coordinate (4,544 locations) | 5,771 | +0.1 dB | 2.9 dB |
+| Mean of the building's façades at the register coordinate (368 locations) | 420 | −1.4 dB | 3.1 dB |
 
-The full register comparison uses one reported daytime level per period and all mapped sources. In 5,664
+The 6,191 periods above each have one reported daytime level, compared with all mapped sources. In 5,664
 of these periods the start and end dates were the same or one day apart. In a further 427 periods
 the national file lists several levels without dating the individual readings. The map fell below
-their range in 184 periods, within it in 104 and above it in 139. In 286 cases it was inside the
+their range in 193 periods, within it in 105 and above it in 129. In 286 cases it was inside the
 range or within 3 dB of it.
 
 In Zawiercie, the city identifies four places where a microphone recorded traffic on 11–12 August
@@ -93,13 +135,13 @@ For the same hours, 06:00–22:00, the 2026 map gives 64.4 dB. [GIOŚ field repo
 <summary>Two nearby monitoring points in Gdańsk</summary>
 
 In 2020 the reported night levels on Słowackiego Street were 53.2 dB at
-[number 253](/#lat=54.3851177&lng=18.42999&z=18&d=54.3851177,18.42999&m=lden&calc=1)
+[number 253](/#lat=54.38515&lng=18.429874&z=18&d=54.38515,18.429874&m=lden&calc=1)
 and 69.1 dB at [253D](/#lat=54.385109&lng=18.429993&z=18&d=54.385109,18.429993&m=lden&calc=1).
-The links open at 69.5 and 70.8 dB Lden. The published coordinates are 9 m apart. The first falls inside a mapped building. A click
-inside a building answers the mean of its façades, and a microphone hangs on one, so we compare at the building's loudest façade,
-about 1 m from the second point; the first link opens there. To estimate 22:00–06:00 we
-combine one hour at the map's evening level with seven at its night level. This gives 61.8 and
-63.4 dB from all mapped sources, including aircraft. Roads alone give 60.8 and 61.2 dB.
+The links open the two register coordinates, 9 m apart. Number 253 falls inside a mapped
+building and shows 67.9 dB Lden averaged over its façades. Number 253D falls outdoors
+and shows 70.8 dB Lden. For the register's night (22:00–06:00), one evening hour and seven
+night hours give 60.5 and 63.4 dB respectively from all mapped sources. Roads alone give
+57.3 and 61.2 dB.
 The register gives the campaign purpose as “other”. The method, height and mounting position at
 each receiver are unknown. [GIOŚ road-noise register, 2020](https://dane.gov.pl/pl/dataset/1404/resource/33678).
 
@@ -139,8 +181,10 @@ within 1–2 dB with two other meters. The reference calibration took place in a
 ## Railway noise
 
 Bruitparif could distinguish trains from other sound at 23 of its 26 sites. It analysed one day
-per site in November 2019. For the French night (22:00–06:00), the median absolute difference
-between those measurements and the map's 2026 annual averages was 4.4 dB.
+per site in November 2019. At the 21 locations that fall outdoors on the map, the median absolute
+difference for the French night (22:00–06:00) was 5.3 dB against the map's 2026 annual averages.
+At the other two sites the published coordinates fall on buildings, where the map averages
+the railway levels across the façades.
 
 The two largest differences were on opposite sides of Paris. In
 [Villemomble](/#lat=48.87648&lng=2.52&z=16&d=48.87648,2.52&ro=railway&calc=1) the railway noise
@@ -156,8 +200,8 @@ SNCF supplied an annual average of 30 trains per night for this section.
 Open either point and scroll to **Layers** in the detailed calculation. In the **Railways**
 row at Versailles the evening level is 62.4 dB and the night level is 56.6 dB. To estimate
 the French night we take one hour at the evening level and seven at the night level, averaged by sound energy.
-Across the 23 sites the signed median was +1.8 dB. For the four microphones on façades we use
-Bruitparif's levels with the 3 dB façade reflection removed.
+Across the 21 outdoor points the signed median was +2.6 dB. Four of the 23 microphones were mounted
+on façades. For those four we use Bruitparif's levels with the 3 dB façade reflection removed.
 [Bruitparif field report, results and site photographs](https://www.bruitparif.fr/pages/En-tete/400%20Nos%20publications/700%20Rapports%20d%27%C3%A9tude/2020-06-07%20-%20Rapport%20-%20Campagne%20de%20mesure%20du%20bruit%20ferroviaire%20r%C3%A9alis%C3%A9e%20en%20novembre%202019.pdf#page=18).
 
 Germany's 19 monitors tell us about the trains themselves. Each passing train is measured
@@ -181,7 +225,12 @@ The map may overstate transport noise there. The popup attributes it to both roa
 [Olympic acoustic report, tables 6 and 28](https://irma.nps.gov/DataStore/Reference/Profile/2287637).
 
 In Europe, the Silenzi in Quota soundwalks recorded all sounds at 73 mountain stops. At the
-typical stop the short recording was about 14 dB above the map's annual daytime level. At 14 stops
+typical stop the short recording was about 14 dB above the map's annual daytime level. One listening
+stop at [Rifugio Auronzo](/#lat=46.61211111&lng=12.29613889&z=16&d=46.61211111,12.29613889&m=lden&calc=1)
+falls on the mapped refuge. The recording there was 67.1 dB on 25 June 2023. The building's
+façades average 37.2 dB by day. Of the 23 listeners who rated the sounds there, 13 said
+human sounds dominated completely. The middle rating for traffic was “moderately”.
+At 14 of the 73 stops
 the map was higher. A road was the loudest modelled source at 13, aircraft at the other.
 A short recording can fall between passing vehicles. In the
 [woods at Linn of Dee](/#lat=56.990667&lng=-3.544250&z=15&d=56.990667,-3.544250&calc=1)
