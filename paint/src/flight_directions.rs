@@ -281,10 +281,40 @@ fn heard_through(
     (out[0], out[1], out[2])
 }
 
+/// The bytes of the scratches and range tables made for each square (by its address, while it lives),
+/// whichever thread made them: the façades are prepared on a pool of their own beside the outdoor
+/// pixels.
 #[cfg(test)]
-thread_local! {
-    static SCRATCH_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static RANGE_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+pub(crate) mod scratch_bytes {
+    use crate::square::Square;
+    use std::sync::Mutex;
+
+    static BYTES: Mutex<Vec<(usize, [usize; 2])>> = Mutex::new(Vec::new());
+
+    pub(crate) fn address(square: &Square) -> usize {
+        std::ptr::from_ref(square) as usize
+    }
+
+    /// `bytes` more of scratch (`which` 0) or of range tables (1) for the square at `address`.
+    pub(crate) fn add(address: usize, which: usize, bytes: usize) {
+        let mut all = BYTES.lock().unwrap();
+        match all.iter_mut().find(|(at, _)| *at == address) {
+            Some((_, made)) => made[which] += bytes,
+            None => {
+                let mut made = [0; 2];
+                made[which] = bytes;
+                all.push((address, made));
+            }
+        }
+    }
+
+    /// The bytes of scratch and of range tables made for `square` since the last call, forgotten.
+    pub(crate) fn take(square: &Square) -> [usize; 2] {
+        let address = address(square);
+        let mut all = BYTES.lock().unwrap();
+        let found = all.iter().position(|(at, _)| *at == address);
+        found.map_or([0; 2], |at| all.swap_remove(at).1)
+    }
 }
 
 /// Reusable per-thread scratch for façade-receiver horizons and (lazily, only when boxes exist)
@@ -293,16 +323,25 @@ pub(crate) struct FacadeFlightScratch {
     horizons: Horizons,
     crossings: Vec<Crossing>,
     range: Option<Box<RangeHorizons>>,
+    #[cfg(test)]
+    square: usize,
 }
 
 impl FacadeFlightScratch {
-    fn new() -> Self {
+    #[cfg_attr(not(test), allow(unused_variables))]
+    fn new(square: &Square) -> Self {
         #[cfg(test)]
-        SCRATCH_BYTES.with(|c| c.set(c.get() + std::mem::size_of::<Self>()));
+        scratch_bytes::add(
+            scratch_bytes::address(square),
+            0,
+            std::mem::size_of::<Self>(),
+        );
         Self {
             horizons: Horizons::empty(),
             crossings: Vec::new(),
             range: None,
+            #[cfg(test)]
+            square: scratch_bytes::address(square),
         }
     }
 
@@ -315,7 +354,7 @@ impl FacadeFlightScratch {
     fn prepared_range(&mut self) -> &RangeHorizons {
         let rh = self.range.get_or_insert_with(|| {
             #[cfg(test)]
-            RANGE_BYTES.with(|c| c.set(c.get() + std::mem::size_of::<RangeHorizons>()));
+            scratch_bytes::add(self.square, 1, std::mem::size_of::<RangeHorizons>());
             Box::default()
         });
         rh.prepare(&self.horizons, ASKED_RANGE_M);
@@ -371,7 +410,7 @@ impl<'s, 'a> FacadeFlights<'s, 'a> {
                 })?;
                 let through = Lattice::new(grid, spacing, &receivers, &|corner, place| {
                     let around = sums.around_values(place);
-                    let mut sc = FacadeFlightScratch::new();
+                    let mut sc = FacadeFlightScratch::new(square);
                     sc.rebuild(square, &corner_points[corner])?;
                     Ok(heard_through(&around, sc.prepared_range()).0)
                 })?;
@@ -426,7 +465,7 @@ impl<'s, 'a> FacadeFlights<'s, 'a> {
             if square.rolls.is_empty() {
                 return Ok(*blended);
             }
-            let sc = scratch.get_or_insert_with(|| Box::new(FacadeFlightScratch::new()));
+            let sc = scratch.get_or_insert_with(|| Box::new(FacadeFlightScratch::new(square)));
             sc.rebuild(square, point)?;
             let receiver = AircraftReceiver {
                 position: point.position,
@@ -435,7 +474,7 @@ impl<'s, 'a> FacadeFlights<'s, 'a> {
             let rolls = roll_sums(&square.rolls, &square.frame, receiver, &sc.horizons);
             return Ok(merged((rolls.energy, rolls.passes).into()));
         };
-        let sc = scratch.get_or_insert_with(|| Box::new(FacadeFlightScratch::new()));
+        let sc = scratch.get_or_insert_with(|| Box::new(FacadeFlightScratch::new(square)));
         let place = centre_of(self.grid, pixel);
         let sums = [0, 1].map(|k| lattices[k].0.around_values(place));
         sc.rebuild(square, point)?;

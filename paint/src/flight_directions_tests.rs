@@ -532,9 +532,11 @@ fn building_levels_skips_unused_scratch_on_quiet_and_rolls_only_squares() {
     use tiles::aircraft_rolls::{Roll, encode as enc_rolls};
     use tiles::obstacles::{EnvelopeClass, Outline, OutlineKind, encode as enc_obs};
 
+    // The horizons, the crossings, the boxed range table's pointer, and the square's address that only
+    // a test build keeps (`scratch_bytes`).
     let inline_limit = std::mem::size_of::<Horizons>()
         + std::mem::size_of::<Vec<Crossing>>()
-        + std::mem::size_of::<usize>();
+        + 2 * std::mem::size_of::<usize>();
     assert!(
         std::mem::size_of::<FacadeFlightScratch>() <= inline_limit,
         "FacadeFlightScratch reserves prepared arrays inline: {} > {inline_limit}",
@@ -597,16 +599,12 @@ fn building_levels_skips_unused_scratch_on_quiet_and_rolls_only_squares() {
     );
     let sq1 = Square::new(&w1, tile, &f1).unwrap();
     let (sc1, rg1, road_cell) = pool.install(|| {
-        SCRATCH_BYTES.with(|c| c.set(0));
-        RANGE_BYTES.with(|c| c.set(0));
+        scratch_bytes::take(&sq1);
         let corners = corners_of(&sq1, grid, None).unwrap().unwrap();
         let painted = paint_pixels(&sq1, grid, None, corners).unwrap();
         let cell = painted.lden[32 * grid.pixels + 32][Layer::Road as usize];
-        (
-            SCRATCH_BYTES.with(|c| c.get()),
-            RANGE_BYTES.with(|c| c.get()),
-            cell,
-        )
+        let [scratches, ranges] = scratch_bytes::take(&sq1);
+        (scratches, ranges, cell)
     });
     assert!(road_cell < crate::levels::SILENCE, "building was painted");
     assert_eq!((sc1, rg1), (0, 0), "quiet square allocated flight scratch");
@@ -632,24 +630,19 @@ fn building_levels_skips_unused_scratch_on_quiet_and_rolls_only_squares() {
     let sq2 = Square::new(&w2, tile, &f2).unwrap();
     assert!(!sq2.has_aircraft_boxes() && !sq2.rolls.is_empty());
     let (sc2, rg2, bldg_cell) = pool.install(|| {
-        SCRATCH_BYTES.with(|c| c.set(0));
-        RANGE_BYTES.with(|c| c.set(0));
+        scratch_bytes::take(&sq2);
         let corners = corners_of(&sq2, grid, None).unwrap().unwrap();
         let painted = paint_pixels(&sq2, grid, None, corners).unwrap();
         let cell = painted.lden[32 * grid.pixels + 32][Layer::Aircraft as usize];
-        (
-            SCRATCH_BYTES.with(|c| c.get()),
-            RANGE_BYTES.with(|c| c.get()),
-            cell,
-        )
+        let [scratches, ranges] = scratch_bytes::take(&sq2);
+        (scratches, ranges, cell)
     });
     assert!(
         bldg_cell < crate::levels::SILENCE,
         "rolls must exceed threshold"
     );
-    assert!(
-        sc2 > 0 && sc2 < std::mem::size_of::<RangeHorizons>(),
-        "rolls-only square reserved unexpected scratch bytes: {sc2}"
-    );
+    // Each of the preparation pool's jobs makes its own scratch: their number is the pool's, their size
+    // the check above holds.
+    assert!(sc2 > 0, "rolls-only square should use horizon scratch");
     assert_eq!(rg2, 0, "rolls-only square must not allocate RangeHorizons");
 }

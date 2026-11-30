@@ -113,21 +113,31 @@ pub(crate) fn facade_points(
     Ok(points.into_iter().flatten().collect())
 }
 
-/// Each building's level: its façade receivers painted as points of their blocks, each standing
-/// at a wall and hearing the flights through its own horizons, with a run of their blocks at a
-/// time as a pass of pixels takes them, at least as many runs as passes go at once, and averaged
-/// by wall length.
-pub(crate) fn building_levels(
+/// The façade receivers ready for the card: those painted through their blocks, in block order with
+/// each block's range and pairs at most, with the flights each hears through its own horizons, and
+/// those painted exactly.
+pub(crate) struct FacadeWork {
+    blocks: Vec<(usize, Range<usize>)>,
+    bounds: Vec<usize>,
+    walls: Vec<(usize, f64)>,
+    pixels: Vec<usize>,
+    points: Vec<Point>,
+    flights: Vec<FlightSums>,
+    exact: Vec<FacadePoint>,
+}
+
+/// The cores' part of the buildings' levels, which needs no outdoor pixel and is done while the card
+/// paints them: the receivers sorted into their blocks and each one's flights heard through its own
+/// horizons. A building across the edge, plus the rare home (>100 m) with an excluded cell outside one
+/// of its façade blocks' 3x3 neighbourhood, goes to exact loud pairs at all its receivers, so no
+/// excluded cell can sit in a block's corner residual (`left_out`) and a building is computed one way.
+pub(crate) fn prepare_facades(
     painter: &PointPainter,
     quiet: &QuietBlocks,
     facade_points: Vec<FacadePoint>,
-) -> Result<HashMap<usize, Painted>, String> {
+) -> Result<FacadeWork, String> {
     let (n, side) = (painter.grid.pixels, painter.grid.block);
     let block_of = |pixel: usize| (pixel / n / side) * (n / side) + (pixel % n) / side;
-    // A building across the edge, plus the rare home (>100 m) with an excluded cell outside one of
-    // its façade blocks' 3x3 neighbourhood, run through exact loud pairs at all their receivers,
-    // so no excluded cell can sit in a block's corner residual (`left_out`) and a building is
-    // computed one way.
     let needs_exact = |facade: &FacadePoint| {
         if facade.exact {
             return true;
@@ -153,7 +163,6 @@ pub(crate) fn building_levels(
     let (exact, mut by_block): (Vec<_>, Vec<_>) =
         (facade_points.into_iter()).partition(|facade| exact_buildings.contains(&facade.building));
     by_block.sort_by_key(|facade| block_of(facade.pixel));
-    // The receivers' blocks in order, each with its receivers' range and their pairs at most.
     let mut blocks: Vec<(usize, Range<usize>)> = Vec::new();
     for (k, facade) in by_block.iter().enumerate() {
         let at = block_of(facade.pixel);
@@ -187,6 +196,47 @@ pub(crate) fn building_levels(
         &painter.corners.corner_points,
         &heard_behind_walls,
     )?;
+    let flights: Vec<FlightSums> = (points.par_iter().zip(&pixels))
+        .map_init(
+            || None,
+            |scratch, (point, &pixel)| {
+                let blended = blended_at(pixel);
+                if behind_walls(&blended) {
+                    facade_flights.at_with_scratch(point, pixel, &blended, scratch)
+                } else {
+                    Ok(blended)
+                }
+            },
+        )
+        .collect::<Result<_, String>>()?;
+    Ok(FacadeWork {
+        blocks,
+        bounds,
+        walls,
+        pixels,
+        points,
+        flights,
+        exact,
+    })
+}
+
+/// Each building's level: its façade receivers painted as points of their blocks, each standing at a
+/// wall and hearing the flights `prepare_facades` found, with a run of their blocks at a time, or by
+/// exact loud pairs; their paint averaged by the wall length each stands for.
+pub(crate) fn building_levels(
+    painter: &PointPainter,
+    quiet: &QuietBlocks,
+    work: FacadeWork,
+) -> Result<HashMap<usize, Painted>, String> {
+    let FacadeWork {
+        blocks,
+        bounds,
+        walls,
+        pixels,
+        points,
+        flights,
+        exact,
+    } = work;
     let most = blocks.len().div_ceil(PASSES_AT_ONCE).min(PASS_BLOCKS);
     let painted = painter.in_passes(runs_within(&bounds, most), |run| {
         let pass: Vec<_> = blocks[run.clone()]
@@ -194,34 +244,23 @@ pub(crate) fn building_levels(
             .map_init(Vec::new, |near, (at, _)| quiet.block(painter, near, *at))
             .collect();
         let (first, last) = (&blocks[run.start].1, &blocks[run.end - 1].1);
-        let points_run = first.start..last.end;
+        let receivers = first.start..last.end;
         let places: Vec<(usize, usize)> = (blocks[run].iter().enumerate())
             .flat_map(|(slot, (_, range))| range.clone().map(move |k| (slot, k)))
             .map(|(slot, k)| (slot, pixels[k]))
             .collect();
-        let points = &points[points_run.clone()];
-        let flights: Vec<FlightSums> = (points.par_iter().zip(&pixels[points_run.clone()]))
-            .map_init(
-                || None,
-                |scratch, (point, &pixel)| {
-                    let blended = blended_at(pixel);
-                    if behind_walls(&blended) {
-                        facade_flights.at_with_scratch(point, pixel, &blended, scratch)
-                    } else {
-                        Ok(blended)
-                    }
-                },
-            )
-            .collect::<Result<_, String>>()?;
-        let paint = painter.paint_beside(&pass, points, &places, &|_, _| None, Some(&flights))?;
-        Ok((points_run, paint))
+        let points = &points[receivers.clone()];
+        let flights = Some(&flights[receivers.clone()]);
+        let paint = painter.paint_beside(&pass, points, &places, &|_, _| None, flights)?;
+        Ok((receivers, paint))
     })?;
     let mut by_wall = Vec::with_capacity(walls.len() + exact.len());
-    for (_, (points_run, paint)) in painted {
-        for (&wall, paint) in walls[points_run].iter().zip(paint) {
+    for (_, (receivers, paint)) in painted {
+        for (&wall, paint) in walls[receivers].iter().zip(paint) {
             by_wall.push((wall, paint.ok_or("a façade receiver was not painted")?));
         }
     }
+    let n = painter.grid.pixels;
     let (exact_walls, pixels, points) = unzip_facade_points(exact);
     let exact_paint = crate::etalon::paint_points(
         painter.square,
@@ -239,7 +278,6 @@ pub(crate) fn building_levels(
     Ok(mean_by_wall_length(by_wall))
 }
 
-/// Façade points apart: each one's building and wall length (m), its pixel, its point.
 fn unzip_facade_points(facades: Vec<FacadePoint>) -> (Vec<(usize, f64)>, Vec<usize>, Vec<Point>) {
     let mut walls = Vec::with_capacity(facades.len());
     let mut pixels = Vec::with_capacity(facades.len());

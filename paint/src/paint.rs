@@ -21,7 +21,9 @@
 //! as a click inside it is answered ([`crate::buildings`]).
 
 use crate::blocks::meets;
-use crate::buildings::{building_levels, building_pixels, facade_points, fill_buildings};
+use crate::buildings::{
+    building_levels, building_pixels, facade_points, fill_buildings, prepare_facades,
+};
 use crate::corner_sources::{Corner, sector_of};
 use crate::exact::{Batch, LAYERS, Point, PointBands, evaluate_all, loud_pairs};
 use crate::flight_spectra::FlightSpectra;
@@ -102,9 +104,8 @@ pub(crate) fn runs_within(bounds: &[usize], most: usize) -> Vec<Range<usize>> {
     runs
 }
 
-/// A pass's pixels: the outdoor ones' place in the square and paint, and the indoor ones' place and
-/// building.
-type PassPixels = (Vec<(usize, Painted)>, Vec<(usize, u64)>);
+/// A pass's outdoor pixels: each one's place in the square and paint.
+type PassPixels = Vec<(usize, Painted)>;
 
 /// The weights of four corners (north-west, north-east, south-west, south-east) at `(fx, fy)`.
 pub(crate) fn corner_weights(fx: f64, fy: f64) -> [f64; 4] {
@@ -396,6 +397,23 @@ pub fn corners_of(
     }))
 }
 
+/// The pool that prepares the buildings' façades beside the outdoor pixels (`prepare_facades`), shared
+/// by the squares painting at once: half the painter's threads. In the painter's own pool the
+/// preparation took the cores the passes' lists needed and the card waited there instead; at a dense
+/// square a quarter of the threads left the preparation unfinished when the pixels were, a half took
+/// the least time. `None` when the pool cannot be built: the preparation then shares the painter's.
+fn facade_pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
+    let threads = (rayon::current_num_threads() / 2).max(1);
+    let pool = POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .ok()
+    });
+    pool.as_ref()
+}
+
 /// Paints the square's pixels from its corners (`corners_of`).
 pub fn paint_pixels(
     square: &Square,
@@ -425,13 +443,43 @@ pub fn paint_pixels(
         report_pixels(corners_s, corner_pairs, started, &painter);
         return cells;
     }
+    // The pixels inside a building, block by block and in each block's order, as the passes reach
+    // them: their buildings' façades are prepared on the cores while the card paints the outdoor
+    // pixels (`prepare_facades`).
+    let indoor: Vec<(usize, u64)> = (0..blocks * blocks)
+        .into_par_iter()
+        .filter(|&block| !quiet.known_blocks[block])
+        .map(|block| -> Result<Vec<(usize, u64)>, String> {
+            let mut inside_buildings = Vec::new();
+            for inside in 0..area {
+                let x = (block % blocks) * grid.block + inside % grid.block;
+                let y = (block / blocks) * grid.block + inside / grid.block;
+                let at = y * n + x;
+                if quiet.has_paint(&painter, at) {
+                    continue;
+                }
+                let position = metres(x as f64 + 0.5, y as f64 + 0.5);
+                // An id of 0 is no building to a point (`Point::own_footprint`).
+                let building = square
+                    .obstacles
+                    .enclosing_building_id(position)?
+                    .unwrap_or(0);
+                if building != 0 {
+                    inside_buildings.push((at, building));
+                }
+            }
+            Ok(inside_buildings)
+        })
+        .collect::<Result<Vec<_>, String>>()?
+        .into_iter()
+        .flatten()
+        .collect();
     // Every pixel, a run of blocks at a time (four block rows, fewer where their pairs would pass
-    // PASS_PAIRS): the outdoor ones painted, the indoor ones' place and building kept for their
-    // building's façade.
+    // PASS_PAIRS): the outdoor ones painted.
     let pass_of = |run: Range<usize>| -> Result<PassPixels, String> {
         let block_ids: Vec<usize> = run.filter(|&at| !quiet.known_blocks[at]).collect();
         if block_ids.is_empty() {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(Vec::new());
         }
         let pass: Vec<_> = (block_ids.par_iter())
             .map_init(Vec::new, |near, &at| quiet.block(&painter, near, at))
@@ -452,14 +500,9 @@ pub fn paint_pixels(
             .collect::<Result<_, String>>()?;
         let known = |at, energies: &_| quiet.loudness_from(&painter, at, energies);
         let painted = painter.paint_beside(&pass, &points, &places, &known, None)?;
-        let indoor = (points.iter().zip(&places))
-            .filter(|(point, _)| point.own_footprint != 0)
-            .map(|(point, &(_, at))| (at, point.own_footprint))
-            .collect();
-        let outdoor = (painted.into_iter().zip(&places))
+        Ok((painted.into_iter().zip(&places))
             .filter_map(|(paint, &(_, at))| paint.map(|paint| (at, paint)))
-            .collect();
-        Ok((outdoor, indoor))
+            .collect())
     };
     let bounds: Vec<usize> = quiet
         .most_source_counts
@@ -479,22 +522,43 @@ pub fn paint_pixels(
             count * remaining
         })
         .collect();
-    let painted = painter.in_passes(runs_within(&bounds, PASS_BLOCKS), pass_of)?;
+    let (painted, prepared) = std::thread::scope(|scope| {
+        let prepared = scope.spawn(|| -> Result<_, String> {
+            let started = std::time::Instant::now();
+            let prepare = || -> Result<_, String> {
+                let buildings = building_pixels(square, n, indoor);
+                let facades = facade_points(square, n, &buildings)?;
+                let (receivers, across_the_edge) = (
+                    facades.len(),
+                    facades.iter().filter(|facade| facade.exact).count(),
+                );
+                let work = prepare_facades(&painter, &quiet, facades)?;
+                Ok((buildings, work, (receivers, across_the_edge)))
+            };
+            let (buildings, work, (receivers, across_the_edge)) = match facade_pool() {
+                Some(pool) => pool.install(prepare)?,
+                None => prepare()?,
+            };
+            let counts = (receivers, across_the_edge, started.elapsed().as_secs_f64());
+            Ok((buildings, work, counts))
+        });
+        let painted = painter.in_passes(runs_within(&bounds, PASS_BLOCKS), pass_of);
+        let prepared =
+            (prepared.join()).unwrap_or_else(|_| Err("the façades' preparation panicked".into()));
+        (painted, prepared)
+    });
+    let painted = painted?;
+    let (buildings, work, (receivers, across_the_edge, prepared_s)) = prepared?;
     let mut pixels: Vec<Option<Painted>> = vec![None; n * n];
-    let mut indoor = Vec::new();
-    for (_, (outdoor, inside)) in painted {
-        indoor.extend(inside);
+    for (_, outdoor) in painted {
         for (at, paint) in outdoor {
             pixels[at] = Some(paint);
         }
     }
-    let buildings = building_pixels(square, n, indoor);
-    let facades = facade_points(square, n, &buildings)?;
-    let (receivers, facades_started) = (facades.len(), std::time::Instant::now());
-    let across_the_edge = facades.iter().filter(|facade| facade.exact).count();
-    let levels = building_levels(&painter, &quiet, facades)?;
+    let facades_started = std::time::Instant::now();
+    let levels = building_levels(&painter, &quiet, work)?;
     eprintln!(
-        "qm-paint: façades {:.1} s ({receivers} receivers of {} buildings, {across_the_edge} of them of buildings across the edge)",
+        "qm-paint: façades {:.1} s after the pixels, prepared in {prepared_s:.1} s beside them ({receivers} receivers of {} buildings, {across_the_edge} of them of buildings across the edge)",
         facades_started.elapsed().as_secs_f64(),
         buildings.len(),
     );
