@@ -608,7 +608,9 @@ pub fn paint_pixels(
             if quiet.known_blocks.iter().all(|&quiet| quiet) {
                 return Ok(None);
             }
-            let pixel_state = state_rx.recv().unwrap_or_default();
+            let pixel_state = state_rx
+                .recv()
+                .map_err(|_| "indoor pixel scan failed before sending results".to_string())?;
             let is_indoor = |at: usize| pixel_state.get(at).copied() == Some(PIXEL_INDOOR);
             let is_zero_id = |at: usize| pixel_state.get(at).copied() == Some(PIXEL_ZERO_ID);
             // Every outdoor pixel, a run of blocks at a time (four block rows, fewer where their

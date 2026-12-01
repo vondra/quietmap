@@ -67,24 +67,21 @@ pub(crate) fn next_rays_per_pair(previous: usize, total_rays: usize, pair_count:
 }
 
 /// Ensures `buf` holds at least `need` elements, growing in powers of two up to `cap` (`0` for
-/// exact), dropping any smaller allocation before replacing it, and setting `*allocated = true`
-/// when a new device allocation occurs on the default stream.
+/// exact), dropping any smaller allocation before replacing it.
 pub(crate) fn ensure_device_capped<'a, T: DeviceRepr>(
     device: &Arc<CudaDevice>,
     buf: &'a mut Option<CudaSlice<T>>,
     need: usize,
     cap: usize,
-    allocated: &mut bool,
 ) -> Result<&'a mut CudaSlice<T>, String> {
     let want = need.max(1);
     let current = buf.as_ref().map_or(0, DeviceSlice::len);
     if current < want {
         let target = grown_capacity(current, want, cap);
         *buf = None;
-        // SAFETY: callers order their stream after the default stream when `*allocated` is set and
-        // write every prefix read by kernels.
+        // SAFETY: callers order their stream after the default stream via `use_stream` and write
+        // every prefix read by kernels.
         *buf = Some(driver(unsafe { device.alloc::<T>(target) })?);
-        *allocated = true;
     }
     Ok(buf.as_mut().expect("device buffer allocated"))
 }

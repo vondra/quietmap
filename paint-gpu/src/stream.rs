@@ -323,21 +323,18 @@ impl Gpu {
         })
     }
 
-    /// Borrows a slot's persistent non-blocking stream, creating it once on first use and ordering
-    /// it after the default stream only when `wait_default` is true (a device buffer was just
-    /// allocated on the default stream).
+    /// Borrows a slot's persistent non-blocking stream, creating it once on first use and always
+    /// ordering it after the default stream so any prior allocation on the default stream (even
+    /// after an earlier error return) completes before this stream touches the buffer.
     pub(crate) fn use_stream<'a, 'host>(
         &'a self,
         slot: &'a mut Option<SlotStream>,
-        wait_default: bool,
     ) -> Result<ForkedStream<'a, 'host>, String> {
         let stream = match slot {
             Some(slot_stream) => {
                 let stream = slot_stream.stream.as_ref().expect("slot stream open");
-                if wait_default {
-                    let _held = self.event.lock().unwrap_or_else(PoisonError::into_inner);
-                    driver(stream.wait_for_default())?;
-                }
+                let _held = self.event.lock().unwrap_or_else(PoisonError::into_inner);
+                driver(stream.wait_for_default())?;
                 stream
             }
             None => slot

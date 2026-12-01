@@ -322,34 +322,19 @@ impl Gpu {
             let max_ndens = LOUDNESS_FLOATS * PIXELS_PER_LOUDNESS_BATCH;
             let mix_len = mixture_floats() * count;
             let nden_len = LOUDNESS_FLOATS * count;
-            let mut allocated = false;
             let device_input = ensure_device_capped(
                 device,
                 &mut slot.input,
                 input.len(),
                 MAX_RETAINED_INPUT_FLOATS,
-                &mut allocated,
             )?;
-            let device_offsets = ensure_device_capped(
-                device,
-                &mut slot.offsets,
-                count,
-                PIXELS_PER_LOUDNESS_BATCH,
-                &mut allocated,
-            )?;
-            let device_tasks = ensure_device_capped(
-                device,
-                &mut slot.tasks,
-                tasks.len(),
-                MAX_RETAINED_TASKS,
-                &mut allocated,
-            )?;
-            let device_runs =
-                ensure_device_capped(device, &mut slot.runs, runs.len(), max_runs, &mut allocated)?;
-            let mixtures =
-                ensure_device_capped(device, &mut slot.mixtures, mix_len, max_mix, &mut allocated)?;
-            let ndens =
-                ensure_device_capped(device, &mut slot.ndens, nden_len, max_ndens, &mut allocated)?;
+            let device_offsets =
+                ensure_device_capped(device, &mut slot.offsets, count, PIXELS_PER_LOUDNESS_BATCH)?;
+            let device_tasks =
+                ensure_device_capped(device, &mut slot.tasks, tasks.len(), MAX_RETAINED_TASKS)?;
+            let device_runs = ensure_device_capped(device, &mut slot.runs, runs.len(), max_runs)?;
+            let mixtures = ensure_device_capped(device, &mut slot.mixtures, mix_len, max_mix)?;
+            let ndens = ensure_device_capped(device, &mut slot.ndens, nden_len, max_ndens)?;
             let kernel = |name: &str| {
                 device
                     .get_func("loudness", name)
@@ -365,9 +350,7 @@ impl Gpu {
             host_tasks.copy_from_slice_capped(&tasks, MAX_RETAINED_TASKS)?;
             host_runs.copy_from_slice_capped(&runs, max_runs)?;
             host_ndens.reserve_capped(nden_len, max_ndens)?;
-            // On the slot's persistent non-blocking stream: waits on the default stream only when
-            // a buffer above was newly allocated there.
-            let stream = self.use_stream(&mut slot.stream, allocated)?;
+            let stream = self.use_stream(&mut slot.stream)?;
             // SAFETY: `stream` is never leaked and drops before the pinned buffers and slot guard.
             unsafe {
                 stream.copy_prefix(host_input.as_slice(input.len()), device_input)?;

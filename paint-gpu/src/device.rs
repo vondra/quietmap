@@ -427,12 +427,8 @@ impl Gpu {
         })
     }
 
-    /// Acquires a pooled device bands buffer sized for `points` points (not zeroed), returning
-    /// whether a new default-stream allocation occurred.
-    pub(crate) fn acquire_bands(
-        &self,
-        points: usize,
-    ) -> Result<(DeviceBandsGuard<'_>, bool), String> {
+    /// Acquires a pooled device bands buffer sized for `points` points (not zeroed).
+    pub(crate) fn acquire_bands(&self, points: usize) -> Result<DeviceBandsGuard<'_>, String> {
         let mut guard = DeviceBandsGuard {
             pool: &self.bands_device_pool,
             buf: self
@@ -441,15 +437,13 @@ impl Gpu {
                 .unwrap_or_else(PoisonError::into_inner)
                 .pop(),
         };
-        let mut allocated = false;
         ensure_device_capped(
             &self.device,
             &mut guard.buf,
             (POINT_BANDS * points).max(1),
             MAX_RETAINED_BANDS_FLOATS,
-            &mut allocated,
         )?;
-        Ok((guard, allocated))
+        Ok(guard)
     }
 
     /// Acquires a pooled pinned host buffer sized for `len` band floats.
@@ -494,7 +488,16 @@ impl Gpu {
         bands: &mut CudaSlice<f32>,
         pair_spectra: Option<&mut Vec<f32>>,
     ) -> Result<PairResults, String> {
-        self.evaluate_pairs_inner(square, receivers, pairs, bands, pair_spectra, 0, None, true)
+        let bands_len = bands.len();
+        self.evaluate_pairs_inner(
+            square,
+            receivers,
+            pairs,
+            (bands, bands_len),
+            pair_spectra,
+            false,
+            None,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -503,11 +506,10 @@ impl Gpu {
         square: &DeviceSquare,
         (receivers, own_footprint, point_of_receiver): (&[[f64; 2]], &[u64], &[u32]),
         (candidates, receiver_of_pair, band_weights): (&[u32], &[u32], Option<&[f32]>),
-        bands: &mut CudaSlice<f32>,
+        (bands, bands_len): (&mut CudaSlice<f32>, usize),
         mut pair_spectra: Option<&mut Vec<f32>>,
-        zero_bands_len: usize,
+        zero_bands: bool,
         mut download_bands: Option<&mut [f32]>,
-        wait_default_external: bool,
     ) -> Result<PairResults, String> {
         let count = candidates.len();
         let receiver_count = receivers.len();
@@ -515,6 +517,7 @@ impl Gpu {
             || point_of_receiver.len() != receiver_count
             || receiver_of_pair.len() != count
             || band_weights.is_some_and(|w| w.len() != count)
+            || bands_len > bands.len()
         {
             return Err(
                 "evaluate_pairs: an owner and point a receiver, a receiver and weight a candidate"
@@ -527,7 +530,7 @@ impl Gpu {
                 .any(|&at| at as usize >= receiver_count)
             || point_of_receiver
                 .iter()
-                .any(|&point| (point as usize + 1) * POINT_BANDS > bands.len())
+                .any(|&point| (point as usize + 1) * POINT_BANDS > bands_len)
         {
             return Err(
                 "evaluate_pairs: a candidate outside the square, a receiver outside the receivers \
@@ -582,55 +585,47 @@ impl Gpu {
         let num_scan_blocks = count.div_ceil(1024);
         let max_scan_blocks = MAX_RETAINED_OUTPUT_PAIRS.div_ceil(1024);
         let slot = slot_guard.slot.as_mut().expect("eval slot present");
-        let mut allocated = wait_default_external;
         let device_xy = ensure_device_capped(
             device,
             &mut slot.device_xy,
             2 * receiver_count,
             2 * MAX_RETAINED_RECEIVERS,
-            &mut allocated,
         )?;
         let device_own = ensure_device_capped(
             device,
             &mut slot.device_own,
             receiver_count,
             MAX_RETAINED_RECEIVERS,
-            &mut allocated,
         )?;
         let device_point_of_receiver = ensure_device_capped(
             device,
             &mut slot.device_point_of_receiver,
             receiver_count,
             MAX_RETAINED_RECEIVERS,
-            &mut allocated,
         )?;
         let point_receivers = ensure_device_capped(
             device,
             &mut slot.point_receivers,
             RECEIVER_BYTES * receiver_count,
             RECEIVER_BYTES * MAX_RETAINED_RECEIVERS,
-            &mut allocated,
         )?;
         let receiver_failed = ensure_device_capped(
             device,
             &mut slot.receiver_failed,
             receiver_count,
             MAX_RETAINED_RECEIVERS,
-            &mut allocated,
         )?;
         let device_receiver_of_pair = ensure_device_capped(
             device,
             &mut slot.device_receiver_of_pair,
             count,
             MAX_RETAINED_OUTPUT_PAIRS,
-            &mut allocated,
         )?;
         let device_candidates = ensure_device_capped(
             device,
             &mut slot.device_candidates,
             count,
             MAX_RETAINED_OUTPUT_PAIRS,
-            &mut allocated,
         )?;
         let mut device_band_weights = if has_weights {
             Some(ensure_device_capped(
@@ -638,7 +633,6 @@ impl Gpu {
                 &mut slot.device_band_weights,
                 count,
                 MAX_RETAINED_OUTPUT_PAIRS,
-                &mut allocated,
             )?)
         } else {
             None
@@ -648,43 +642,33 @@ impl Gpu {
             &mut slot.ray_counts,
             count,
             MAX_RETAINED_OUTPUT_PAIRS,
-            &mut allocated,
         )?;
         let ray_offsets = ensure_device_capped(
             device,
             &mut slot.ray_offsets,
             count,
             MAX_RETAINED_OUTPUT_PAIRS,
-            &mut allocated,
         )?;
         let block_sums = ensure_device_capped(
             device,
             &mut slot.block_sums,
             num_scan_blocks,
             max_scan_blocks,
-            &mut allocated,
         )?;
-        let total_rays = ensure_device_capped(device, &mut slot.total_rays, 1, 1, &mut allocated)?;
-        let failed = ensure_device_capped(
-            device,
-            &mut slot.failed,
-            count,
-            MAX_RETAINED_OUTPUT_PAIRS,
-            &mut allocated,
-        )?;
+        let total_rays = ensure_device_capped(device, &mut slot.total_rays, 1, 1)?;
+        let failed =
+            ensure_device_capped(device, &mut slot.failed, count, MAX_RETAINED_OUTPUT_PAIRS)?;
         let pair_bands = ensure_device_capped(
             device,
             &mut slot.pair_bands,
             PERIODS * BANDS * count,
             PERIODS * BANDS * MAX_RETAINED_OUTPUT_PAIRS,
-            &mut allocated,
         )?;
         let sums = ensure_device_capped(
             device,
             &mut slot.sums,
             PAIR_SUMS * count,
             PAIR_SUMS * MAX_RETAINED_OUTPUT_PAIRS,
-            &mut allocated,
         )?;
 
         slot.host_xy
@@ -735,19 +719,16 @@ impl Gpu {
         let host_total = &mut slot.host_total;
         let slot_stream = &mut slot.stream;
         loop {
-            let mut wait_default = allocated;
-            allocated = false;
             let rays = ensure_device_capped(
                 device,
                 &mut slot.rays,
                 PAIR_RAY_BYTES * need_rays,
                 MAX_RETAINED_RAY_BYTES,
-                &mut wait_default,
             )?;
             let max_rays = rays.len() / PAIR_RAY_BYTES;
             let ray_capacity = need_rays.max(count.saturating_mul(8)).min(max_rays) as u32;
             let overflow = {
-                let stream = self.use_stream(slot_stream, wait_default)?;
+                let stream = self.use_stream(slot_stream)?;
                 let count_u32 = count as u32;
                 if !uploaded {
                     // SAFETY: `stream` drops before `slot_guard` and all pinned/device buffers.
@@ -769,8 +750,8 @@ impl Gpu {
                         }
                     }
                     stream.zero_prefix(sums, PAIR_SUMS * count)?;
-                    if zero_bands_len > 0 {
-                        stream.zero_prefix(bands, zero_bands_len)?;
+                    if zero_bands && bands_len > 0 {
+                        stream.zero_prefix(bands, bands_len)?;
                     }
                     unsafe {
                         stream.launch(

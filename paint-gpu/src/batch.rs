@@ -204,7 +204,7 @@ impl GpuBatch<'_> {
                 last_results: None,
             });
         }
-        let (mut device_bands_guard, bands_allocated) = self.gpu.acquire_bands(reached)?;
+        let mut device_bands_guard = self.gpu.acquire_bands(reached)?;
         let device_bands = device_bands_guard
             .buf
             .as_mut()
@@ -214,7 +214,7 @@ impl GpuBatch<'_> {
         let (mut energies, mut refused) = (Vec::new(), Vec::new());
         let mut evaluated: Option<(&[u32], PairResults)> = None;
         for (at, &launch) in launches.iter().enumerate() {
-            let zero_bands_len = if at == 0 { bands_len } else { 0 };
+            let zero_bands = at == 0;
             let is_last = at + 1 == launches.len();
             let download_bands = is_last.then(|| {
                 host_bands
@@ -247,11 +247,10 @@ impl GpuBatch<'_> {
                         &gathered.receiver_of_pair,
                         gathered.band_weights(),
                     ),
-                    device_bands,
+                    (device_bands, bands_len),
                     None,
-                    zero_bands_len,
+                    zero_bands,
                     download_bands,
-                    at == 0 && bands_allocated,
                 )
             })?;
             refused.extend(

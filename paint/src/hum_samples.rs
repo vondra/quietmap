@@ -3,9 +3,8 @@
 use crate::exact::{Batch, LAYERS, Pair, Point, PointBands, whole_energy};
 use crate::hum::HumPointSound;
 use crate::paint::PASS_PAIRS;
-use crate::square::Square;
+use crate::square::{Square, painter_received_energy_bound};
 use physics::bands::{PERIODS, lden_energy};
-use physics::bound::received_energy_bound;
 use popup::candidates::{GROUND_REACH_M, loud};
 use popup::evaluate::{Bands, Scratch};
 use popup::sampling::{BoundSample, SampleRound};
@@ -79,7 +78,7 @@ pub(crate) fn sampled_hum(
                 if distance_m > GROUND_REACH_M {
                     continue;
                 }
-                let bound = received_energy_bound(
+                let bound = painter_received_energy_bound(
                     &square.attributes[candidate.attribute].energy,
                     square.spreads[index as usize],
                     distance_m,
