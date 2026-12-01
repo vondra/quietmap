@@ -63,13 +63,18 @@ struct LoudWarp {
 
 // Distribution::bin: the nearest grid level, the lowest bin holding what lies under the grid.
 __device__ __forceinline__ int loud_bin(float level_db) {
-    float position = rintf((level_db - LOUD_LEVEL_MIN_DB) / LOUD_BIN_DB);
+    float position = rintf((level_db - LOUD_LEVEL_MIN_DB) * (1.0f / LOUD_BIN_DB));
     return position <= 0.0f ? 0 : (position >= (float)LOUD_LAST ? LOUD_LAST : (int)position);
 }
 
-// The intensity at a bin's upper edge.
+// Fast bin lookup directly from linear intensity using hardware log2f (~1e-6 dB accuracy at 2 dB bins).
+__device__ __forceinline__ int loud_bin_intensity(float intensity) {
+    return loud_bin(3.010299956639812f * __log2f(intensity));
+}
+
+// The intensity at a bin's upper edge (precomputed host table in L1-cached global memory).
 __device__ __forceinline__ float loud_ceiling(int bin) {
-    return energy_of_level(LOUD_LEVEL_MIN_DB + ((float)bin + 0.5f) * LOUD_BIN_DB);
+    return LOUD_CEILING[bin];
 }
 
 // `v`'s sums from the top of its values' `shares` (`v.shares_from` itself may hold them): each lane
@@ -133,8 +138,7 @@ __device__ void loud_add_runs(LoudDistribution& out, float intensity, float shar
         if (from > 0) atomicAdd(&out.silent, share * (v.shares_from[0] - v.shares_from[from]));
     }
     if (from == v.count) return;
-    const float step = energy_of_level(LOUD_BIN_DB);
-    int bin = loud_bin(10.0f * log10f(intensity + scale * v.value[from]));
+    int bin = loud_bin_intensity(intensity + scale * v.value[from]);
     float ceiling = loud_ceiling(bin);
     while (true) {
         int to = bin == LOUD_LAST ? v.count : loud_first_at_or_above(v, from + 1, (ceiling - intensity) / scale);
@@ -147,7 +151,7 @@ __device__ void loud_add_runs(LoudDistribution& out, float intensity, float shar
         float value = v.value[from];
         do {
             bin++;
-            ceiling *= step;
+            ceiling *= LOUD_STEP_LINEAR;
         } while (!(bin == LOUD_LAST || intensity + scale * value < ceiling));
     }
 }
@@ -164,15 +168,15 @@ __device__ void loud_with_line(const Bins& d, const LoudValues& v, float scale, 
             int first = 0;
             while (first < count && v.value[first] <= 0.0f) first++;
             if (first < count) {
-                low = loud_bin(10.0f * log10f(scale * v.value[first]));
-                high = loud_bin(10.0f * log10f(top));
+                low = loud_bin_intensity(scale * v.value[first]);
+                high = loud_bin_intensity(top);
             }
         }
         if (d.low <= d.high) {
             float floor = d.low == 0 ? 0.0f : loud_ceiling(d.low - 1);
             float ceiling = d.high == LOUD_LAST ? QM_INFINITY : loud_ceiling(d.high);
-            low = min(low, loud_bin(10.0f * log10f(floor + scale * v.value[0])));
-            high = max(high, loud_bin(10.0f * log10f(ceiling + top)));
+            low = min(low, loud_bin_intensity(floor + scale * v.value[0]));
+            high = max(high, loud_bin_intensity(ceiling + top));
         }
     }
     if (low <= high) {
@@ -207,10 +211,45 @@ __device__ void loud_with_line(const Bins& d, const LoudValues& v, float scale, 
                 if (tot <= 0.0f) {
                     atomicAdd(&out.silent, sh);
                 } else {
-                    int b = loud_bin(10.0f * log10f(tot));
+                    int b = loud_bin_intensity(tot);
                     atomicAdd(&out.bins[b][0], sh);
                     atomicAdd(&out.bins[b][1], sh * tot);
                 }
+            }
+        }
+        __syncwarp();
+        return;
+    }
+    // Two-state on-off event (`v = [0, 1/duty]`): the off-state keeps each bin's exact position
+    // without calling log or binary search, and the on-state scatters to one bin per input bin.
+    if (count == 2 && v.value[0] <= 0.0f && v.value[1] > 0.0f) {
+        float off_sh = v.shares_from[0] - v.shares_from[1];
+        float on_sh = v.shares_from[1];
+        float on_add = scale * v.value[1];
+        if (lane == 0 && d.silent > 0.0f) {
+            if (off_sh > 0.0f) atomicAdd(&out.silent, d.silent * off_sh);
+            if (on_sh > 0.0f) {
+                int dst = loud_bin_intensity(on_add);
+                atomicAdd(&out.bins[dst][0], d.silent * on_sh);
+                atomicAdd(&out.bins[dst][1], d.silent * on_sh * on_add);
+            }
+        }
+#pragma unroll
+        for (int k = 0; k < LOUD_LANE_BINS; k++) {
+            int b = d.low + lane + LOUD_LANES * k;
+            if (b > d.high) break;
+            const float* bin = d.bin(b, k);
+            float sh = bin[0];
+            if (sh <= 0.0f) continue;
+            float wi = bin[1];
+            if (off_sh > 0.0f) {
+                atomicAdd(&out.bins[b][0], sh * off_sh);
+                atomicAdd(&out.bins[b][1], wi * off_sh);
+            }
+            if (on_sh > 0.0f) {
+                int dst = loud_bin_intensity(wi / sh + on_add);
+                atomicAdd(&out.bins[dst][0], sh * on_sh);
+                atomicAdd(&out.bins[dst][1], (wi + sh * on_add) * on_sh);
             }
         }
         __syncwarp();
@@ -233,7 +272,7 @@ __device__ void loud_steady(float intensity, LoudLaneBins& out) {
     out.low = LOUD_BINS;
     out.high = -1;
     if (intensity > 0.0f) {
-        out.low = out.high = loud_bin(10.0f * log10f(intensity));
+        out.low = out.high = loud_bin_intensity(intensity);
         out.bins[0][0] = 1.0f;
         out.bins[0][1] = intensity;
     }
@@ -245,7 +284,7 @@ __device__ void loud_steady(float intensity, LoudDistribution& out, int lane) {
         out.low = LOUD_BINS;
         out.high = -1;
         if (intensity > 0.0f) {
-            int bin = loud_bin(10.0f * log10f(intensity));
+            int bin = loud_bin_intensity(intensity);
             out.bins[bin][0] = 1.0f;
             out.bins[bin][1] = intensity;
             out.low = out.high = bin;
@@ -259,12 +298,12 @@ __device__ void loud_steady(float intensity, LoudDistribution& out, int lane) {
 // Adds a deterministic steady intensity `floor > 0` to `other`, writing directly into `out` across
 // all 32 lanes without building a `LoudValues` prefix table.
 __device__ void loud_add_steady(float floor, const LoudDistribution& other, LoudDistribution& out, int lane) {
-    int floor_bin = loud_bin(10.0f * log10f(floor));
+    int floor_bin = loud_bin_intensity(floor);
     int low = floor_bin;
     int high = floor_bin;
     if (other.low <= other.high) {
         float top = other.high == LOUD_LAST ? QM_INFINITY : loud_ceiling(other.high);
-        high = max(high, loud_bin(10.0f * log10f(floor + top)));
+        high = max(high, loud_bin_intensity(floor + top));
     }
     low = max(low - 1, 0);
     high = min(high + 1, LOUD_LAST);
@@ -283,7 +322,7 @@ __device__ void loud_add_steady(float floor, const LoudDistribution& other, Loud
         float sh = other.bins[b][0];
         if (sh <= 0.0f) continue;
         float wi = other.bins[b][1];
-        int dst = loud_bin(10.0f * log10f(floor + wi / sh));
+        int dst = loud_bin_intensity(floor + wi / sh);
         atomicAdd(&out.bins[dst][0], sh);
         atomicAdd(&out.bins[dst][1], sh * floor + wi);
     }
@@ -342,7 +381,8 @@ struct LoudRow {
 };
 
 __device__ __forceinline__ LoudRow loud_row(float lambda) {
-    float position = clampf(log10f(lambda / LOUD_LAMBDA_MIN) * LOUD_STEPS_PER_DECADE, 0.0f, (float)(LOUD_ROWS_COUNT - 1));
+    float position = clampf(__log2f(lambda * (1.0f / LOUD_LAMBDA_MIN)) * (0.3010299956639812f * LOUD_STEPS_PER_DECADE), 0.0f,
+                            (float)(LOUD_ROWS_COUNT - 1));
     int row = (int)floorf(position);
     return LoudRow{row, position - (float)row};
 }
@@ -355,17 +395,17 @@ __device__ float loud_relative_intensity(float lambda, int k, float at_top, floa
     if (isinf(lambda)) return 1.0f;
     if (lambda <= 0.0f) return 0.0f;
     if (lambda >= LOUD_SIMULATED_LAMBDA_MAX) {
-        float deviation = 1.0f / sqrtf(2.0f * QM_PI * lambda);
+        float deviation = rsqrtf(2.0f * QM_PI * lambda);
         return fmaxf(1.0f + deviation * LOUD_NORMAL[k], 0.0f);
     }
     if (LOUD_TAIL[k]) {
         float s = -LOUD_LN_P[k] / (2.0f * lambda);
         return at_top + 1.0f / (lambda * QM_PI * (1.0f + s * s)) - passing_top;
     }
-    if (lambda < LOUD_LAMBDA_MIN) return lambda / LOUD_LAMBDA_MIN * expf(LOUD_ROWS[k]);
+    if (lambda < LOUD_LAMBDA_MIN) return lambda * (1.0f / LOUD_LAMBDA_MIN) * __expf(LOUD_ROWS[k]);
     float low = LOUD_ROWS[at.row * LOUD_ROW_NODES + k];
     float high = LOUD_ROWS[min(at.row + 1, LOUD_ROWS_COUNT - 1) * LOUD_ROW_NODES + k];
-    return expf(low + at.fraction * (high - low));
+    return __expf(low + at.fraction * (high - low));
 }
 
 // The parts of a sparse line's intensity above the table that hang on lambda alone: its intensity
@@ -423,13 +463,14 @@ __device__ void loud_event(float duty, LoudValues& v, int lane) {
 // mean of the 64 numbers from it, summed (what is left of the time, as the cores take it, is a
 // difference no f32 holds). The lanes a number each in turn, the first lane the last one.
 __device__ void loud_passes(float mean, LoudValues& v, int lane) {
-    float ln_mean = logf(mean);
+    float ln_mean = __logf(mean);
+    const float ln_tail = -20.72326583694641f; // ln(1e-9) = ln(LOUD_PASS_TAIL)
     int last = max(1, (int)ceilf(mean));
     while (last < LOUD_VALUES_MAX - 1
-           && -mean + (float)(last + 1) * ln_mean - lgammaf((float)(last + 2)) > logf(LOUD_PASS_TAIL)) last++;
+           && -mean + (float)(last + 1) * ln_mean - lgammaf((float)(last + 2)) > ln_tail) last++;
     for (int k = lane; k < last; k += LOUD_LANES) {
         v.value[k] = (float)k / mean;
-        v.shares_from[k] = expf(-mean + (float)k * ln_mean - lgammaf((float)(k + 1)));
+        v.shares_from[k] = __expf(-mean + (float)k * ln_mean - lgammaf((float)(k + 1)));
     }
     if (lane == 0) {
         float share = expf(-mean + (float)last * ln_mean - lgammaf((float)(last + 1)));

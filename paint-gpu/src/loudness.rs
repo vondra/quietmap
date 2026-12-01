@@ -174,8 +174,14 @@ fn loudness_constants() -> String {
         .map(|&ltq| 0.0635 * 10.0_f64.powf(ltq / 40.0))
         .collect();
     let usl: Vec<f64> = USL.iter().flatten().copied().collect();
+    let ceilings: Vec<f64> = (0..bins())
+        .map(|bin| 10.0_f64.powf((LEVEL_MIN_DB + (bin as f64 + 0.5) * resolution.bin_db) / 10.0))
+        .collect();
+    let step_linear = 10.0_f64.powf(resolution.bin_db / 10.0);
     [
         defines,
+        format!("#define LOUD_STEP_LINEAR {:?}f\n", step_linear as f32),
+        floats("LOUD_CEILING", &ceilings),
         floats("LOUD_NORMAL", &normal),
         floats("LOUD_LN_P", &ln_p),
         ints("LOUD_TAIL", &tail),
