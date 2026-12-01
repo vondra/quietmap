@@ -126,7 +126,7 @@ impl Spiller {
                 else {
                     site_type_from_tags(tags)
                 };
-                // Active military ranges never overload industrial site_subtype codes (1..12).
+                // Active military ranges never overload industrial site_subtype codes (1..=13).
                 let site_subtype =
                     if src_type == physics::emission::industrial::SOURCE_MILITARY_RANGE {
                         0

@@ -51,6 +51,10 @@ pub const SOURCE_SUBSTATION: u8 = 14;
 pub const SOURCE_TRANSFORMER: u8 = 15;
 pub const SOURCE_MILITARY_RANGE: u8 = 16;
 
+/// OSM power plant/generator site subtype (no area-law override of its own; restricts registry
+/// matching to division 35).
+pub const SUBTYPE_POWER: u8 = 13;
+
 /// The coarsest profile, by OSM source type: generic site, quarry, farmyard, works, wastewater.
 pub fn source_type_profile(source_type: u8) -> IndustrialProfile {
     match source_type {

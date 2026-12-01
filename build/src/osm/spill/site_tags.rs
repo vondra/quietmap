@@ -15,11 +15,21 @@ pub(super) fn site_type_from_tags(tags: &Tags) -> u8 {
     }
 }
 
-/// Classify industrial site subtype from OSM `industrial=*` and `product=*` tags.
-/// Values: 0 unknown (93 dB) · 1 warehouse (75) · 2 factory (95) · 3 mine (99) ·
+/// Classify industrial site subtype from OSM power, `industrial=*`, `product=*` and campus tags.
+/// Values: 0 unknown (93 dB) · 1 warehouse (86) · 2 factory (95) · 3 mine (99) ·
 /// 4 chemical (90) · 5 cement (100) · 6 metal (100) · 7 food (88) · 8 wood (90) ·
-/// 9 waste (93) · 10 farm (70) · 11 office (60) · 12 port (92).
+/// 9 waste (93) · 10 farm (70) · 11 office (60) · 12 port (92) · 13 power (register-gated).
 pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
+    // Explicit power-generation sites take SUBTYPE_POWER before man_made=works or product=* so
+    // power plants tagged with both power=plant and man_made=works stay open to power registers.
+    if matches!(
+        tags.get("power").map(String::as_str),
+        Some("plant" | "generator")
+    ) || tags.contains_key("plant:source")
+        || tags.contains_key("generator:source")
+    {
+        return physics::emission::industrial::SUBTYPE_POWER;
+    }
     // Check industrial=* tag (most specific)
     if let Some(ind) = tags.get("industrial") {
         match ind.as_str() {
@@ -28,13 +38,19 @@ pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
             "mine" | "quarry" | "open_pit" => return 3,
             "oil" | "chemical" | "refinery" | "gas" => return 4,
             "cement" | "glass" | "brickyard" | "ceramics" => return 5,
-            "steelmaking" | "smelting" | "foundry" | "metal" | "aluminium" | "iron" => return 6,
+            "steelmaking" | "steelworks" | "smelting" | "foundry" | "metal" | "aluminium"
+            | "iron" => return 6,
             "brewery" | "winery" | "distillery" | "bakery" | "food" | "slaughterhouse"
             | "sugar" => return 7,
-            "sawmill" | "timber" | "lumber" | "paper" | "pulp" | "woodworking" => return 8,
-            "scrap_yard" | "recycling" | "waste" | "landfill" => return 9,
+            "sawmill" | "timber" | "lumber" | "paper" | "pulp" | "woodworking" | "wood"
+            | "furniture" | "carpentry" => return 8,
+            "scrap_yard" | "recycling" | "waste" | "waste_processing" | "landfill" => return 9,
             "farm" | "agriculture" | "horticulture" | "greenhouse" => return 10,
+            "office" | "research" | "laboratory" => return 11,
             "port" | "shipyard" | "boatyard" | "dock" => return 12,
+            "power" | "energy" | "electricity" | "heating_station" => {
+                return physics::emission::industrial::SUBTYPE_POWER;
+            }
             _ => {}
         }
     }
@@ -86,6 +102,9 @@ pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
         {
             return 8;
         }
+        if p.contains("electricity") {
+            return physics::emission::industrial::SUBTYPE_POWER;
+        }
     }
     // NOTE: wastewater_plant intentionally NOT classified — it has a dedicated
     // source_type=4 profile (89 dB, 24/7) which is more accurate than waste subtype=9 (93 dB).
@@ -98,10 +117,27 @@ pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
         match lu.as_str() {
             "farmyard" | "farmland" => return 10,
             "quarry" => return 3,
+            "landfill" => return 9,
             _ => {}
         }
     }
-    if tags.get("office").is_some() {
+    let truthy = |v: &String| !matches!(v.as_str(), "no" | "false" | "0" | "");
+    if tags.get("office").is_some_and(truthy)
+        || matches!(
+            tags.get("amenity").map(String::as_str),
+            Some(
+                "research_institute" | "university" | "college" | "school" | "hospital" | "clinic"
+            )
+        )
+        || matches!(
+            tags.get("healthcare").map(String::as_str),
+            Some("hospital" | "clinic" | "doctor" | "centre" | "rehabilitation" | "hospice")
+        )
+        || matches!(
+            tags.get("military").map(String::as_str),
+            Some("office" | "barracks")
+        )
+    {
         return 11;
     }
     0 // unknown — will use default 93 dB
@@ -126,5 +162,74 @@ pub(super) fn parse_power_kw(val: Option<&str>) -> f32 {
         w.parse::<f32>().unwrap_or(0.0) / 1000.0
     } else {
         v.parse::<f32>().unwrap_or(0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::osm::classify::{FeatureType, extract_tags};
+
+    #[test]
+    fn extracted_tags_assign_power_landfill_and_office_subtypes_without_overbroad_matches() {
+        for extra in [
+            ("office", "company"),
+            ("amenity", "research_institute"),
+            ("healthcare", "hospital"),
+            ("military", "office"),
+            ("military", "barracks"),
+        ] {
+            let kept = extract_tags(
+                [("landuse", "industrial"), extra].into_iter(),
+                &FeatureType::Industrial,
+            );
+            assert_eq!(site_subtype_from_tags(&kept), 11, "{extra:?}");
+            assert_eq!(
+                physics::emission::industrial::subtype_profile(11)
+                    .unwrap()
+                    .base_lw_dba,
+                60.0
+            );
+        }
+        // Military bases, medical laboratories and data centres must not drop to the 60 dB office profile.
+        for extra in [
+            ("military", "base"),
+            ("healthcare", "laboratory"),
+            ("telecom", "data_center"),
+        ] {
+            let kept = extract_tags(
+                [("landuse", "industrial"), extra].into_iter(),
+                &FeatureType::Industrial,
+            );
+            assert_eq!(site_subtype_from_tags(&kept), 0, "{extra:?}");
+        }
+        // Explicit power plants and generators take SUBTYPE_POWER even alongside man_made=works.
+        for pairs in [
+            vec![
+                ("landuse", "industrial"),
+                ("power", "plant"),
+                ("man_made", "works"),
+            ],
+            vec![("power", "generator"), ("generator:source", "gas")],
+            vec![("landuse", "industrial"), ("industrial", "heating_station")],
+            vec![("landuse", "industrial"), ("product", "electricity")],
+        ] {
+            let kept = extract_tags(pairs.iter().copied(), &FeatureType::Industrial);
+            assert_eq!(
+                site_subtype_from_tags(&kept),
+                physics::emission::industrial::SUBTYPE_POWER,
+                "{pairs:?}"
+            );
+        }
+        let landfill = extract_tags(
+            [("landuse", "landfill")].into_iter(),
+            &FeatureType::Industrial,
+        );
+        assert_eq!(site_subtype_from_tags(&landfill), 9);
+        let steelworks = extract_tags(
+            [("landuse", "industrial"), ("industrial", "steelworks")].into_iter(),
+            &FeatureType::Industrial,
+        );
+        assert_eq!(site_subtype_from_tags(&steelworks), 6);
     }
 }

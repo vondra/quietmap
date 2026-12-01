@@ -336,3 +336,70 @@ fn military_range_admission_separates_active_ranges_from_quiet_and_non_firing_la
     ]));
     assert!(!has_military_shooting_veto(&[("sport", "shooting")]));
 }
+
+#[test]
+fn industrial_extraction_keeps_site_rule_tags_and_silences_only_matching_lifecycle() {
+    let raw = [
+        ("landuse", "industrial"),
+        ("office", "research"),
+        ("amenity", "research_institute"),
+        ("healthcare", "hospital"),
+        ("telecom", "data_center"),
+    ];
+    let kept = super::super::extract_tags(raw.iter().copied(), &FeatureType::Industrial);
+    for (k, v) in raw {
+        assert_eq!(kept.get(k).map(String::as_str), Some(v), "missing tag {k}");
+    }
+
+    // Lifecycle tags that say the industrial/power use itself is gone silence the site.
+    for pairs in [
+        vec![("was:landuse", "industrial")],
+        vec![("former:landuse", "quarry")],
+        vec![("landuse", "industrial"), ("disused:landuse", "industrial")],
+        vec![("landuse", "industrial"), ("was:power", "plant")],
+        vec![("landuse", "industrial"), ("disused:industrial", "factory")],
+        vec![("disused:man_made", "works")],
+    ] {
+        assert_eq!(
+            industrial_class(&tags(&pairs)),
+            Some(physics::emission::industrial::SOURCE_INACTIVE),
+            "{pairs:?} must silence industrial emission"
+        );
+    }
+
+    // Lifecycle tags naming a previous non-industrial use, a different past use, a part, an old
+    // name or a heritage listing must never silence an active working site.
+    for pairs in [
+        vec![("landuse", "industrial"), ("was:landuse", "farmland")],
+        vec![("landuse", "industrial"), ("former:landuse", "residential")],
+        vec![("landuse", "industrial"), ("was:landuse", "quarry")],
+        vec![
+            ("landuse", "industrial"),
+            ("man_made", "works"),
+            ("ruins:man_made", "chimney"),
+        ],
+        vec![("landuse", "quarry"), ("disused:mine", "shaft")],
+        vec![
+            ("landuse", "industrial"),
+            ("industrial", "brickyard"),
+            ("historic", "kiln"),
+        ],
+        vec![
+            ("landuse", "industrial"),
+            ("man_made", "works"),
+            ("former", "Acme Steel Works"),
+        ],
+        vec![("power", "plant"), ("historic", "industrial")],
+        vec![
+            ("landuse", "industrial"),
+            ("industrial", "factory"),
+            ("disused:industrial", "brewery"),
+        ],
+    ] {
+        assert_eq!(
+            industrial_class(&tags(&pairs)),
+            None,
+            "{pairs:?} must stay emitting"
+        );
+    }
+}

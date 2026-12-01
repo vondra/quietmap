@@ -632,8 +632,13 @@ or a block of flats is the site's, not a home. A registered plant's sector cover
 site it lies in, which can be an industrial estate: such estates read 66 to 70 dB Lden inside. Wind
 turbines, solar farms and substations each have a model of their own.
 
-Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. Four sources add the
-sector:
+Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. Industrial sites tagged
+as offices, research institutes, hospitals, schools or barracks take the 60 dB(A)/ha office profile
+when no register or more specific industrial tag overrides them; power plants and generators carry a
+power subtype, landfills take the waste subtype, and sites whose industrial or power use is marked
+disused, abandoned, razed, demolished or former emit nothing (without pulling active housing, retail
+or parks into the industrial layer, and without silencing an active works for a disused part or hall).
+Four sources add the sector:
 [<abbr title="European Pollutant Release and Transfer Register">E-PRTR</abbr>](https://industry.eea.europa.eu)
 in Europe, the [Global Power Plant Database](https://datasets.wri.org/dataset/globalpowerplantdatabase),
 [Global Energy Monitor](https://globalenergymonitor.org)'s trackers (power, steel, cement, coal)
