@@ -262,8 +262,9 @@ above every exact point's around it, keeps its ray computations; there the exact
 are reused.
 Where the probe of a patch that is not interpolated confirms it and the patch's outdoor lattice
 points stay within 7.5 dB of one another in every layer (and the total) reaching 32 dB, those
-pixels take their loudness from the patch's lattice points in the same way, instead of a loudness
-calculation of their own; a pixel whose total, or any layer reaching 20 dB at the pixel or its
+pixels — and regular façade receivers whose own energies stay within the same range — take their
+loudness from the patch's lattice points in the same way, instead of a loudness calculation of
+their own; a point whose total, or any layer reaching 20 dB at the point or its
 lattice points, lies more than 1.5 dB outside the lattice points' range keeps its own calculation.
 A probe pixel is painted as its patch is.
 Between samples, a shadow cast from outside the patch can still change sharply.
