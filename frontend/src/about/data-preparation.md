@@ -628,8 +628,16 @@ while boats without AIS are missing.
 A factory, a quarry or a power plant is as loud as its sector and its size. Its sound power is
 spread over the site, a point every 75 m. A point inside one of the site's buildings emits from
 that building, which does not screen it. A building on the site known to the data only as a building
-or a block of flats is the site's, not a home. A registered plant's sector covers the whole mapped
-site it lies in, which can be an industrial estate: such estates read 66 to 70 dB Lden inside. Wind
+or a block of flats is the site's, not a home. A registered plant's sector applies to the smallest
+mapped site containing it, with three guards: heavy and continuous sectors (mining, refining,
+chemicals, minerals, metals, power and sewage) from a point register do not spread across a
+named multi-tenant estate of 25 ha or more (or an unnamed generic industrial zone over 100 ha
+without an `operator` tag), unless the estate's name states a heavy sector or at least three
+spatially separate points of the same division sit inside it (preserving chemical parks such as
+Industriepark Höchst; lighter sectors and national concession areas still apply); power points
+(NACE 35) apply only to power sites or unnamed generic polygons up to 100 ha, never overwriting
+named factories, warehouses, ports, estates or data centres; and retired extractive records silence
+only mines and quarries, while single retired tenants never silence multi-tenant estates. Wind
 turbines, solar farms and substations each have a model of their own.
 
 Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. Industrial sites tagged

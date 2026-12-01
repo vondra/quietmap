@@ -106,6 +106,11 @@ pub fn classify(
     let mut winners: HashMap<usize, &Facility> = HashMap::new();
     let mut operating_winners: HashMap<usize, OperatingEvidence> = HashMap::new();
     let mut area_winners: HashMap<usize, &Facility> = HashMap::new();
+    let mut point_matches: Vec<(usize, &Facility, OperatingEvidence, bool)> = Vec::new();
+    // Count spatially distinct (~100 m) classifiable observations per (site, division) so one
+    // multi-unit plant at one coordinate cannot self-confirm a multi-tenant heavy cluster.
+    let mut cluster_cells: HashMap<(usize, u16), std::collections::HashSet<(i32, i32)>> =
+        HashMap::new();
     for observation in observations {
         let spec = recipes
             .get(observation.source.as_str())
@@ -207,17 +212,39 @@ pub fn classify(
         if let Some(best) = best
             && model.accepts(&sites[best], observation.activity)
         {
+            if classifiable {
+                cluster_cells
+                    .entry((best, observation.activity / 100))
+                    .or_default()
+                    .insert((
+                        (observation.latitude * 1_000.0).round() as i32,
+                        (observation.longitude * 1_000.0).round() as i32,
+                    ));
+            }
+            point_matches.push((best, observation, operating, classifiable));
+        }
+    }
+    for (best, observation, operating, classifiable) in point_matches {
+        let count = cluster_cells
+            .get(&(best, observation.activity / 100))
+            .map_or(0, std::collections::HashSet::len);
+        if !model.accepts_point(&sites[best], observation.activity, count) {
+            continue;
+        }
+        if operating.operation != Operation::Inactive
+            || model.accepts_inactive(&sites[best], observation.activity)
+        {
             operating_winners
                 .entry(best)
                 .and_modify(|old| old.merge(operating))
                 .or_insert(operating);
-            if classifiable
-                && winners
-                    .get(&best)
-                    .is_none_or(|old| model.beats(observation, old))
-            {
-                winners.insert(best, observation);
-            }
+        }
+        if classifiable
+            && winners
+                .get(&best)
+                .is_none_or(|old| model.beats(observation, old))
+        {
+            winners.insert(best, observation);
         }
     }
     for (i, evidence) in operating_winners {

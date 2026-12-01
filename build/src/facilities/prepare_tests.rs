@@ -105,7 +105,7 @@ fn neighbouring_tenant_prevents_a_false_power_station_and_is_not_claimed_as_comp
     let entries:Vec<_>=[("osm","prepare-osm"),("geography","osm-geography"),("model","facility-model"),("observations","facility-observations"),("facilities","facilities")].into_iter().map(|(id,kind)|json!({"id":id,"kind":kind,"region":"world","publisher":"test","url":"https://example.org","observed":{"start":"2000","end":"2000"},"published":null,"licence":"CC0","public_ok":true,"depends_on":[],"description":"test"})).collect();
     let manifest = temporary.path().join("year.json");
     std::fs::write(&manifest,json!({"year":"2000","built":false,"as_of":"2001-01-01","flows":{"start":"2000-01-01","end":"2001-01-01"},"inputs":entries,"unavailable":[]}).to_string()).unwrap();
-    std::fs::write(root.join("model"),json!({"inputs":[{"input":"register","format":"geojson","classifier":"constant","source_id":10,"authority_rank":4,"authority_edition":2000}],"names":[],"activity_order":{"3500":102.7},"coal_sources":[],"subtype_divisions":{},"source_divisions":{},"overlap_minimum_m2":100000,"overlap_area_ratio":2.5}).to_string()).unwrap();
+    std::fs::write(root.join("model"),json!({"inputs":[{"input":"register","format":"geojson","classifier":"constant","source_id":10,"authority_rank":4,"authority_edition":2000}],"names":[],"activity_order":{"3500":102.7},"coal_sources":[],"subtype_divisions":{},"source_divisions":{},"overlap_minimum_m2":100000,"overlap_area_ratio":2.5,"estate_min_area_m2":250000,"estate_unnamed_area_m2":1000000,"estate_cluster_min_points":3,"estate_keywords":[]}).to_string()).unwrap();
     let inputs = YearInputs::read(&manifest, temporary.path()).unwrap();
     let observation = records::Facility {
         identity: "register/plant".into(),

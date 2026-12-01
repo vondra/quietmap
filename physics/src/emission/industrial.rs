@@ -134,9 +134,12 @@ pub const INDUSTRIAL_AREA_CAP_HEAVY_M2: f64 = 3_000_000.0;
 /// The area law's smallest effective area.
 const INDUSTRIAL_AREA_FLOOR_M2: f64 = 100.0;
 
+pub fn is_heavy_division(division: u16) -> bool {
+    matches!(division, 5 | 7 | 8 | 19 | 20 | 23 | 24)
+}
+
 pub fn sector_area_cap_m2(nace: Option<u16>, subtype: u8) -> f64 {
-    let heavy_division =
-        nace.is_some_and(|code| matches!(code / 100, 5 | 7 | 8 | 19 | 20 | 23 | 24));
+    let heavy_division = nace.is_some_and(|code| is_heavy_division(code / 100));
     if heavy_division || matches!(subtype, 3..=6) {
         INDUSTRIAL_AREA_CAP_HEAVY_M2
     } else {
