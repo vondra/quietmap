@@ -1,10 +1,7 @@
-// The map click that opens the popup (a click on a place to stay opens the place instead, at its
-// point), the clicked-point marker, and the streamed request for it.
+// Select a point or stay on the map and keep its marker visible beside the result.
 import { useEffect, useRef, useState } from 'react'
 import { useMap, Source, Layer } from 'react-map-gl/maplibre'
 import type { Map as MaplibreMap, MapMouseEvent } from 'maplibre-gl'
-import type { PopupUpdate } from '../types/noise'
-import { streamPopup } from '../lib/popup-stream'
 import { DESKTOP_QUERY } from '../hooks/useIsDesktop'
 import { sameDetailPosition } from '../lib/url-state'
 import { sheetTop } from './MobileDetailSheet'
@@ -43,14 +40,12 @@ export interface DetailPopupProps {
   isCurrentDetailPosition: (position: { lat: number; lng: number }) => boolean
   detailPosition: { lat: number; lng: number } | null
   triggerPosition: { lat: number; lng: number } | null
-  onDetailData?: (data: PopupUpdate) => void
   onDetailPositionChange?: (pos: { lat: number; lng: number } | null) => void
-  onDetailError?: (message: string) => void
   /** A click on a place to stay opens the place (at its point) instead. */
   onStaySelect?: (stay: Stay) => void
 }
 
-export default function DetailPopup({ isCurrentDetailPosition, detailPosition, triggerPosition, onDetailData, onDetailPositionChange, onDetailError, onStaySelect }: DetailPopupProps) {
+export default function DetailPopup({ isCurrentDetailPosition, detailPosition, triggerPosition, onDetailPositionChange, onStaySelect }: DetailPopupProps) {
   const { current: map } = useMap()
   const [visibilityCheck, requestVisibilityCheck] = useState(0)
   const localSelection = useRef<{ lat: number; lng: number } | null>(null)
@@ -118,19 +113,6 @@ export default function DetailPopup({ isCurrentDetailPosition, detailPosition, t
       map.off('moveend', check)
     }
   }, [detailPosition, map, visibilityCheck, isCurrentDetailPosition])
-
-  // One streamed request per clicked point: every line redraws the popup. A new click (or closing
-  // the popup) aborts it, which also stops the computation on the server.
-  useEffect(() => {
-    if (!detailPosition || !map) return
-    const controller = new AbortController()
-    const isCurrent = () => isCurrentDetailPosition(detailPosition)
-    void streamPopup(detailPosition, controller.signal, {
-      onUpdate: update => { if (isCurrent()) onDetailData?.(update) },
-      onError: message => { if (isCurrent()) onDetailError?.(message) },
-    })
-    return () => controller.abort()
-  }, [detailPosition, map, onDetailData, onDetailError, isCurrentDetailPosition])
 
   return (
     <>

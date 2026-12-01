@@ -12,6 +12,7 @@ import MobileDetailSheet from './components/MobileDetailSheet'
 import BasemapBar from './components/BasemapBar'
 import { useUrlState } from './hooks/useUrlState'
 import { QUIET_THRESHOLD_DEFAULT, sameDetailPosition } from './lib/url-state'
+import { streamPopup } from './lib/popup-stream'
 import type { Metric } from './lib/hm3-decoder'
 import type { SelectedLocation } from './components/FlyToLocation'
 import { SEARCH_FLIGHT_ZOOM } from './lib/search-flight'
@@ -71,10 +72,10 @@ export default function App() {
     activeDetailPosition.current === position, [])
   // The latest streamed update of the open point (each replaces the previous one); the card opens
   // with a skeleton at the click and keeps the position on an error, so the visitor sees where.
-  const [noiseAnswer, setNoiseDetailData] = useState<{ position: Position | null; data: PopupUpdate } | null>(null)
-  const noiseDetailData = noiseAnswer?.position === detailPosition ? noiseAnswer?.data ?? null : null
-  const [noiseError, setNoiseDetailError] = useState<{ position: Position | null; message: string } | null>(null)
-  const noiseDetailError = noiseError?.position === detailPosition ? noiseError?.message ?? null : null
+  const [noiseAnswer, setNoiseAnswer] = useState<{ position: Position; data?: PopupUpdate; error?: string }>()
+  const currentAnswer = noiseAnswer?.position === detailPosition ? noiseAnswer : undefined
+  const noiseDetailData = currentAnswer?.data ?? null
+  const noiseDetailError = currentAnswer?.error ?? null
   // What the map highlights: a loudest flight's track (its row hovered, or tapped on a phone), by
   // key, or a contributor's lines (its row opened), by `source:<id>`; read from the latest
   // update, so it follows the stream and goes when it leaves the list.
@@ -122,11 +123,18 @@ export default function App() {
   const handleLocate = useCallback(() => geolocateTrigger.current(), [])
   const getMapView = useCallback(() => latestState.current, [])
 
-  // Pre-warm the lazy popup-body chunk the instant a point is clicked, so it
-  // downloads while the first answer is computed instead of after it.
+  // A shared address already identifies the receiver, even before the map can draw.
+  // Download the card while the server computes. Changing or closing the point cancels its request.
   useEffect(() => {
-    if (detailPosition) void import('./components/NoiseDetailContent')
-  }, [detailPosition])
+    if (!detailPosition) return
+    void import('./components/NoiseDetailContent')
+    const controller = new AbortController()
+    void streamPopup(detailPosition, controller.signal, {
+      onUpdate: data => { if (isCurrentDetailPosition(detailPosition)) setNoiseAnswer({ position: detailPosition, data }) },
+      onError: error => { if (isCurrentDetailPosition(detailPosition)) setNoiseAnswer({ position: detailPosition, error }) },
+    })
+    return () => controller.abort()
+  }, [detailPosition, isCurrentDetailPosition])
 
   // Tab/share title tracks the open popup: reverse-geocode the position
   // (place-level, server-cached) and compose "Camden, London - 62 dB -
@@ -229,18 +237,6 @@ export default function App() {
   }, [handleDetailPositionChange, updateUrl])
   const stays = useMemo(() => (staysOn ? { search: staySearch, maxPrice: stayMaxPrice, onSelect: handleStaySelect } : null),
     [staysOn, staySearch, stayMaxPrice, handleStaySelect])
-
-  const handleDetailData = useCallback((update: PopupUpdate) => {
-    setNoiseDetailData({ position: activeDetailPosition.current, data: update })
-    setNoiseDetailError(null)
-  }, [])
-
-  // An error replaces whatever the point showed: a partial answer followed by an error is
-  // incomplete and must not stay on screen as if it were the level.
-  const handleDetailError = useCallback((message: string) => {
-    setNoiseDetailData(null)
-    setNoiseDetailError({ position: activeDetailPosition.current, message })
-  }, [])
 
   const handleNoiseClose = useCallback(() => {
     handleDetailPositionChange(null)
@@ -394,9 +390,7 @@ export default function App() {
         view={state}
         basemap={basemap}
         onViewChange={handleViewChange}
-        onDetailData={handleDetailData}
         onDetailPositionChange={handleDetailPositionChange}
-        onDetailError={handleDetailError}
         detailPosition={detailPosition}
         highlight={highlight}
         segmentFan={fan}

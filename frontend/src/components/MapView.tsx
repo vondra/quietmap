@@ -27,7 +27,7 @@ import { QUIET_THRESHOLD_DEFAULT } from '../lib/url-state'
 import type { SelectedLocation } from './FlyToLocation'
 import { pixelPadding, type MapCamera } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
-import type { PopupUpdate, SegmentFan } from '../types/noise'
+import type { SegmentFan } from '../types/noise'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 // Arabic and Hebrew names need MapLibre's text-shaping plugin: without it the base map's style falls
@@ -46,9 +46,7 @@ interface MapViewProps {
   view: MapCamera
   basemap?: BasemapId
   onViewChange: (view: MapCamera) => void
-  onDetailData?: (data: PopupUpdate) => void
   onDetailPositionChange?: (pos: { lat: number; lng: number } | null) => void
-  onDetailError?: (message: string) => void
   detailPosition?: { lat: number; lng: number } | null
   /** What the popup highlights: a loudest flight's track or a contributor. */
   highlight?: GeoJSON.FeatureCollection | null
@@ -79,7 +77,7 @@ interface MapViewProps {
 
 export default function MapView({
   isCurrentDetailPosition, selectedLocation, view,
-  basemap, onViewChange, onDetailData, onDetailPositionChange, onDetailError, detailPosition, highlight, segmentFan, isochron, fitIsochron,
+  basemap, onViewChange, onDetailPositionChange, detailPosition, highlight, segmentFan, isochron, fitIsochron,
   metric = 'nden', quietClustersEnabled, quietThreshold, surroundings, heatmapLayers, dataLayers, stays,
   registerGeolocateTrigger, onGeolocateActiveChange, onGeolocateReadyChange,
 }: MapViewProps) {
@@ -88,6 +86,7 @@ export default function MapView({
   const denseScreen = useMediaQuery('(min-resolution: 1.5dppx), (-webkit-min-device-pixel-ratio: 1.5)')
   // A shared quiet-area cutoff needs the same finer grid on every screen.
   const tileZoomOffset = denseScreen || activeQuietThreshold !== null ? 1 : 0
+  const [mapUnavailable, setMapUnavailable] = useState(false)
   const [flyToPos, setFlyToPos] = useState<{ lat: number; lng: number } | null>(null)
   const mapStyle = useMemo(() => basemapStyle(bm, window.location.origin), [bm])
 
@@ -142,7 +141,7 @@ export default function MapView({
     return sourceOf(active.filter(s => tileBuild === null || s in tileBuild.byLayer), metric)
   }, [heatmapLayers, tileBuild, metric, surroundings])
 
-  return (
+  const map = (
     <Map
       ref={mapRef}
       initialViewState={{
@@ -156,6 +155,11 @@ export default function MapView({
       style={{ width: '100%', height: '100%' }}
       mapStyle={mapStyle}
       onMoveEnd={handleMoveEnd}
+      onError={event => {
+        // A failed map constructor has no target. Errors from individual tiles have a live map.
+        if (!event.target) setMapUnavailable(true)
+        console.error(event.error)
+      }}
       fadeDuration={0}
       maxZoom={16}
       attributionControl={false}
@@ -209,9 +213,7 @@ export default function MapView({
         isCurrentDetailPosition={isCurrentDetailPosition}
         detailPosition={detailPosition ?? null}
         triggerPosition={flyToPos}
-        onDetailData={onDetailData}
         onDetailPositionChange={onDetailPositionChange}
-        onDetailError={onDetailError}
         onStaySelect={stays?.onSelect}
       />
       {/* A new search starts from no pins. */}
@@ -225,5 +227,13 @@ export default function MapView({
       <PublicOverlayOrder />
       <MapStateSync view={view} onViewChange={onViewChange} />
     </Map>
+  )
+  return (
+    <>
+      {map}
+      <p role="status" aria-atomic="true" className="pointer-events-none absolute inset-x-0 top-[calc((100%_-_var(--sheet-height,0px))/2)] -translate-y-1/2 px-4 text-center text-sm text-muted-foreground md:right-[calc(var(--map-card-column)+var(--map-gutter))] md:top-1/2">
+        {mapUnavailable && 'The map could not be displayed in this browser.'}
+      </p>
+    </>
   )
 }

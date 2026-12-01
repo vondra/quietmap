@@ -1,7 +1,7 @@
 // Copying the address restores the public view, selections and panels in a fresh browser.
 import { expect, test, type Page } from '@playwright/test'
 import { popupUpdate } from './answers'
-import { PHONE, POINT, canvasCenter, endPopup, installHermeticMap, mapUrl, popupRequests, sendPopupLine } from './support'
+import { PHONE, POINT, abortedPopupRequests, canvasCenter, endPopup, installHermeticMap, mapUrl, popupRequests, sendPopupLine, swipeDown } from './support'
 
 const HOTEL = { id: 'shared-hotel', name: 'Shared hotel', lat: POINT.lat, lng: POINT.lng, total: 360,
   stars: 4, score: 8.6, reviews: 120, guests: 3, bedrooms: 1, freeCancellation: true,
@@ -36,8 +36,61 @@ async function answer(page: Page) {
   await expect(popup(page)).toBeVisible()
 }
 
+test('one failed base tile leaves the map and its shared result available', async ({ page }) => {
+  await installHermeticMap(page, POINT)
+  let failedTile = ''
+  const diagnostics: string[] = []
+  page.on('console', message => { if (message.type() === 'error') diagnostics.push(message.text()) })
+  await page.route(/https:\/\/[abc]\.tile\.opentopomap\.org\//, route => {
+    if (failedTile) return route.fallback()
+    failedTile = route.request().url()
+    return route.fulfill({ status: 500, body: 'tile unavailable' })
+  })
+  await page.goto(`${mapUrl(POINT)}&d=${POINT.lat},${POINT.lng}`)
+  await answer(page)
+  await expect.poll(() => diagnostics.some(text => !!failedTile && text.includes(failedTile))).toBe(true)
+  await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
+  await expect(page.getByText('The map could not be displayed in this browser.', { exact: true })).toHaveCount(0)
+})
+
 for (const phone of [false, true]) test.describe(phone ? 'phone address' : 'desktop address', () => {
   if (phone) test.use(PHONE)
+  test('a shared address shows its level when the browser cannot draw the map', async ({ page }) => {
+    if (!phone) await page.setViewportSize({ width: 768, height: 520 })
+    await installHermeticMap(page, POINT)
+    await page.addInitScript(() => {
+      HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, {
+        apply: (original, canvas, args) => /webgl/.test(args[0]) ? null : Reflect.apply(original, canvas, args),
+      })
+    })
+    await page.goto(`${mapUrl(POINT)}&m=lden&d=${POINT.lat},${POINT.lng}`)
+    await expect.poll(() => popupRequests(page)).toHaveLength(1)
+    const [first] = await popupRequests(page)
+    expect(first.lat).toBeCloseTo(POINT.lat, 5)
+    expect(first.lng).toBeCloseTo(POINT.lng, 5)
+    await sendPopupLine(page, popupUpdate(1, true, first.lat, first.lng, 57))
+    await expect(popup(page)).toContainText('57.0 dB Lden')
+    const status = page.getByRole('status').filter({ hasText: 'The map could not be displayed in this browser.' })
+    await expect(status).toBeVisible()
+    const message = (await status.boundingBox())!
+    const panel = (await (phone ? page.getByTestId('mobile-detail-sheet') : page.locator('.map-card-column')).boundingBox())!
+    if (phone) expect(message.y + message.height).toBeLessThanOrEqual(panel.y)
+    else expect(message.x + message.width).toBeLessThanOrEqual(panel.x)
+    const second = { lat: POINT.lat + 0.1, lng: POINT.lng }
+    await page.evaluate(at => { location.hash = `m=lden&d=${at.lat},${at.lng}` }, second)
+    await expect.poll(() => abortedPopupRequests(page)).toBe(1)
+    await expect.poll(() => popupRequests(page)).toHaveLength(2)
+    const requested = (await popupRequests(page))[1]
+    expect(requested.lat).toBeCloseTo(second.lat, 5)
+    expect(requested.lng).toBeCloseTo(second.lng, 5)
+    await sendPopupLine(page, popupUpdate(1, true, requested.lat, requested.lng, 60))
+    await expect(popup(page)).toContainText('60.0 dB Lden')
+    if (phone) await swipeDown(page.getByTestId('mobile-detail-sheet').getByRole('button', { name: /^(Collapse|Expand)$/ }))
+    else await visible(page, 'Close').click()
+    await expect.poll(() => abortedPopupRequests(page)).toBe(2)
+    await expect(popup(page)).toHaveCount(0)
+  })
+
   test('the address carries stay search, quiet filters, open controls and the selected stay', async ({ page, browser }) => {
     test.setTimeout(45_000)
     await fixtures(page)
