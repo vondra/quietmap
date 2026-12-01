@@ -26,6 +26,35 @@ pub(crate) struct SampledBlocks {
     pub most_source_counts: Vec<(usize, usize)>,
 }
 
+/// Pixel-grid rectangle spanned by block `at`'s four corner anchors (`[base_x, base_x + b]`),
+/// covering the half-pixel strip between the corners and the outer pixel centres.
+pub(crate) fn block_edge_rect(base_x: usize, base_y: usize, b: usize) -> ([f64; 2], [f64; 2]) {
+    (
+        [base_x as f64, base_y as f64],
+        [(base_x + b) as f64, (base_y + b) as f64],
+    )
+}
+
+/// Pixel-grid rectangle spanned by a patch's four pixel-centre lattice anchors (`[x0+0.5, x1+0.5]`),
+/// without the retired one-pixel façade-protection halo.
+pub(crate) fn patch_edge_rect(
+    base_x: usize,
+    base_y: usize,
+    low: [usize; 2],
+    high: [usize; 2],
+) -> ([f64; 2], [f64; 2]) {
+    (
+        [
+            (base_x + low[0]) as f64 + 0.5,
+            (base_y + low[1]) as f64 + 0.5,
+        ],
+        [
+            (base_x + high[0]) as f64 + 0.5,
+            (base_y + high[1]) as f64 + 0.5,
+        ],
+    )
+}
+
 pub(crate) fn sample_block_pixels(
     painter: &PointPainter,
     block_ids: Vec<usize>,
@@ -41,17 +70,8 @@ pub(crate) fn sample_block_pixels(
         .step_by(PASS_BLOCKS)
         .map(|start| start..(start + PASS_BLOCKS).min(block_ids.len()))
         .collect();
-    // Whether no screening edge crosses the pixel-centre rectangle of block `at`'s pixels.
-    let edge_free = |at: usize, low: [usize; 2], high: [usize; 2]| {
-        let (base_x, base_y) = ((at % side) * b, (at / side) * b);
-        let (low, high) = rectangle_at(
-            square,
-            grid.pixels,
-            (base_x + low[0]) as f64 + 0.5,
-            (base_y + low[1]) as f64 + 0.5,
-            (base_x + high[0]) as f64 + 0.5,
-            (base_y + high[1]) as f64 + 0.5,
-        );
+    let edge_free_box = |low: [f64; 2], high: [f64; 2]| {
+        let (low, high) = rectangle_at(square, grid.pixels, low[0], low[1], high[0], high[1]);
         square.obstacles.has_no_screening_edges(low, high)
     };
     // The existing scheduler overlaps sample assembly and card work, retaining its bounded chunks.
@@ -106,10 +126,15 @@ pub(crate) fn sample_block_pixels(
                 }
                 Ok(())
             };
-            // A block no screening edge crosses may blend whole where each quadrant's probe agrees:
-            // first from its corners, then from the coarse lattice (its edges and middle).
+            // A block no screening edge crosses (across its corner-to-corner extent) may blend
+            // whole where each quadrant's probe agrees: first from its corners, then from the
+            // coarse lattice (its edges and middle).
             let open: Vec<usize> = (0..ids.len())
-                .filter(|&slot| edge_free(ids[slot], [0, 0], [axis[4], axis[4]]))
+                .filter(|&slot| {
+                    let at = ids[slot];
+                    let (low, high) = block_edge_rect((at % side) * b, (at / side) * b, b);
+                    edge_free_box(low, high)
+                })
                 .collect();
             sample(&mut samples, &open, &QUADRANT_PROBES)?;
             let corners: Vec<[Option<Anchor>; 4]> = (open.par_iter())
@@ -164,7 +189,13 @@ pub(crate) fn sample_block_pixels(
                     if finer.binary_search(&slot).is_ok() {
                         let patch_edge_free = |cell: usize| {
                             let (i, j) = (cell % 4, cell / 4);
-                            edge_free(at, [axis[i], axis[j]], [axis[i + 1], axis[j + 1]])
+                            let (low, high) = patch_edge_rect(
+                                base_x,
+                                base_y,
+                                [axis[i], axis[j]],
+                                [axis[i + 1], axis[j + 1]],
+                            );
+                            edge_free_box(low, high)
                         };
                         QuietSamples::patched(b, &samples[slot], &patch_edge_free, &free)
                     } else if coarser.binary_search(&slot).is_ok() {

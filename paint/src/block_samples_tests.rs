@@ -277,3 +277,18 @@ fn a_road_across_open_ground_is_blended_by_its_free_field() {
     assert_eq!((off[0][3], off[1][3]), (0, 0));
     assert!(off[0][2] <= 4 && off[1][2] <= 4, "{off:?}");
 }
+
+/// An open block's corner blend anchors stand on the block boundary (`[base, base + b]`), so its
+/// screening-edge check covers the half-pixel strip outside the outer pixel centres; a patch's
+/// anchors stand on its pixel centres (`[x0 + 0.5, x1 + 0.5]`), without the retired 1-pixel halo.
+#[test]
+fn block_and_patch_edge_rectangles_match_their_anchors() {
+    let (block_low, block_high) = block_edge_rect(32, 48, 16);
+    assert_eq!((block_low, block_high), ([32.0, 48.0], [48.0, 64.0]));
+    // Half-pixel strip beside the corner lies inside the block's check.
+    assert!(32.25 >= block_low[0] && 47.75 <= block_high[0]);
+    let (patch_low, patch_high) = patch_edge_rect(32, 48, [4, 4], [8, 8]);
+    assert_eq!((patch_low, patch_high), ([36.5, 52.5], [40.5, 56.5]));
+    // A wall just outside the patch's pixel centres (inside the retired 1-pixel halo) is excluded.
+    assert!(36.25 < patch_low[0] && 40.75 > patch_high[0]);
+}
