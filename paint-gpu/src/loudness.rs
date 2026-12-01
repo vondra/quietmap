@@ -5,7 +5,7 @@
 
 use crate::device::{Gpu, ensure_device_capped, trim_device};
 use crate::stream::{PinnedBuf, SlotStream};
-use crate::weather_runs::mixture_blocks;
+use crate::weather_runs::{RUN_BYTES, mixture_blocks};
 use cudarc::driver::{CudaDevice, CudaSlice, LaunchConfig};
 use paint::exact::{LAYERS, PIXELS_PER_LOUDNESS_BATCH};
 use paint::sone::{PACKED_LINE_FLOATS, map_hour_groups};
@@ -75,6 +75,14 @@ fn loudness_constants() -> String {
             values.join(", ")
         )
     };
+    let const_floats = |name: &str, values: &[f64]| {
+        let values: Vec<String> = values.iter().map(|&v| format!("{:?}f", v as f32)).collect();
+        format!(
+            "__constant__ float {name}[{}] = {{{}}};\n",
+            values.len(),
+            values.join(", ")
+        )
+    };
     let ints = |name: &str, values: &[usize]| {
         let values: Vec<String> = values.iter().map(usize::to_string).collect();
         format!(
@@ -115,6 +123,7 @@ fn loudness_constants() -> String {
         format!("#define LOUD_PERIOD_GROUPS {}\n", period_groups().len()),
         format!("#define LOUD_LEVEL_MIN_DB ({:?}f)\n", LEVEL_MIN_DB as f32),
         format!("#define LOUD_STATES {}\n", WEATHER_STATES),
+        format!("#define LOUD_RUN_BYTES {RUN_BYTES}\n"),
         format!("#define LOUD_NODES {}\n", nodes.len()),
         format!("#define LOUD_TOP_NODE {}\n", nodes.len()),
         format!("#define LOUD_HELD_NODE {}\n", nodes.len() + 1),
@@ -157,6 +166,13 @@ fn loudness_constants() -> String {
         period_groups.iter().map(part).collect()
     };
     let dll: Vec<f64> = DLL.iter().flatten().copied().collect();
+    let rap_minus_dll: Vec<f64> = (0..RAP.len())
+        .flat_map(|r| (0..11).map(move |band| RAP[r] - DLL[r][band]))
+        .collect();
+    let ltq_thresh: Vec<f64> = LTQ
+        .iter()
+        .map(|&ltq| 0.0635 * 10.0_f64.powf(ltq / 40.0))
+        .collect();
     let usl: Vec<f64> = USL.iter().flatten().copied().collect();
     [
         defines,
@@ -176,14 +192,15 @@ fn loudness_constants() -> String {
             "LOUD_PERIOD_GROUP_GROUP",
             &period_group_part(|period_group| period_group.1),
         ),
-        floats("LOUD_PERIOD_HOURS", &PERIOD_HOURS),
-        floats("LOUD_PENALTY_DB", &PERIOD_PENALTY_DB),
-        floats("LOUD_RAP", &RAP),
+        const_floats("LOUD_PERIOD_HOURS", &PERIOD_HOURS),
+        const_floats("LOUD_PENALTY_DB", &PERIOD_PENALTY_DB),
+        floats("LOUD_RAP_MINUS_DLL", &rap_minus_dll),
         floats("LOUD_DLL", &dll),
-        floats("LOUD_LTQ", &LTQ),
-        floats("LOUD_A0", &A0),
-        floats("LOUD_DCB", &DCB),
-        floats("LOUD_ZUP", &ZUP),
+        const_floats("LOUD_LTQ", &LTQ),
+        const_floats("LOUD_LTQ_THRESH", &ltq_thresh),
+        const_floats("LOUD_A0", &A0),
+        const_floats("LOUD_DCB", &DCB),
+        const_floats("LOUD_ZUP", &ZUP),
         floats("LOUD_RNS", &RNS),
         floats("LOUD_USL", &usl),
     ]
@@ -233,7 +250,7 @@ impl LoudnessSlot {
     }
 
     fn trim_oversized(&mut self) {
-        let max_runs = MAX_RETAINED_TASKS * 2 * WEATHER_STATES;
+        let max_runs = MAX_RETAINED_TASKS * RUN_BYTES;
         let max_mix = mixture_floats() * PIXELS_PER_LOUDNESS_BATCH;
         let max_ndens = LOUDNESS_FLOATS * PIXELS_PER_LOUDNESS_BATCH;
         trim_device(&mut self.input, MAX_RETAINED_INPUT_FLOATS);
@@ -294,7 +311,7 @@ impl Gpu {
                 slot: Some(slot.unwrap_or_else(|| LoudnessSlot::new(device))),
             };
             let slot = guard.slot.as_mut().expect("loudness slot present");
-            let max_runs = MAX_RETAINED_TASKS * 2 * WEATHER_STATES;
+            let max_runs = MAX_RETAINED_TASKS * RUN_BYTES;
             let max_mix = mixture_floats() * PIXELS_PER_LOUDNESS_BATCH;
             let max_ndens = LOUDNESS_FLOATS * PIXELS_PER_LOUDNESS_BATCH;
             let mix_len = mixture_floats() * count;

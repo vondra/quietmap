@@ -46,17 +46,19 @@ extern "C" __global__ void __launch_bounds__(LOUD_STATES * LOUD_LANES, 2) pixel_
     u32* adders = (u32*)(warps + block_states);
     LoudWarp& w = warps[warp];
     u32 task = tasks[first + blockIdx.x];
-    const unsigned char* run = runs + (u64)(first + blockIdx.x) * 2 * LOUD_STATES;
+    const unsigned char* run = runs + (u64)(first + blockIdx.x) * LOUD_RUN_BYTES;
     int state = run[warp], repeats = run[LOUD_STATES + warp];
+    u8 const_mask = run[2 * LOUD_STATES];
     u32 pixel = task / LOUD_PERIOD_GROUPS;
     int k = task % LOUD_PERIOD_GROUPS;
     int p = LOUD_PERIOD_GROUP_PERIOD[k], group = LOUD_PERIOD_GROUP_GROUP[k];
     const float* in = input + offsets[pixel];
     int start[LOUD_LAYERS], count[LOUD_LAYERS];
     bool profiled = loud_layers(in, start, count, lane);
-    float weight = profiled ? (float)LOUD_GROUP_SLOTS[p * LOUD_GROUPS_MAX + group] / (LOUD_PERIOD_HOURS[p] * LOUD_STATES)
-                            : 1.0f / LOUD_STATES;
-    weight *= repeats;
+    float base_weight = profiled ? (float)LOUD_GROUP_SLOTS[p * LOUD_GROUPS_MAX + group] / (LOUD_PERIOD_HOURS[p] * LOUD_STATES)
+                                 : 1.0f / LOUD_STATES;
+    float weight = base_weight * (float)repeats;
+    float total_weight = base_weight * (float)LOUD_STATES;
     float* mixture = mixtures + (u64)pixel * LOUD_MIXTURE_FLOATS + (u64)p * LOUD_CURVES * LOUD_BINS * 2;
     // What holds steady in every layer at once, then the layers that move.
     float floors[LOUD_LAYERS], held[LOUD_LAYERS];
@@ -68,14 +70,31 @@ extern "C" __global__ void __launch_bounds__(LOUD_STATES * LOUD_LANES, 2) pixel_
     }
     LoudLaneBins whole;
     loud_steady(floor, whole);
+    bool whole_empty = floor <= 0.0f;
+    bool whole_steady = floor > 0.0f;
     for (int l = 0; l < LOUD_LAYERS; l++) {
-        int own = loud_layer(in + start[l], count[l], floors[l], held[l], moves[l], p, group, state, warps, adders, lane);
-        loud_accumulate(mixture + l * LOUD_BINS * 2, w.layer[own], weight, lane);
-        if (moves[l]) {
-            // The place's sum with the layer in the layer's other buffer, free until the next layer.
-            loud_with_distribution(whole, w.layer[own], w.values, w.layer[1 - own], lane);
-            loud_to_lanes(w.layer[1 - own], whole, lane);
+        bool invariant = block_states > 1 && (((const_mask >> l) & 1u) != 0u);
+        int own = loud_layer(in + start[l], count[l], floors[l], held[l], moves[l], p, group, state, invariant, warps, adders, lane);
+        const LoudDistribution& src = invariant ? warps[0].layer[own] : w.layer[own];
+        if (!invariant || warp == 0) {
+            loud_accumulate(mixture + l * LOUD_BINS * 2, src, invariant ? total_weight : weight, lane);
         }
+        if (moves[l]) {
+            if (whole_empty) {
+                loud_to_lanes(src, whole, lane);
+                whole_empty = false;
+            } else if (whole_steady) {
+                // First moving layer added to a single steady floor: direct shift avoids building LoudValues.
+                loud_add_steady(floor, src, w.layer[1 - own], lane);
+                loud_to_lanes(w.layer[1 - own], whole, lane);
+                whole_steady = false;
+            } else {
+                // The place's sum with the layer in the layer's other buffer, free until the next layer.
+                loud_with_distribution(whole, src, w.values, w.layer[1 - own], lane);
+                loud_to_lanes(w.layer[1 - own], whole, lane);
+            }
+        }
+        if (invariant && moves[l]) __syncthreads();
     }
     loud_accumulate(mixture + LOUD_LAYERS * LOUD_BINS * 2, whole, weight, lane);
 }
@@ -90,7 +109,7 @@ __device__ float loud_zwicker(const float* levels_in) {
         float level = levels[band];
         int range = 7;
         for (int r = 0; r < 8; r++) {
-            if (level <= LOUD_RAP[r] - LOUD_DLL[r * 11 + band]) {
+            if (level <= LOUD_RAP_MINUS_DLL[r * 11 + band]) {
                 range = r;
                 break;
             }
@@ -111,12 +130,13 @@ __device__ float loud_zwicker(const float* levels_in) {
         if (level > LOUD_LTQ[band]) {
             level -= LOUD_DCB[band];
             const float s = 0.25f;
-            float threshold = energy_of_level(LOUD_LTQ[band] / 4.0f);
-            core[band] = fmaxf(0.0635f * threshold * (sqrtf(sqrtf(1.0f - s + s * energy_of_level(level - LOUD_LTQ[band]))) - 1.0f), 0.0f);
+            core[band] = fmaxf(LOUD_LTQ_THRESH[band] * (sqrtf(sqrtf(1.0f - s + s * energy_of_level(level - LOUD_LTQ[band]))) - 1.0f), 0.0f);
         }
     }
-    float correction = 0.4f + 0.32f * powf(core[0], 0.2f);
-    if (correction <= 1.0f) core[0] *= correction;
+    if (core[0] > 0.0f) {
+        float correction = 0.4f + 0.32f * powf(core[0], 0.2f);
+        if (correction <= 1.0f) core[0] *= correction;
+    }
     float total = 0.0f, z1 = 0.0f, n1 = 0.0f;
     for (int band = 0; band < 21; band++) {
         float upper = LOUD_ZUP[band] + 0.0001f;
@@ -153,24 +173,33 @@ __device__ float loud_zwicker(const float* levels_in) {
 }
 
 // A mixture bin's place on its curve: the curve's step below its level and the fraction above it.
-__device__ __forceinline__ int loud_curve_step(const float* bin, int p, float* fraction) {
-    float level = 10.0f * log10f(bin[1] / bin[0]) + LOUD_PENALTY_DB[p];
+__device__ __forceinline__ int loud_curve_step(float b0, float b1, int p, float* fraction) {
+    float level = 10.0f * log10f(b1 / b0) + LOUD_PENALTY_DB[p];
     float position = clampf(level - LOUD_CURVE_LOW_DB, 0.0f, (float)LOUD_CURVE_STEPS);
     int below = min((int)floorf(position), LOUD_CURVE_STEPS - 1);
     *fraction = position - (float)below;
     return below;
 }
 
+#define LOUD_CURVE_WORDS ((LOUD_CURVE_STEPS + 32) / 32)
+#define LOUD_ACTIVE_BIN_CAP 256
+static_assert(LOUD_CURVE_STEPS + 1 <= 512, "curve step fits 9 bits");
+
 // The loudness of each pixel per layer and in total (Nden, sone; 0 for a layer without a spectrum
-// or energy) from its mixtures: a block of 32 threads a pixel, a period at a time.
+// or energy) from its mixtures: a block of 32 threads (one warp) a pixel, a period at a time.
+// Compacts needed (curve, step) entries into full 32-lane warps for ISO 532-1 evaluation and
+// caches active bins so all 32 lanes reduce them without recomputing `log10f`.
 extern "C" __global__ void pixel_ndens(const float* input, const u64* offsets, const float* mixtures, u32 pixel_count,
                                        float* ndens) {
     u32 pixel = blockIdx.x;
     if (pixel >= pixel_count) return;
     const float* in = input + offsets[pixel];
     __shared__ float curve[LOUD_CURVES][LOUD_CURVE_STEPS + 1];
-    __shared__ unsigned char needed[LOUD_CURVES][LOUD_CURVE_STEPS + 1];
-    __shared__ float nden[LOUD_CURVES];
+    __shared__ u32 needed_bits[LOUD_CURVES][LOUD_CURVE_WORDS];
+    __shared__ u16 active_cb[LOUD_ACTIVE_BIN_CAP];
+    __shared__ float active_share[LOUD_ACTIVE_BIN_CAP];
+    __shared__ float active_frac[LOUD_ACTIVE_BIN_CAP];
+    __shared__ bool has_curve[LOUD_CURVES];
     __shared__ int curves_at;
     int t = threadIdx.x;
     if (t == 0) {
@@ -181,46 +210,108 @@ extern "C" __global__ void pixel_ndens(const float* input, const u64* offsets, c
         }
         curves_at = at;
     }
-    if (t < LOUD_CURVES) nden[t] = 0.0f;
-    __syncthreads();
+    float my_nden = 0.0f;
+    __syncwarp();
+    int base_curves = curves_at;
     for (int p = 0; p < PERIODS; p++) {
-        const float* mixture = mixtures + (u64)pixel * LOUD_MIXTURE_FLOATS + (u64)p * LOUD_CURVES * LOUD_BINS * 2;
-        for (int k = t; k < LOUD_CURVES * (LOUD_CURVE_STEPS + 1); k += blockDim.x) {
-            needed[k / (LOUD_CURVE_STEPS + 1)][k % (LOUD_CURVE_STEPS + 1)] = 0;
+        const float2* mixture = (const float2*)(mixtures + (u64)pixel * LOUD_MIXTURE_FLOATS + (u64)p * LOUD_CURVES * LOUD_BINS * 2);
+        if (t < LOUD_CURVES) has_curve[t] = !isnan(in[base_curves + (t * PERIODS + p) * LOUD_THIRDS]);
+        for (int k = t; k < LOUD_CURVES * LOUD_CURVE_WORDS; k += LOUD_LANES) {
+            needed_bits[k / LOUD_CURVE_WORDS][k % LOUD_CURVE_WORDS] = 0u;
         }
-        __syncthreads();
-        // The whole decibels each curve's levels need (loudness.rs Curve::at), then their loudness.
-        for (int k = t; k < LOUD_CURVES * LOUD_BINS; k += blockDim.x) {
-            int c = k / LOUD_BINS;
-            const float* bin = mixture + 2 * k;
-            if (bin[0] <= 0.0f || isnan(in[curves_at + (c * PERIODS + p) * LOUD_THIRDS])) continue;
-            float fraction;
-            int below = loud_curve_step(bin, p, &fraction);
-            needed[c][below] = 1;
-            needed[c][below + 1] = 1;
-        }
-        __syncthreads();
-        for (int k = t; k < LOUD_CURVES * (LOUD_CURVE_STEPS + 1); k += blockDim.x) {
-            int c = k / (LOUD_CURVE_STEPS + 1), step = k % (LOUD_CURVE_STEPS + 1);
-            if (!needed[c][step]) continue;
-            const float* shape = in + curves_at + (c * PERIODS + p) * LOUD_THIRDS;
-            float levels[LOUD_THIRDS];
-            for (int n = 0; n < LOUD_THIRDS; n++) levels[n] = shape[n] + LOUD_CURVE_LOW_DB + (float)step;
-            curve[c][step] = loud_zwicker(levels);
-        }
-        __syncthreads();
-        if (t < LOUD_CURVES && !isnan(in[curves_at + (t * PERIODS + p) * LOUD_THIRDS])) {
-            float mean = 0.0f;
-            for (int b = 0; b < LOUD_BINS; b++) {
-                const float* bin = mixture + 2 * (t * LOUD_BINS + b);
-                if (bin[0] <= 0.0f) continue;
-                float fraction;
-                int below = loud_curve_step(bin, p, &fraction);
-                mean += bin[0] * (curve[t][below] + (curve[t][below + 1] - curve[t][below]) * fraction);
+        __syncwarp();
+        int active_count = 0;
+        // Scan all bins once: record needed curve steps and cache active bins for reduction.
+        for (int start = 0; start < LOUD_CURVES * LOUD_BINS; start += LOUD_LANES) {
+            int k = start + t;
+            bool ok = false;
+            int c = 0, below = 0;
+            float share = 0.0f, fraction = 0.0f;
+            if (k < LOUD_CURVES * LOUD_BINS) {
+                c = k / LOUD_BINS;
+                if (has_curve[c]) {
+                    float2 bin = mixture[k];
+                    if (bin.x > 0.0f) {
+                        ok = true;
+                        share = bin.x;
+                        below = loud_curve_step(bin.x, bin.y, p, &fraction);
+                        atomicOr(&needed_bits[c][below >> 5], 1u << (below & 31));
+                        int above = below + 1;
+                        atomicOr(&needed_bits[c][above >> 5], 1u << (above & 31));
+                    }
+                }
             }
-            nden[t] += LOUD_PERIOD_HOURS[p] * mean / 24.0f;
+            unsigned ballot = __ballot_sync(LOUD_FULL_MASK, ok);
+            if (ok) {
+                int slot = active_count + __popc(ballot & ((1u << t) - 1u));
+                if (slot < LOUD_ACTIVE_BIN_CAP) {
+                    active_cb[slot] = (u16)((c << 9) | below);
+                    active_share[slot] = share;
+                    active_frac[slot] = fraction;
+                }
+            }
+            active_count += __popc(ballot);
         }
-        __syncthreads();
+        __syncwarp();
+        // Pack all needed (curve, step) points into full 32-lane batches for loud_zwicker.
+        u16 my_cb = 0;
+        int pending = 0;
+        for (int c = 0; c < LOUD_CURVES; c++) {
+            if (!has_curve[c]) continue;
+            for (int w = 0; w < LOUD_CURVE_WORDS; w++) {
+                u32 bits = needed_bits[c][w];
+                while (bits != 0u) {
+                    int bit = __ffs(bits) - 1;
+                    bits &= bits - 1u;
+                    int step = (w << 5) + bit;
+                    if (t == pending) my_cb = (u16)((c << 9) | step);
+                    pending++;
+                    if (pending == LOUD_LANES) {
+                        int cc = my_cb >> 9, ss = my_cb & 511;
+                        const float* shape = in + base_curves + (cc * PERIODS + p) * LOUD_THIRDS;
+                        float levels[LOUD_THIRDS];
+                        for (int n = 0; n < LOUD_THIRDS; n++) levels[n] = shape[n] + LOUD_CURVE_LOW_DB + (float)ss;
+                        curve[cc][ss] = loud_zwicker(levels);
+                        pending = 0;
+                    }
+                }
+            }
+        }
+        if (pending > 0 && t < pending) {
+            int cc = my_cb >> 9, ss = my_cb & 511;
+            const float* shape = in + base_curves + (cc * PERIODS + p) * LOUD_THIRDS;
+            float levels[LOUD_THIRDS];
+            for (int n = 0; n < LOUD_THIRDS; n++) levels[n] = shape[n] + LOUD_CURVE_LOW_DB + (float)ss;
+            curve[cc][ss] = loud_zwicker(levels);
+        }
+        __syncwarp();
+        // Reduce active bins across all 32 lanes (fallback to mixture scan if > LOUD_ACTIVE_BIN_CAP).
+        float lane_mean[LOUD_CURVES];
+        for (int c = 0; c < LOUD_CURVES; c++) lane_mean[c] = 0.0f;
+        if (active_count <= LOUD_ACTIVE_BIN_CAP) {
+            for (int i = t; i < active_count; i += LOUD_LANES) {
+                u16 cb = active_cb[i];
+                int c = cb >> 9, below = cb & 511;
+                float lo = curve[c][below];
+                lane_mean[c] += active_share[i] * (lo + (curve[c][below + 1] - lo) * active_frac[i]);
+            }
+        } else {
+            for (int k = t; k < LOUD_CURVES * LOUD_BINS; k += LOUD_LANES) {
+                int c = k / LOUD_BINS;
+                if (!has_curve[c]) continue;
+                float2 bin = mixture[k];
+                if (bin.x <= 0.0f) continue;
+                float fraction;
+                int below = loud_curve_step(bin.x, bin.y, p, &fraction);
+                float lo = curve[c][below];
+                lane_mean[c] += bin.x * (lo + (curve[c][below + 1] - lo) * fraction);
+            }
+        }
+        for (int c = 0; c < LOUD_CURVES; c++) {
+            float mean = warp_sum_all(lane_mean[c]);
+            if (t == c) my_nden += LOUD_PERIOD_HOURS[p] * mean / 24.0f;
+        }
+        __syncwarp();
     }
-    if (t < LOUD_CURVES) ndens[(u64)pixel * LOUD_CURVES + t] = nden[t];
+    if (t < LOUD_CURVES) ndens[(u64)pixel * LOUD_CURVES + t] = my_nden;
 }

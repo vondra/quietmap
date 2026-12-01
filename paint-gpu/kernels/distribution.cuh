@@ -186,6 +186,36 @@ __device__ void loud_with_line(const Bins& d, const LoudValues& v, float scale, 
         out.high = high;
     }
     __syncwarp();
+    // Single-point source distribution (pure silence or one steady bin, always hit on a layer's
+    // first moving line): scatter all values of `v` across all 32 lanes in parallel.
+    bool single_silent = d.silent > 0.0f && d.low > d.high;
+    bool single_bin = d.silent <= 0.0f && d.low == d.high;
+    if (single_silent || single_bin) {
+        float base_i = 0.0f, base_sh = d.silent;
+        if (single_bin) {
+            const float* bin0 = d.bin(d.low, 0);
+            float b0 = __shfl_sync(LOUD_FULL_MASK, bin0[0], 0);
+            float b1 = __shfl_sync(LOUD_FULL_MASK, bin0[1], 0);
+            base_sh = b0;
+            base_i = b0 > 0.0f ? b1 / b0 : 0.0f;
+        }
+        if (base_sh > 0.0f) {
+            for (int k = lane; k < count; k += LOUD_LANES) {
+                float sh = base_sh * (v.shares_from[k] - v.shares_from[k + 1]);
+                if (sh <= 0.0f) continue;
+                float tot = base_i + scale * v.value[k];
+                if (tot <= 0.0f) {
+                    atomicAdd(&out.silent, sh);
+                } else {
+                    int b = loud_bin(10.0f * log10f(tot));
+                    atomicAdd(&out.bins[b][0], sh);
+                    atomicAdd(&out.bins[b][1], sh * tot);
+                }
+            }
+        }
+        __syncwarp();
+        return;
+    }
     if (lane == 0 && d.silent > 0.0f) loud_add_runs(out, 0.0f, d.silent, v, scale);
 #pragma unroll
     for (int k = 0; k < LOUD_LANE_BINS; k++) {
@@ -222,6 +252,40 @@ __device__ void loud_steady(float intensity, LoudDistribution& out, int lane) {
         } else {
             out.silent = 1.0f;
         }
+    }
+    __syncwarp();
+}
+
+// Adds a deterministic steady intensity `floor > 0` to `other`, writing directly into `out` across
+// all 32 lanes without building a `LoudValues` prefix table.
+__device__ void loud_add_steady(float floor, const LoudDistribution& other, LoudDistribution& out, int lane) {
+    int floor_bin = loud_bin(10.0f * log10f(floor));
+    int low = floor_bin;
+    int high = floor_bin;
+    if (other.low <= other.high) {
+        float top = other.high == LOUD_LAST ? QM_INFINITY : loud_ceiling(other.high);
+        high = max(high, loud_bin(10.0f * log10f(floor + top)));
+    }
+    low = max(low - 1, 0);
+    high = min(high + 1, LOUD_LAST);
+    for (int b = low + lane; b <= high; b += LOUD_LANES) out.bins[b][0] = out.bins[b][1] = 0.0f;
+    if (lane == 0) {
+        out.silent = 0.0f;
+        out.low = low;
+        out.high = high;
+        if (other.silent > 0.0f) {
+            out.bins[floor_bin][0] = other.silent;
+            out.bins[floor_bin][1] = other.silent * floor;
+        }
+    }
+    __syncwarp();
+    for (int b = other.low + lane; b <= other.high; b += LOUD_LANES) {
+        float sh = other.bins[b][0];
+        if (sh <= 0.0f) continue;
+        float wi = other.bins[b][1];
+        int dst = loud_bin(10.0f * log10f(floor + wi / sh));
+        atomicAdd(&out.bins[dst][0], sh);
+        atomicAdd(&out.bins[dst][1], sh * floor + wi);
     }
     __syncwarp();
 }
@@ -488,21 +552,23 @@ __device__ float loud_floor(const float* lines, int count, float steady, int p, 
 // moving lines added in moment()'s order (the events and the streams of passes, then the others); returns which of the warp's
 // `layer` holds the result. A line's values hang on its duty or its lambda alone, never on the state
 // (layer_states shares the shapes alike): the lines come the block's warp count at a time, each made
-// once by one warp in its `values` for every warp that adds it (`adders`, a bit a warp). Every warp of
-// the block calls this alike: its barriers are the block's.
+// once by one warp in its `values` for every warp that adds it (`adders`, a bit a warp). When
+// `invariant` is true (every line of this layer has equal means across all states), all warps still
+// build line shapes in parallel while only warp 0 convolves into `warps[0].layer[own]`. Every warp
+// of the block calls this alike: its barriers are the block's.
 __device__ int loud_layer(const float* lines, int count, float floor, float held, bool moves, int p, int group, int state,
-                          LoudWarp* warps, u32* adders, int lane) {
+                          bool invariant, LoudWarp* warps, u32* adders, int lane) {
     int warp = threadIdx.x / LOUD_LANES, block_states = blockDim.x / LOUD_LANES;
     LoudWarp& w = warps[warp];
-    loud_steady(floor, w.layer[0], lane);
+    if (!invariant || warp == 0) loud_steady(floor, w.layer[0], lane);
     int now = 0;
     if (!__syncthreads_or(moves)) return now;
     for (int pass = 0; pass < 2; pass++) {
         for (int first = 0; first < count; first += block_states) {
             if (threadIdx.x < block_states) adders[threadIdx.x] = 0u;
             __syncthreads();
-            for (int k = 0; k < block_states && first + k < count; k++) {
-                LoudLine line{lines + (first + k) * LOUD_LINE_FLOATS};
+            if ((!invariant || warp == 0) && lane < block_states && first + lane < count) {
+                LoudLine line{lines + (first + lane) * LOUD_LINE_FLOATS};
                 float factor = line.factor(p, group);
                 float mean = line.mean(p, state) * factor;
                 float duty = line.duty(p), lambda = line.lambda(p) * factor;
@@ -515,7 +581,10 @@ __device__ int loud_layer(const float* lines, int count, float floor, float held
                     adds = adds && !(!isnan(duty) || passes || lambda >= LOUD_HOLDS_MEAN_LAMBDA)
                         && !(mean * loud_exceeded(lambda) < LOUD_HELD_SHARE * held);
                 }
-                if (adds && lane == 0) atomicOr(&adders[k], 1u << warp);
+                if (adds) {
+                    if (invariant) adders[lane] = 1u;
+                    else atomicOr(&adders[lane], 1u << warp);
+                }
             }
             __syncthreads();
             // This warp's line of the run: its values for the states that add it.
@@ -526,16 +595,23 @@ __device__ int loud_layer(const float* lines, int count, float floor, float held
                 else loud_passes(line.passing(p), w.values, lane);
             }
             __syncthreads();
-            for (int k = 0; k < block_states && first + k < count; k++) {
-                if (!((adders[k] >> warp) & 1u)) continue;
-                LoudLine line{lines + (first + k) * LOUD_LINE_FLOATS};
-                float mean = line.mean(p, state) * line.factor(p, group);
-                loud_with_line(w.layer[now], warps[k].values, mean, w.layer[1 - now], lane);
-                now = 1 - now;
+            if (!invariant || warp == 0) {
+                for (int k = 0; k < block_states && first + k < count; k++) {
+                    if (!((adders[k] >> warp) & 1u)) continue;
+                    LoudLine line{lines + (first + k) * LOUD_LINE_FLOATS};
+                    float mean = line.mean(p, state) * line.factor(p, group);
+                    loud_with_line(w.layer[now], warps[k].values, mean, w.layer[1 - now], lane);
+                    now = 1 - now;
+                }
             }
             // The next run's values overwrite these once every state has added them.
             __syncthreads();
         }
+    }
+    if (invariant) {
+        if (warp == 0 && lane == 0) adders[0] = (u32)now;
+        __syncthreads();
+        return (int)adders[0];
     }
     return now;
 }
