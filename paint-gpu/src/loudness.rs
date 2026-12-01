@@ -3,8 +3,8 @@
 //! groups of hours, ISO 532-1), the pixels' packed sounds in (`paint::sone::PixelSound::pack`),
 //! their Nden out.
 
-use crate::device::{Gpu, ensure_device, trim_device};
-use crate::stream::PinnedBuf;
+use crate::device::{Gpu, ensure_device_capped, trim_device};
+use crate::stream::{PinnedBuf, SlotStream};
 use crate::weather_runs::mixture_blocks;
 use cudarc::driver::{CudaDevice, CudaSlice, LaunchConfig};
 use paint::exact::{LAYERS, PIXELS_PER_LOUDNESS_BATCH};
@@ -197,8 +197,10 @@ const MAX_RETAINED_INPUT_FLOATS: usize = 16_000_000;
 const MAX_RETAINED_TASKS: usize = 8 * PIXELS_PER_LOUDNESS_BATCH;
 
 /// Reusable device and pinned host staging buffers for one concurrent `pixel_loudness` launch,
-/// avoiding per-batch allocations and pageable-memory DMA stalls.
+/// avoiding per-batch allocations and pageable-memory DMA stalls. `stream` is declared first so it
+/// drops before the device buffers it uses.
 pub(crate) struct LoudnessSlot {
+    stream: Option<SlotStream>,
     input: Option<CudaSlice<f32>>,
     offsets: Option<CudaSlice<u64>>,
     tasks: Option<CudaSlice<u32>>,
@@ -215,6 +217,7 @@ pub(crate) struct LoudnessSlot {
 impl LoudnessSlot {
     fn new(device: &Arc<CudaDevice>) -> Self {
         Self {
+            stream: None,
             input: None,
             offsets: None,
             tasks: None,
@@ -291,14 +294,54 @@ impl Gpu {
                 slot: Some(slot.unwrap_or_else(|| LoudnessSlot::new(device))),
             };
             let slot = guard.slot.as_mut().expect("loudness slot present");
+            let max_runs = MAX_RETAINED_TASKS * 2 * WEATHER_STATES;
+            let max_mix = mixture_floats() * PIXELS_PER_LOUDNESS_BATCH;
+            let max_ndens = LOUDNESS_FLOATS * PIXELS_PER_LOUDNESS_BATCH;
             let mix_len = mixture_floats() * count;
             let nden_len = LOUDNESS_FLOATS * count;
-            let device_input = ensure_device(device, &mut slot.input, input.len())?;
-            let device_offsets = ensure_device(device, &mut slot.offsets, count)?;
-            let device_tasks = ensure_device(device, &mut slot.tasks, tasks.len())?;
-            let device_runs = ensure_device(device, &mut slot.runs, runs.len())?;
-            let mixtures = ensure_device(device, &mut slot.mixtures, mix_len)?;
-            let ndens = ensure_device(device, &mut slot.ndens, nden_len)?;
+            let mut allocated = false;
+            let device_input = ensure_device_capped(
+                device,
+                &mut slot.input,
+                input.len(),
+                MAX_RETAINED_INPUT_FLOATS,
+                &mut allocated,
+            )?;
+            let device_offsets = ensure_device_capped(
+                device,
+                &mut slot.offsets,
+                count,
+                PIXELS_PER_LOUDNESS_BATCH,
+                &mut allocated,
+            )?;
+            let device_tasks = ensure_device_capped(
+                device,
+                &mut slot.tasks,
+                tasks.len(),
+                MAX_RETAINED_TASKS,
+                &mut allocated,
+            )?;
+            let device_runs = ensure_device_capped(
+                device,
+                &mut slot.runs,
+                runs.len(),
+                max_runs,
+                &mut allocated,
+            )?;
+            let mixtures = ensure_device_capped(
+                device,
+                &mut slot.mixtures,
+                mix_len,
+                max_mix,
+                &mut allocated,
+            )?;
+            let ndens = ensure_device_capped(
+                device,
+                &mut slot.ndens,
+                nden_len,
+                max_ndens,
+                &mut allocated,
+            )?;
             let kernel = |name: &str| {
                 device
                     .get_func("loudness", name)
@@ -309,14 +352,14 @@ impl Gpu {
             let host_tasks = &mut slot.host_tasks;
             let host_runs = &mut slot.host_runs;
             let host_ndens = &mut slot.host_ndens;
-            host_input.copy_from_slice(input)?;
-            host_offsets.copy_from_slice(offsets)?;
-            host_tasks.copy_from_slice(&tasks)?;
-            host_runs.copy_from_slice(&runs)?;
-            host_ndens.reserve(nden_len)?;
-            // On a stream of their own, forked once their buffers are grown: the pairs' kernels of
-            // another pass run beside them on the card.
-            let stream = self.fork()?;
+            host_input.copy_from_slice_capped(input, MAX_RETAINED_INPUT_FLOATS)?;
+            host_offsets.copy_from_slice_capped(offsets, PIXELS_PER_LOUDNESS_BATCH)?;
+            host_tasks.copy_from_slice_capped(&tasks, MAX_RETAINED_TASKS)?;
+            host_runs.copy_from_slice_capped(&runs, max_runs)?;
+            host_ndens.reserve_capped(nden_len, max_ndens)?;
+            // On the slot's persistent non-blocking stream: waits on the default stream only when
+            // a buffer above was newly allocated there.
+            let stream = self.use_stream(&mut slot.stream, allocated)?;
             // SAFETY: `stream` is never leaked and drops before the pinned buffers and slot guard.
             unsafe {
                 stream.copy_prefix(host_input.as_slice(input.len()), device_input)?;

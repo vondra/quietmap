@@ -6,7 +6,8 @@
 //! Sampled quiet pairs carry importance weights for their bands; their energies stay unweighted.
 
 use crate::aircraft::DeviceFlightBoxes;
-use crate::device::{DeviceSquare, Gpu, PAIR_SUMS, PairResults};
+use crate::device::{DeviceSquare, Gpu, PAIR_SUMS, POINT_BANDS, PairResults};
+use crate::eval_slot::BandsResults;
 use crate::loudness::LOUDNESS_FLOATS;
 use paint::exact::{Batch, Evaluated, LAYERS, Pair, PairEnergy, Point, add_bands, whole_energy};
 use paint::flight_boxes::{FlightBoxes, FlightRequest};
@@ -172,8 +173,8 @@ struct Launched {
     energies: Vec<PairEnergy>,
     /// The pairs the card refused.
     refused: Vec<usize>,
-    /// The reached points' bands.
-    bands: Vec<f32>,
+    /// The reached points' bands (pinned host buffer returned to the GPU pool on drop).
+    bands: BandsResults,
     /// The last launch's pinned results, to unpack.
     last_results: Option<PairResults>,
 }
@@ -193,12 +194,35 @@ impl GpuBatch<'_> {
         (slot_of, reached): (&[u32], usize),
         mut gathered: LaunchInputs,
     ) -> Result<Launched, String> {
-        let mut device_bands = self.gpu.bands(reached)?;
+        let bands_len = POINT_BANDS * reached;
         let launches: Vec<&[u32]> = order.chunks(PAIRS_PER_LAUNCH).collect();
+        if launches.is_empty() {
+            return Ok(Launched {
+                energies: Vec::new(),
+                refused: Vec::new(),
+                bands: self.gpu.acquire_bands_host(0)?,
+                last_results: None,
+            });
+        }
+        let (mut device_bands_guard, bands_allocated) = self.gpu.acquire_bands(reached)?;
+        let device_bands = device_bands_guard
+            .buf
+            .as_mut()
+            .expect("device bands allocated");
+        let mut host_bands = self.gpu.acquire_bands_host(bands_len)?;
         let mut gathering = LaunchInputs::default();
         let (mut energies, mut refused) = (Vec::new(), Vec::new());
         let mut evaluated: Option<(&[u32], PairResults)> = None;
         for (at, &launch) in launches.iter().enumerate() {
+            let zero_bands_len = if at == 0 { bands_len } else { 0 };
+            let is_last = at + 1 == launches.len();
+            let download_bands = is_last.then(|| {
+                host_bands
+                    .buf
+                    .as_mut()
+                    .expect("host bands allocated")
+                    .as_mut_slice(bands_len)
+            });
             let results = std::thread::scope(|scope| {
                 scope.spawn(|| {
                     if energies.is_empty() {
@@ -211,7 +235,7 @@ impl GpuBatch<'_> {
                         gathering.gather(next, (points, pairs), slot_of);
                     }
                 });
-                self.gpu.evaluate_pairs(
+                self.gpu.evaluate_pairs_inner(
                     self.device_square,
                     (
                         &gathered.receivers,
@@ -223,8 +247,11 @@ impl GpuBatch<'_> {
                         &gathered.receiver_of_pair,
                         gathered.band_weights(),
                     ),
-                    &mut device_bands,
+                    device_bands,
                     None,
+                    zero_bands_len,
+                    download_bands,
+                    at == 0 && bands_allocated,
                 )
             })?;
             refused.extend(
@@ -238,7 +265,7 @@ impl GpuBatch<'_> {
         Ok(Launched {
             energies,
             refused,
-            bands: self.gpu.download(&device_bands)?,
+            bands: host_bands,
             last_results: evaluated.map(|(_, results)| results),
         })
     }
@@ -281,7 +308,7 @@ impl Batch for GpuBatch<'_> {
         let mut bands = vec![[[[0.0; BANDS]; PERIODS]; LAYERS]; points.len()];
         for (&at, point) in reached
             .iter()
-            .zip(flat.chunks_exact(LAYERS * PERIODS * BANDS))
+            .zip(flat.as_slice().chunks_exact(LAYERS * PERIODS * BANDS))
         {
             bands[at] = std::array::from_fn(|l| {
                 std::array::from_fn(|p| {

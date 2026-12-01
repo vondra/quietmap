@@ -1,7 +1,7 @@
 //! Reusable device and pinned host scratch slots and output buffers for pair evaluations.
 
-use crate::device::{PAIR_RAY_BYTES, PAIR_SUMS, driver};
-use crate::stream::PinnedBuf;
+use crate::device::{PAIR_RAY_BYTES, PAIR_SUMS, POINT_BANDS, driver};
+use crate::stream::{PinnedBuf, SlotStream, grown_capacity};
 use cudarc::driver::{CudaDevice, CudaSlice, DeviceRepr, DeviceSlice};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -16,14 +16,18 @@ const MAX_INITIAL_RAYS_PER_PAIR: usize = 6;
 /// single-ray launch does not trigger an overflow retry on the next 2M-pair road launch.
 const RAYS_ESTIMATE_MIN_PAIRS: usize = 65_536;
 /// Retained ray-buffer ceiling per eval slot (12M rays = 288 MB, 6 rays/pair at 2M pairs).
-const MAX_RETAINED_RAY_BYTES: usize = 12_000_000 * PAIR_RAY_BYTES;
+pub(crate) const MAX_RETAINED_RAY_BYTES: usize = 12_000_000 * PAIR_RAY_BYTES;
 /// Retained pool limits: matches the concurrent turns plus unpacking headroom for outputs.
 const MAX_RETAINED_EVAL_SLOTS: usize = crate::turns::EVALUATIONS_ON_THE_CARD;
 const MAX_RETAINED_OUTPUT_SLOTS: usize = crate::turns::EVALUATIONS_ON_THE_CARD + 2;
-const MAX_RETAINED_OUTPUT_PAIRS: usize = 2_000_000;
+pub(crate) const MAX_RETAINED_OUTPUT_PAIRS: usize = 2_000_000;
+pub(crate) const MAX_RETAINED_RECEIVERS: usize = 65_536;
+pub(crate) const MAX_RETAINED_BANDS_FLOATS: usize = POINT_BANDS * MAX_RETAINED_RECEIVERS;
 
 /// Reusable device and pinned host buffers for one concurrent `evaluate_pairs` launch.
+/// `stream` is declared first so it drops before the device allocations it uses.
 pub(crate) struct EvalSlot {
+    pub(crate) stream: Option<SlotStream>,
     pub(crate) device_xy: Option<CudaSlice<f32>>,
     pub(crate) device_own: Option<CudaSlice<u64>>,
     pub(crate) device_point_of_receiver: Option<CudaSlice<u32>>,
@@ -62,19 +66,25 @@ pub(crate) fn next_rays_per_pair(previous: usize, total_rays: usize, pair_count:
         .clamp(MIN_INITIAL_RAYS_PER_PAIR, MAX_INITIAL_RAYS_PER_PAIR)
 }
 
-/// Ensures `buf` holds at least `need` elements, dropping any smaller allocation before allocating
-/// its replacement so growth does not hold old and new device buffers simultaneously.
-pub(crate) fn ensure_device<'a, T: DeviceRepr>(
+/// Ensures `buf` holds at least `need` elements, growing in powers of two up to `cap` (`0` for
+/// exact), dropping any smaller allocation before replacing it, and setting `*allocated = true`
+/// when a new device allocation occurs on the default stream.
+pub(crate) fn ensure_device_capped<'a, T: DeviceRepr>(
     device: &Arc<CudaDevice>,
     buf: &'a mut Option<CudaSlice<T>>,
     need: usize,
+    cap: usize,
+    allocated: &mut bool,
 ) -> Result<&'a mut CudaSlice<T>, String> {
     let want = need.max(1);
-    if buf.as_ref().is_none_or(|existing| existing.len() < want) {
+    let current = buf.as_ref().map_or(0, DeviceSlice::len);
+    if current < want {
+        let target = grown_capacity(current, want, cap);
         *buf = None;
-        // SAFETY: callers always write the prefix read by any kernel on the forked stream created
-        // after this allocation.
-        *buf = Some(driver(unsafe { device.alloc::<T>(want) })?);
+        // SAFETY: callers order their stream after the default stream when `*allocated` is set and
+        // write every prefix read by kernels.
+        *buf = Some(driver(unsafe { device.alloc::<T>(target) })?);
+        *allocated = true;
     }
     Ok(buf.as_mut().expect("device buffer allocated"))
 }
@@ -92,6 +102,7 @@ pub(crate) fn trim_device<T>(buf: &mut Option<CudaSlice<T>>, max_retained: usize
 impl EvalSlot {
     pub(crate) fn new(device: &Arc<CudaDevice>) -> Self {
         Self {
+            stream: None,
             device_xy: None,
             device_own: None,
             device_point_of_receiver: None,
@@ -136,6 +147,51 @@ impl Drop for EvalSlotGuard<'_> {
             let mut pool = self.pool.lock().unwrap_or_else(PoisonError::into_inner);
             if pool.len() < MAX_RETAINED_EVAL_SLOTS {
                 pool.push(slot);
+            }
+        }
+    }
+}
+
+/// Pooled device-side receiver bands accumulator returned to the GPU pool after a pass's launches.
+pub(crate) struct DeviceBandsGuard<'a> {
+    pub(crate) pool: &'a Mutex<Vec<CudaSlice<f32>>>,
+    pub(crate) buf: Option<CudaSlice<f32>>,
+}
+
+impl Drop for DeviceBandsGuard<'_> {
+    fn drop(&mut self) {
+        trim_device(&mut self.buf, MAX_RETAINED_BANDS_FLOATS);
+        if let Some(buf) = self.buf.take() {
+            let mut pool = self.pool.lock().unwrap_or_else(PoisonError::into_inner);
+            if pool.len() < MAX_RETAINED_EVAL_SLOTS {
+                pool.push(buf);
+            }
+        }
+    }
+}
+
+pub(crate) type BandsOutputPool = Arc<Mutex<Vec<PinnedBuf<f32>>>>;
+
+/// Pinned host bands read back from a pass's launches; returns its buffer to the pool on drop.
+pub(crate) struct BandsResults {
+    pub(crate) buf: Option<PinnedBuf<f32>>,
+    pub(crate) pool: BandsOutputPool,
+    pub(crate) len: usize,
+}
+
+impl BandsResults {
+    pub(crate) fn as_slice(&self) -> &[f32] {
+        self.buf.as_ref().map_or(&[], |buf| buf.as_slice(self.len))
+    }
+}
+
+impl Drop for BandsResults {
+    fn drop(&mut self) {
+        if let Some(mut buf) = self.buf.take() {
+            buf.trim(MAX_RETAINED_BANDS_FLOATS);
+            let mut pool = self.pool.lock().unwrap_or_else(PoisonError::into_inner);
+            if pool.len() < MAX_RETAINED_OUTPUT_SLOTS {
+                pool.push(buf);
             }
         }
     }
