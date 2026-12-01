@@ -292,7 +292,8 @@ impl Gpu {
     ) -> Result<Vec<[FlightSums; 2]>, String> {
         let coarse_m = flight_boxes.coarse_m as f32;
         // Each request whose boxes are heard: its point with its horizons, and its tile slices.
-        let prepared: Vec<Option<(Vec<f32>, Vec<(BatchKey, u32, u32)>)>> = requests
+        type PreparedRequest = (Vec<f32>, Vec<(BatchKey, u32, u32)>);
+        let prepared: Vec<Option<PreparedRequest>> = requests
             .par_iter()
             .enumerate()
             .map(|(slot, request)| -> Result<_, String> {

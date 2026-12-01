@@ -91,7 +91,8 @@ impl Block {
             for layer in 0..LAYERS {
                 let strata = transfers[c][layer].iter_mut().zip(&self.left_out[c][layer]);
                 for (transfer, left) in strata {
-                    moved_by_layer[layer] += weights[c] * lden_energy(left) * (*transfer - 1.0).abs();
+                    moved_by_layer[layer] +=
+                        weights[c] * lden_energy(left) * (*transfer - 1.0).abs();
                     *transfer *= weights[c];
                     for p in 0..PERIODS {
                         energy[layer][p][c] += *transfer * left[p];
@@ -145,11 +146,7 @@ impl Reaching {
                 mask |= 1u8 << layer;
             }
         }
-        if mask == 0 {
-            (1u8 << LAYERS) - 1
-        } else {
-            mask
-        }
+        if mask == 0 { (1u8 << LAYERS) - 1 } else { mask }
     }
 }
 

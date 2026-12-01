@@ -344,27 +344,12 @@ impl Gpu {
                 MAX_RETAINED_TASKS,
                 &mut allocated,
             )?;
-            let device_runs = ensure_device_capped(
-                device,
-                &mut slot.runs,
-                runs.len(),
-                max_runs,
-                &mut allocated,
-            )?;
-            let mixtures = ensure_device_capped(
-                device,
-                &mut slot.mixtures,
-                mix_len,
-                max_mix,
-                &mut allocated,
-            )?;
-            let ndens = ensure_device_capped(
-                device,
-                &mut slot.ndens,
-                nden_len,
-                max_ndens,
-                &mut allocated,
-            )?;
+            let device_runs =
+                ensure_device_capped(device, &mut slot.runs, runs.len(), max_runs, &mut allocated)?;
+            let mixtures =
+                ensure_device_capped(device, &mut slot.mixtures, mix_len, max_mix, &mut allocated)?;
+            let ndens =
+                ensure_device_capped(device, &mut slot.ndens, nden_len, max_ndens, &mut allocated)?;
             let kernel = |name: &str| {
                 device
                     .get_func("loudness", name)

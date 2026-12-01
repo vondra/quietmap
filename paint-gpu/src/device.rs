@@ -429,7 +429,10 @@ impl Gpu {
 
     /// Acquires a pooled device bands buffer sized for `points` points (not zeroed), returning
     /// whether a new default-stream allocation occurred.
-    pub(crate) fn acquire_bands(&self, points: usize) -> Result<(DeviceBandsGuard<'_>, bool), String> {
+    pub(crate) fn acquire_bands(
+        &self,
+        points: usize,
+    ) -> Result<(DeviceBandsGuard<'_>, bool), String> {
         let mut guard = DeviceBandsGuard {
             pool: &self.bands_device_pool,
             buf: self

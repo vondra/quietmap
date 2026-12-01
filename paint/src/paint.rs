@@ -477,7 +477,8 @@ pub fn paint_pixels(
             }
             let started = std::time::Instant::now();
             let prepare = || -> Result<_, String> {
-                let per_block: Vec<(Vec<(usize, u64)>, Vec<usize>)> = (0..blocks * blocks)
+                type BlockPixels = (Vec<(usize, u64)>, Vec<usize>);
+                let per_block: Vec<BlockPixels> = (0..blocks * blocks)
                     .into_par_iter()
                     .filter(|&block| !open_ref[block])
                     .map(|block| -> Result<_, String> {
@@ -501,8 +502,8 @@ pub fn paint_pixels(
                                 .enclosing_building_id(metres(bx as f64 + 0.5, by as f64 + 0.5))?
                             {
                                 for inside in 0..area {
-                                    let at = (by + inside / grid.block) * n
-                                        + (bx + inside % grid.block);
+                                    let at =
+                                        (by + inside / grid.block) * n + (bx + inside % grid.block);
                                     if building != 0 {
                                         inside_buildings.push((at, building));
                                     } else {
@@ -528,12 +529,10 @@ pub fn paint_pixels(
                                         (y0 + sub - 1) as f64 + 0.5,
                                     );
                                     if square.obstacles.has_no_screening_edges(plow, phigh) {
-                                        patch_building[py * 4 + px] = Some(
-                                            square.obstacles.enclosing_building_id(metres(
-                                                x0 as f64 + 0.5,
-                                                y0 as f64 + 0.5,
-                                            ))?,
-                                        );
+                                        patch_building[py * 4 + px] =
+                                            Some(square.obstacles.enclosing_building_id(
+                                                metres(x0 as f64 + 0.5, y0 as f64 + 0.5),
+                                            )?);
                                     }
                                 }
                             }
@@ -546,9 +545,10 @@ pub fn paint_pixels(
                             let found = if grid.block == 4 * sub {
                                 match patch_building[(dy / sub) * 4 + dx / sub] {
                                     Some(known) => known,
-                                    None => square
-                                        .obstacles
-                                        .enclosing_building_id(metres(x as f64 + 0.5, y as f64 + 0.5))?,
+                                    None => square.obstacles.enclosing_building_id(metres(
+                                        x as f64 + 0.5,
+                                        y as f64 + 0.5,
+                                    ))?,
                                 }
                             } else {
                                 square
@@ -602,7 +602,8 @@ pub fn paint_pixels(
             let counts = (receivers, across_the_edge, started.elapsed().as_secs_f64());
             Ok((buildings, work, counts))
         });
-        let main = || -> Result<Option<Vec<(Range<usize>, PassPixels)>>, String> {
+        type PaintedRuns = Vec<(Range<usize>, PassPixels)>;
+        let main = || -> Result<Option<PaintedRuns>, String> {
             quiet.sample(&painter, block_ids)?;
             if quiet.known_blocks.iter().all(|&quiet| quiet) {
                 return Ok(None);

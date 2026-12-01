@@ -131,7 +131,14 @@ impl PointPainter<'_> {
         points: &[Point],
         places: &[(usize, usize)],
     ) -> Result<Vec<Option<Anchor>>, String> {
-        self.paint_points(blocks, points, places, &|_, _| None, (Some(own), None), true)
+        self.paint_points(
+            blocks,
+            points,
+            places,
+            &|_, _| None,
+            (Some(own), None),
+            true,
+        )
     }
 
     /// The pixel `at` (row-major): its coordinates, its block's corners (row-major among the

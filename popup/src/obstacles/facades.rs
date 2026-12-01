@@ -56,7 +56,10 @@ impl Scene<'_> {
         footprint: &Footprint,
         stride: usize,
     ) -> Result<Vec<FacadeReceiver>, String> {
-        assert!(stride >= 1, "facade receiver group stride must be at least 1");
+        assert!(
+            stride >= 1,
+            "facade receiver group stride must be at least 1"
+        );
         let resolution_m = self.lattice.metres_per_step[0].max(self.lattice.metres_per_step[1]);
         let (receivers, wall_ends) = facade_walls(footprint, resolution_m);
         let mut exposed: Vec<FacadeReceiver> = Vec::new();
