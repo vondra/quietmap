@@ -46,31 +46,46 @@ impl Scene<'_> {
         Ok(exposed)
     }
 
-    /// The same receivers by twos, for the painted map: along a wall each two neighbours that
-    /// both stand in the open are one receiver, the first, with the wall length of both. What a
-    /// click assesses stays assessed, with all its exposed wall length.
-    pub fn facade_receivers_by_twos(
+    /// The same receivers grouped along each wall for the painted map: every contiguous run of
+    /// exposed receivers along a wall is split into `len.div_ceil(stride)` balanced groups of at
+    /// most `stride` neighbours, each represented by its middle receiver (`group[len / 2]`) with
+    /// the wall length of the whole group. What a click assesses stays assessed, with all its
+    /// exposed wall length.
+    pub fn facade_receivers_grouped(
         &self,
         footprint: &Footprint,
+        stride: usize,
     ) -> Result<Vec<FacadeReceiver>, String> {
+        assert!(stride >= 1, "facade receiver group stride must be at least 1");
         let resolution_m = self.lattice.metres_per_step[0].max(self.lattice.metres_per_step[1]);
         let (receivers, wall_ends) = facade_walls(footprint, resolution_m);
         let mut exposed: Vec<FacadeReceiver> = Vec::new();
+        let mut run: Vec<FacadeReceiver> = Vec::new();
+        let flush = |run: &mut Vec<FacadeReceiver>, exposed: &mut Vec<FacadeReceiver>| {
+            if run.is_empty() {
+                return;
+            }
+            let groups = run.len().div_ceil(stride);
+            for g in 0..groups {
+                let start = g * run.len() / groups;
+                let end = (g + 1) * run.len() / groups;
+                let chunk = &run[start..end];
+                let mut rep = chunk[chunk.len() / 2];
+                rep.segment_m = chunk.iter().map(|r| r.segment_m).sum();
+                exposed.push(rep);
+            }
+            run.clear();
+        };
         let mut wall_start = 0;
         for wall_end in wall_ends {
-            // Whether the receiver before, on this wall and in the open, still stands alone.
-            let mut alone = false;
             for receiver in &receivers[wall_start..wall_end] {
                 if self.in_enclosed_building(receiver.position)? {
-                    alone = false;
-                    continue;
+                    flush(&mut run, &mut exposed);
+                } else {
+                    run.push(*receiver);
                 }
-                match exposed.last_mut() {
-                    Some(before) if alone => before.segment_m += receiver.segment_m,
-                    _ => exposed.push(*receiver),
-                }
-                alone = !alone;
             }
+            flush(&mut run, &mut exposed);
             wall_start = wall_end;
         }
         Ok(exposed)

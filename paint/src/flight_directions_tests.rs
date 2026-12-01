@@ -184,13 +184,13 @@ fn a_building_hears_the_flights_its_facades_hear() {
     };
     let footprint = (square.obstacles.enclosing_building([0.0, 0.0]).unwrap()).unwrap();
     let receivers = (square.obstacles)
-        .facade_receivers_by_twos(&footprint)
+        .facade_receivers_grouped(&footprint, crate::buildings::MAP_FACADE_GROUP_MAX)
         .unwrap();
     let points: Vec<Point> = (receivers.iter())
-        .filter(|receiver| receiver.position[0].abs() < 6.0)
+        .filter(|receiver| receiver.position[0].abs() < 11.0)
         .map(|receiver| Point::on_facade(&square, receiver.position, footprint.id, None).unwrap())
         .collect();
-    assert_eq!(points.len(), 2);
+    assert_eq!(points.len(), 4);
     let pixels: Vec<usize> = (points.iter())
         .map(|point| field_pixel(&square, fine.pixels, point.position))
         .collect();

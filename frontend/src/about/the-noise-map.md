@@ -319,8 +319,9 @@ sampling, from 64 draws, until two standard errors lie within 0.05 dB of the lay
 or, as Lden, under 15 dB, which no layer of the map shows; it batches the selected rays on the
 graphics card and applies the sampling weights to their spectra.
 A pixel inside a building shows the mean of the building's façades, as a click inside it answers.
-Of the click's receivers 0.1 m in front of its walls, a party wall's left out, the map takes every
-second along a wall, for its own stretch of wall and its neighbour's. Each is computed like a
+Of the click's 5 m receivers 0.1 m in front of its walls, a party wall's left out, the map splits
+each contiguous exposed run along a wall into balanced groups of up to four receivers (up to 20 m)
+and takes the middle receiver of each group for the group's full wall length. Each is computed like a
 pixel, without the building's
 own reflection and without a home's own modelled plant among the exact sources or corner residuals
 (or with every loud ground source directly when an interior home's excluded plant reaches outside

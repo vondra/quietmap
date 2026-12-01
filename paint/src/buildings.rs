@@ -1,11 +1,15 @@
 //! A building on the map: the mean of its façades, as a click inside it is answered
-//! (`popup::place`). Of the click's exposed façade receivers every second along a wall stands for
-//! itself and its neighbour (`popup::obstacles::Scene::facade_receivers_by_twos`: two fifths
-//! fewer receivers, and at nine squares of five cities 96 to 99 % of the buildings within 1 phon
-//! of the click and 99 to 100 % within 1 dB);
+//! (`popup::place`). Along each wall, contiguous runs of the click's 5 m exposed façade receivers
+//! are split into balanced groups of up to [`MAP_FACADE_GROUP_MAX`] (up to 20 m of wall), each
+//! represented by its middle receiver (`popup::obstacles::Scene::facade_receivers_grouped`), so
+//! every exposed wall stays represented with its full length;
 //! each is painted as a point hearing the flights through its own horizons (its wall hides the
 //! sky behind it), and their paint averaged by the wall length each stands for gives every pixel
 //! of the building its level.
+
+/// Maximum number of contiguous 5 m click façade receivers represented by one centered map
+/// receiver along a wall (up to 20 m per group).
+pub(crate) const MAP_FACADE_GROUP_MAX: usize = 4;
 
 use crate::blocks::meets;
 use crate::exact::{LAYERS, Point};
@@ -91,7 +95,9 @@ pub(crate) fn facade_points(
             let crosses_the_edge = (building.rings.iter())
                 .flat_map(|ring| &ring.points)
                 .any(|&position| pixel_of(square, n, position).is_none());
-            let receivers = square.obstacles.facade_receivers_by_twos(building)?;
+            let receivers = square
+                .obstacles
+                .facade_receivers_grouped(building, MAP_FACADE_GROUP_MAX)?;
             (receivers.into_iter())
                 .map(|receiver| {
                     Ok(FacadePoint {
