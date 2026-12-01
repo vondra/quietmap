@@ -8,10 +8,6 @@
 
 #define QM_TAU_F64 6.283185307179586476925286766559
 
-#define BOX_FLAG_SCREENED 1u
-#define BOX_FLAG_HELICOPTER 2u
-#define BOX_FLAG_SILENT_SHIFT 2u
-
 // tiles::aircraft::AircraftBox at the square's frame (centroids in `box_pos` for coalesced reach
 // filtering before loading the rest of the box).
 struct FlightBox {
@@ -83,23 +79,16 @@ __device__ __forceinline__ float edge_loss_db(float edge_range_m, float edge_hei
 
 // popup::aircraft::horizons::SectorEdges::loss_db over `sectors` sectors stored from `at`: the
 // steepest tangent of all, then per sector its steepest and six bands' (range, tangent), NaN range
-// for an empty band. Uses fast f32 atan2f away from sector edges and falls back to f64 near them
-// so sector selection matches the CPU's f64 sector_of.
+// for an empty band. Range and sector bearing stay in double to match the CPU's sector_of and
+// edge-clearance checks.
 __device__ float horizon_loss_db(const float* at, int sectors, double x, double y, float z) {
-    double range_sq = x * x + y * y;
-    if (range_sq <= 1.0) return 0.0f;
-    float range_m = sqrtf((float)range_sq);
+    double range_d = sqrt(x * x + y * y);
+    if (range_d <= 1.0) return 0.0f;
+    float range_m = (float)range_d;
     if (z >= at[0] * range_m) return 0.0f;
-    float af = atan2f((float)y, (float)x);
-    if (af < 0.0f) af += QM_TAU;
-    float sf = af * ((float)sectors / QM_TAU);
-    int sector = min((int)sf, sectors - 1);
-    float frac = sf - floorf(sf);
-    if (frac < 1e-3f || frac > 1.0f - 1e-3f) {
-        double angle = atan2(y, x);
-        if (angle < 0.0) angle += QM_TAU_F64;
-        sector = min((int)(angle / QM_TAU_F64 * (double)sectors), sectors - 1);
-    }
+    double angle = fmod(atan2(y, x), QM_TAU_F64);
+    if (angle < 0.0) angle += QM_TAU_F64;
+    int sector = min((int)(angle / QM_TAU_F64 * (double)sectors), sectors - 1);
     const float* edges = at + 1 + sector * (1 + 2 * HORIZON_BANDS);
     if (z >= edges[0] * range_m) return 0.0f;
     float loss = 0.0f;
@@ -204,12 +193,14 @@ __device__ void average_piece_sel(const FlightBox& b, double cx, double cy, doub
     double on_seg_z = cz + off_seg * gradient;
     double lat_d = fabs(cx * b.sin_axis - cy * b.cos_axis);
     double slant_sq_d = on_line_x * on_line_x + on_line_y * on_line_y + on_line_z * on_line_z;
+    double h_d = copysign(sqrt(fmax(slant_sq_d - lat_d * lat_d, 0.0)), on_line_z);
+    double stretch_d = sqrt(1.0 + gradient * gradient);
     float lateral_m = (float)lat_d;
-    float slant_m = sqrtf((float)slant_sq_d);
-    float height_m = copysignf(sqrtf(fmaxf((float)(slant_sq_d - lat_d * lat_d), 0.0f)), (float)on_line_z);
-    float stretch = sqrtf(1.0f + (float)(gradient * gradient));
-    float lambda_height_m = (along_d >= 0.0 && along_d <= 1.0) ? height_m : (float)on_seg_z * stretch;
-    float segment_length_m = fmaxf((float)L * stretch, 1.0f);
+    float slant_m = (float)sqrt(slant_sq_d);
+    float height_m = (float)h_d;
+    float lambda_height_m = (float)((along_d >= 0.0 && along_d <= 1.0) ? h_d : on_seg_z * stretch_d);
+    float segment_length_m = fmaxf((float)(L * stretch_d), 1.0f);
+    float stretch = hypotf((float)gradient, 1.0f);
     NpdPosition position = npd_position(slant_m);
     float scaled_distance_m = expf(npd_linear(position, b.lg_scaled_distance) * QM_LN_10);
     float along_m = (float)along_d * segment_length_m;
@@ -278,8 +269,8 @@ extern "C" __global__ void flight_sums(const double2* box_pos, const FlightBox* 
     if (batch.weight == FLIGHT_WEIGHT_NEAR) {
         reach_m = fmin(reach_m, 3.0 * (double)batch.coarse_m);
     }
-    double reach_sq = reach_m * reach_m;
-    __shared__ double sh_total[FLIGHT_TILE_POINTS][PERIODS];
+    double reach_sq_upper = reach_m * reach_m * (1.0 + 1e-12);
+    __shared__ double partial[PERIODS][FLIGHT_THREADS];
     __shared__ double sh_energy[FLIGHT_TILE_POINTS][PERIODS * PASS_CLASSES];
     __shared__ double sh_passing[FLIGHT_TILE_POINTS][PERIODS * PASS_CLASSES];
     int total_classes = pcount * PERIODS * PASS_CLASSES;
@@ -287,9 +278,6 @@ extern "C" __global__ void flight_sums(const double2* box_pos, const FlightBox* 
         int j = i / (PERIODS * PASS_CLASSES), c = i % (PERIODS * PASS_CLASSES);
         sh_energy[j][c] = 0.0;
         sh_passing[j][c] = 0.0;
-    }
-    if (threadIdx.x < pcount * PERIODS) {
-        sh_total[threadIdx.x / PERIODS][threadIdx.x % PERIODS] = 0.0;
     }
     __syncthreads();
     double energy[FLIGHT_TILE_POINTS][PERIODS];
@@ -304,10 +292,12 @@ extern "C" __global__ void flight_sums(const double2* box_pos, const FlightBox* 
         for (int j = 0; j < pcount; j++) {
             double ex = pos.x - px[j], ny = pos.y - py[j];
             double dist_sq = ex * ex + ny * ny;
-            if (dist_sq > reach_sq) continue;
+            if (dist_sq > reach_sq_upper) continue;
+            double distance_m = sqrt(dist_sq);
+            if (distance_m > reach_m) continue;
             float share = batch.weight == FLIGHT_WEIGHT_ONE
                 ? 1.0f
-                : flight_weight(batch.weight, sqrtf((float)dist_sq), batch.coarse_m);
+                : flight_weight(batch.weight, (float)distance_m, batch.coarse_m);
             if (share <= 0.0f) continue;
             active |= 1u << j;
             shares[j] = share;
@@ -344,25 +334,25 @@ extern "C" __global__ void flight_sums(const double2* box_pos, const FlightBox* 
             }
         }
     }
+    // Sum each tile point's period totals in fixed thread order before flushing to global `sums`.
     for (int j = 0; j < pcount; j++) {
-        for (int period = 0; period < PERIODS; period++) {
-            if (energy[j][period] > 0.0) atomicAdd(&sh_total[j][period], energy[j][period]);
+        for (int period = 0; period < PERIODS; period++) partial[period][threadIdx.x] = energy[j][period];
+        __syncthreads();
+        if (threadIdx.x < PERIODS) {
+            double total = 0.0;
+            for (int t = 0; t < FLIGHT_THREADS; t++) total += partial[threadIdx.x][t];
+            if (total != 0.0) atomicAdd(&sums[(u64)batch.sums[j] * FLIGHT_SUMS + threadIdx.x], total);
         }
+        __syncthreads();
     }
-    __syncthreads();
     for (int i = threadIdx.x; i < total_classes; i += blockDim.x) {
         int j = i / (PERIODS * PASS_CLASSES), c = i % (PERIODS * PASS_CLASSES);
         double se = sh_energy[j][c], sp = sh_passing[j][c];
-        if (se > 0.0 || sp > 0.0) {
+        if (se != 0.0 || sp != 0.0) {
             double* at = sums + (u64)batch.sums[j] * FLIGHT_SUMS;
-            if (se > 0.0) atomicAdd(&at[PERIODS + c], se);
-            if (sp > 0.0) atomicAdd(&at[PERIODS + PERIODS * PASS_CLASSES + c], sp);
+            if (se != 0.0) atomicAdd(&at[PERIODS + c], se);
+            if (sp != 0.0) atomicAdd(&at[PERIODS + PERIODS * PASS_CLASSES + c], sp);
         }
-    }
-    if (threadIdx.x < pcount * PERIODS) {
-        int j = threadIdx.x / PERIODS, period = threadIdx.x % PERIODS;
-        double tot = sh_total[j][period];
-        if (tot > 0.0) atomicAdd(&sums[(u64)batch.sums[j] * FLIGHT_SUMS + period], tot);
     }
 }
 
