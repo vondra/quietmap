@@ -57,6 +57,24 @@ impl Spread {
             }
         }
     }
+
+    /// Linear energy factor of [`Self::divergence_db`] (`energy(-self.divergence_db(distance_m))`)
+    /// without the `log10`/`powf` round-trip.
+    #[inline]
+    pub fn divergence_energy(self, distance_m: f64) -> f64 {
+        match self {
+            Spread::Line { length_m } => {
+                let d = distance_m.max(LINE_PERPENDICULAR_FLOOR_M);
+                let infinite_line = std::f64::consts::PI / d;
+                let whole_power = length_m / (d * d);
+                infinite_line.min(whole_power) / POINT_DIVERGENCE_LINEAR
+            }
+            Spread::Point => {
+                let d = distance_m.max(POINT_DISTANCE_FLOOR_M);
+                1.0 / (d * d * POINT_DIVERGENCE_LINEAR)
+            }
+        }
+    }
 }
 
 /// A-weighted linear band energies of an emission (dB per band and period, `-inf` silent): what
@@ -74,6 +92,8 @@ pub fn emission_energy(emission_db: &[[f64; BANDS]; PERIODS]) -> [[f64; BANDS]; 
 pub struct ReceiverBound {
     pub gain: [f64; PERIODS],
     pub alpha_db_per_km: [f64; BANDS],
+    /// `-alpha_db_per_km * ln(10) / 10_000`, so `energy(-alpha * d / 1000)` is `(rate * d).exp()`.
+    neg_alpha_rate: [f64; BANDS],
 }
 
 /// The [`ReceiverBound`] of a receiver.
@@ -85,6 +105,7 @@ pub fn receiver_bound(
     ReceiverBound {
         gain: favourable_probability_max.map(|p| energy(mixed_gain_bound_db(p) + reflection_db)),
         alpha_db_per_km,
+        neg_alpha_rate: alpha_db_per_km.map(|a| -a * (std::f64::consts::LN_10 / 10_000.0)),
     }
 }
 
@@ -96,9 +117,9 @@ pub fn received_energy_bound(
     distance_m: f64,
     receiver: &ReceiverBound,
 ) -> [f64; PERIODS] {
-    let divergence = energy(-spread.divergence_db(distance_m));
+    let divergence = spread.divergence_energy(distance_m);
     let air: [f64; BANDS] =
-        std::array::from_fn(|band| energy(-receiver.alpha_db_per_km[band] * distance_m / 1000.0));
+        std::array::from_fn(|band| (receiver.neg_alpha_rate[band] * distance_m).exp());
     std::array::from_fn(|period| {
         let received: f64 = (0..BANDS)
             .map(|band| emission_energy[period][band] * air[band])
@@ -195,5 +216,45 @@ mod tests {
         );
         assert_eq!((bound[0], bound[1]), (0.0, 0.0));
         assert!(bound[2] > 0.0);
+    }
+
+    /// `divergence_energy` and the `exp` air-absorption path match the dB definitions.
+    #[test]
+    fn divergence_energy_and_bound_match_db_definitions() {
+        for spread in [
+            Spread::Point,
+            Spread::Line { length_m: 15.0 },
+            Spread::Line { length_m: 250.0 },
+        ] {
+            for distance_m in [0.1, 1.0, 10.0, 250.0, 4_000.0] {
+                let fast = spread.divergence_energy(distance_m);
+                let exact = energy(-spread.divergence_db(distance_m));
+                assert!(
+                    (fast - exact).abs() <= exact * 1e-12,
+                    "{spread:?} @ {distance_m} m: fast={fast} exact={exact}"
+                );
+            }
+        }
+        let receiver = receiver_bound([0.5, 0.7, 0.9], 3.0, *crate::atmosphere::ALPHA_DB_PER_KM);
+        let emission = emission_energy(&[[75.0; BANDS], [72.0; BANDS], [68.0; BANDS]]);
+        let spread = Spread::Line { length_m: 60.0 };
+        let distance_m = 1_234.5;
+        let got = received_energy_bound(&emission, spread, distance_m, &receiver);
+        let divergence = energy(-spread.divergence_db(distance_m));
+        for period in 0..PERIODS {
+            let expected: f64 = (0..BANDS)
+                .map(|band| {
+                    emission[period][band]
+                        * energy(-receiver.alpha_db_per_km[band] * distance_m / 1000.0)
+                })
+                .sum::<f64>()
+                * divergence
+                * receiver.gain[period];
+            assert!(
+                (got[period] - expected).abs() <= expected * 1e-12,
+                "period {period}: got={} expected={expected}",
+                got[period]
+            );
+        }
     }
 }

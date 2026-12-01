@@ -339,18 +339,29 @@ impl<'a> Square<'a> {
     pub fn loud(&self, index: u32, position: [f64; 2], receiver: &ReceiverBound) -> bool {
         let candidate = &self.candidates[index as usize];
         let [x, y] = candidate.offset_from(position);
-        if x * x + y * y > self.reaches_squared[index as usize] {
+        let dist_sq = x * x + y * y;
+        if dist_sq > self.reaches_squared[index as usize] {
             return false;
         }
-        let distance = x.hypot(y);
+        let distance = dist_sq.sqrt();
+        if distance > GROUND_REACH_M {
+            return false;
+        }
         let source = &self.attributes[candidate.attribute];
-        distance <= GROUND_REACH_M
-            && loud(&received_energy_bound(
-                &source.energy,
-                self.spreads[index as usize],
-                distance,
-                receiver,
-            ))
+        let spread = self.spreads[index as usize];
+        let divergence = spread.divergence_energy(distance);
+        let no_air = std::array::from_fn(|period| {
+            source.energy[period].iter().sum::<f64>() * divergence * receiver.gain[period]
+        });
+        if !loud(&no_air) {
+            return false;
+        }
+        loud(&received_energy_bound(
+            &source.energy,
+            spread,
+            distance,
+            receiver,
+        ))
     }
 }
 

@@ -71,10 +71,11 @@ pub(crate) fn sampled_hum(
             for index in near {
                 let candidate = &square.candidates[index as usize];
                 let [dx, dy] = candidate.offset_from(point.position);
-                if dx * dx + dy * dy > REACH_SQ {
+                let dist_sq = dx * dx + dy * dy;
+                if dist_sq > REACH_SQ {
                     continue;
                 }
-                let distance_m = dx.hypot(dy);
+                let distance_m = dist_sq.sqrt();
                 if distance_m > GROUND_REACH_M {
                     continue;
                 }
