@@ -1,7 +1,7 @@
 //! A pass's points traced: each one's block's exact sources loud there, and its block's deeper list where the transfers change much of its sound.
 
 use crate::blocks::{Block, admit_deeper};
-use crate::exact::{Evaluated, Pair, PairEnergy, Point, PointBands, evaluate_all};
+use crate::exact::{Evaluated, LAYERS, Pair, PairEnergy, Point, PointBands, evaluate_all};
 use crate::paint::corner_weights;
 use crate::points::PointPainter;
 use physics::bands::lden_energy;
@@ -161,11 +161,12 @@ impl<'a, B: Borrow<Block> + Sync> Traced<'a, B> {
                 let (_, _, (fx, fy)) = painter.place_of(places[k].1);
                 let reaching =
                     block.reaching(corner_weights(fx, fy), heard_among(sources, energies));
-                let traced = energies
-                    .iter()
-                    .map(|energy| lden_energy(&energy.mixed))
-                    .sum();
-                reaching.deeper_layers(traced)
+                let mut traced_by_layer = [0.0; LAYERS];
+                for (&index, energy) in sources.iter().zip(energies) {
+                    traced_by_layer[square.candidates[index as usize].layer as usize] +=
+                        lden_energy(&energy.mixed);
+                }
+                reaching.deeper_layers(traced_by_layer)
             })
             .collect();
         // The asking points' blocks, each once, with a point of it (its corners' place) and the

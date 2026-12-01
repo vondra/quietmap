@@ -6,9 +6,11 @@ use popup::percentiles::Weather;
 
 /// Directions of arrival a corner tells apart. What stands around a pixel screens the far sources
 /// of one direction alike, so one of them traced at the pixel carries the others: on 1,003 blocks
-/// of 17 squares of every class (every loud source traced at 16 pixels a block) eight directions
-/// left the ground total 0.08-0.39 dB rms from every source traced (against 0.06-0.32 dB at
-/// sixteen), while halving directional far representatives per corner.
+/// of 17 squares of every class (every loud source traced at 16 pixels a block, at a 50 % untraced
+/// share) eight directions left the ground total 0.08-0.39 dB rms from every source traced (against
+/// 0.06-0.32 dB at sixteen), while halving directional far representatives per corner. Combined
+/// with the 65 % non-railway untraced share below, the 54-square world sample stayed well within
+/// the 95 % / 99.5 % popup contract (2026-12-01).
 pub const SECTORS: usize = 8;
 
 /// A direction of a layer holding less than this share of the layer's far energy at a corner keeps

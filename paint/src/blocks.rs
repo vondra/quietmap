@@ -27,7 +27,7 @@ impl Hasher for IndexHasher {
 
 type IndexSet = HashSet<u32, BuildHasherDefault<IndexHasher>>;
 
-/// A pixel tracing deeper (`crate::transfers::Reaching::asks_deeper`) traces each corner's loudest
+/// A pixel tracing deeper (`crate::transfers::Reaching::deeper_layers`) traces each corner's loudest
 /// sources, layer by layer in `Layer::ALL`'s order (road, railway, industry, building, ship,
 /// aircraft), until what the corner has not traced is at most this share of the block's quietest
 /// corner's layer: dev1's rule, and every pixel's until 2026-11-12. The railways' 0.05 since

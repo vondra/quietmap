@@ -225,20 +225,21 @@ source counts as loud at a point where its upper bound there reaches 20 dB.
   their own blend between the corners that hear them: weakened behind a house, as they are.
 - Where an outdoor pixel's post-transfer loud ground sound plus the absolute energy that scaling
   changed reaches 25 dB and that absolute change exceeds 60 % of the post-transfer loud ground
-  sound, the pixel also computes, for each layer whose own transfer change exceeds 5 % of that
-  sound, the loudest sources at the block's corners until what each corner leaves out weighs at
-  most 20 % of the layer at the block's quietest corner, 5 % for the railways: blended between the
-  corners, a railway's few trains are heard at the wrong loudness. Regular façade receivers do not
-  run this second pass: their walls deliberately shadow half the sky and the building averages all
-  exposed walls by length.
+  sound, the pixel also computes, for each layer whose own post-transfer sound plus shift reaches
+  25 dB and whose own shift exceeds 60 % of that layer's post-transfer sound, the loudest sources
+  at the block's corners until what each corner leaves out weighs at most 20 % of the layer at the
+  block's quietest corner, 5 % for the railways: blended between the corners, a railway's few
+  trains are heard at the wrong loudness. Regular façade receivers do not run this second pass:
+  their walls deliberately shadow half the sky and the building averages all exposed walls by
+  length.
 - The hum, the sources under 20 dB, is estimated with the popup's physics at points 64 pixels
   apart (380 m in London), as closely as it can be heard, and blended between them in decibels:
   it falls off steeply from its nearest sources, and a blend in energy read quiet places by their
   loudest point.
 
 An open block hearing only the hum and flights takes its loudness from shared corners, without
-constructing a receiver at every pixel. A block whose pixel centres no screening edge crosses
-first computes one probe pixel in each quarter. Where all four agree with the block's
+constructing a receiver at every pixel. A block whose corner-to-corner extent no screening edge
+crosses first computes one probe pixel in each quarter. Where all four agree with the block's
 four corners interpolated, the corners paint the block: they hear every loud source. Otherwise
 the block computes a 3 × 3 grid of pixel receivers (its edges and middle) and is interpolated
 from that grid under the same test. The remaining blocks use a 5 × 5 grid, the first grid's

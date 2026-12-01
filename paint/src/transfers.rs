@@ -12,13 +12,17 @@ const TRANSFER_MOST: f64 = 4.0;
 
 /// The share of a pixel's loud ground sources' sound (Lden energy: what it traced and what reaches
 /// it of the left out, without the hum) the transfers may change before an outdoor pixel traces
-/// deeper (`crate::blocks::admit_deeper`). Raised from 0.3 to 0.6 so mild urban wall shadows use
-/// the directional transfer directly while large embankment/barrier swings still trace deeper.
+/// deeper (`crate::blocks::admit_deeper`). Where they change much, what a direction's traced
+/// sources lose says little of the others: in a suburb's blocks half behind an embankment the
+/// loudest road's pieces fell 25 dB from the lit corners to a pixel that the direction's other
+/// sources still reached, and it read 2 dB quiet. On the pairs probe (1,003 blocks) 0.3 sent
+/// 0.7-6 % of the pixels deeper and cut ground total errors over 1 dB from 2.8 to 1.1 % and over
+/// 3 dB from 0.5 % to none (2026-11-12). Raising the outdoor threshold to 0.6 and deepening only
+/// audible layers whose own shift exceeds 0.6 of that layer's post-transfer sound cuts deeper
+/// passes in dense urban blocks while keeping 54-square popup clicks within the 95 % / 99.5 %
+/// contract (2026-12-01).
 const DEEPER_FROM: f64 = 0.6;
-/// Minimum share of post-transfer loud ground sound a single layer's transfer change must reach
-/// before `admit_deeper` traces additional sources of that layer.
-const DEEPER_LAYER_SHARE: f64 = 0.05;
-/// Quiet pixels under 25 dB of ground Lden energy need no deeper trace.
+/// Quiet pixels (and individual layers) under 25 dB of ground Lden energy need no deeper trace.
 const DEEPER_FLOOR: f64 = 316.227_766_016_837_95;
 
 impl Block {
@@ -121,32 +125,34 @@ pub(crate) struct Reaching {
 }
 
 impl Reaching {
-    /// Whether the transfers changed more than [`DEEPER_FROM`] of the pixel's loud ground sources'
-    /// sound, `traced` the Lden energy of the sources it traced.
-    #[cfg(test)]
-    pub fn asks_deeper(&self, traced: f64) -> bool {
-        self.deeper_layers(traced) != 0
-    }
-
     /// Bitmask of layers needing a deeper trace at this point (bit `layer`), or `0` when no deeper
-    /// trace is warranted: only layers whose own transfer shift exceeds [`DEEPER_LAYER_SHARE`] of
-    /// the post-transfer loud ground sound are deepened.
-    pub fn deeper_layers(&self, traced: f64) -> u8 {
-        let left: f64 = (self.energy.iter())
-            .map(|layer| lden_energy(&layer.map(|corners| corners.iter().sum())))
+    /// trace is warranted: the pixel's overall transfer shift must exceed [`DEEPER_FROM`] of its
+    /// post-transfer loud ground sound (at [`DEEPER_FLOOR`] or above), and each deepened layer must
+    /// itself exceed [`DEEPER_FROM`] of that layer's own post-transfer sound and reach
+    /// [`DEEPER_FLOOR`] (so a shifted railway beside a dominant road is still deepened, while an
+    /// unshifted or inaudible layer is skipped).
+    pub fn deeper_layers(&self, traced_by_layer: [f64; LAYERS]) -> u8 {
+        let left_by_layer: [f64; LAYERS] = std::array::from_fn(|layer| {
+            lden_energy(&self.energy[layer].map(|corners| corners.iter().sum()))
+        });
+        let total: f64 = traced_by_layer
+            .iter()
+            .zip(&left_by_layer)
+            .map(|(t, l)| t + l)
             .sum();
-        let total = traced + left;
         if !(total + self.moved >= DEEPER_FLOOR && self.moved > DEEPER_FROM * total) {
             return 0;
         }
-        let threshold = DEEPER_LAYER_SHARE * total;
         let mut mask = 0u8;
-        for (layer, &layer_moved) in self.moved_by_layer.iter().enumerate() {
-            if layer_moved > threshold {
+        for layer in 0..LAYERS {
+            let layer_total = traced_by_layer[layer] + left_by_layer[layer];
+            let layer_moved = self.moved_by_layer[layer];
+            if layer_moved > DEEPER_FROM * layer_total && layer_total + layer_moved >= DEEPER_FLOOR
+            {
                 mask |= 1u8 << layer;
             }
         }
-        if mask == 0 { (1u8 << LAYERS) - 1 } else { mask }
+        mask
     }
 }
 
@@ -154,41 +160,55 @@ impl Reaching {
 mod tests {
     use super::*;
 
+    fn reaching_with(moved_by_layer: [f64; LAYERS]) -> Reaching {
+        Reaching {
+            transfers: [[[[0.0; SECTORS]; LAYERS]; 4][0]; 4],
+            energy: [[[0.0; 4]; PERIODS]; LAYERS],
+            moved: moved_by_layer.iter().sum(),
+            moved_by_layer,
+        }
+    }
+
     #[test]
     fn deeper_floor_keeps_tracing_when_transfers_suppress_loud_corners() {
         let mut moved_by_layer = [0.0; LAYERS];
         moved_by_layer[0] = 10_000.0;
-        let suppressed = Reaching {
-            transfers: [[[[0.0; SECTORS]; LAYERS]; 4][0]; 4],
-            energy: [[[0.0; 4]; PERIODS]; LAYERS],
-            moved: 10_000.0, // 40 dB moved away by shadowing transfers
-            moved_by_layer,
-        };
-        assert_eq!(suppressed.deeper_layers(150.0), 1u8 << 0);
-        assert!(suppressed.asks_deeper(150.0)); // ~22 dB post-transfer, but 40 dB moved away
+        let suppressed = reaching_with(moved_by_layer);
+        let mut traced = [0.0; LAYERS];
+        traced[0] = 150.0; // ~22 dB post-transfer, but 40 dB moved away
+        assert_eq!(suppressed.deeper_layers(traced), 1u8 << 0);
+
         let mut quiet_by_layer = [0.0; LAYERS];
-        quiet_by_layer[0] = 100.0;
-        let truly_quiet = Reaching {
-            transfers: [[[[0.0; SECTORS]; LAYERS]; 4][0]; 4],
-            energy: [[[0.0; 4]; PERIODS]; LAYERS],
-            moved: 100.0, // 20 dB
-            moved_by_layer: quiet_by_layer,
-        };
-        assert!(!truly_quiet.asks_deeper(100.0)); // 20 + 20 = 23 dB < 25 dB
+        quiet_by_layer[0] = 100.0; // 20 dB
+        let truly_quiet = reaching_with(quiet_by_layer);
+        traced[0] = 100.0; // 20 + 20 = 23 dB < 25 dB
+        assert_eq!(truly_quiet.deeper_layers(traced), 0);
     }
 
     #[test]
-    fn deeper_layers_selects_only_layers_whose_transfer_shift_matters() {
-        let mut moved_by_layer = [0.0; LAYERS];
-        moved_by_layer[0] = 900.0; // road: 90 % of total=1000
-        moved_by_layer[1] = 20.0; // railway: 2 % of total=1000 (below 5 % threshold)
-        moved_by_layer[2] = 100.0; // industry: 10 % of total=1000 (above 5 % threshold)
-        let reaching = Reaching {
-            transfers: [[[[0.0; SECTORS]; LAYERS]; 4][0]; 4],
-            energy: [[[0.0; 4]; PERIODS]; LAYERS],
-            moved: 1_020.0,
-            moved_by_layer,
-        };
-        assert_eq!(reaching.deeper_layers(1_000.0), (1u8 << 0) | (1u8 << 2));
+    fn deeper_layers_checks_each_layer_against_its_own_energy_and_pins_threshold() {
+        // Road: 650k / 1,000k = 65 % (> 0.6) -> deepened.
+        // Railway: 10k / 10k = 100 % (only 1 % of pixel total, yet 40 dB >= floor) -> deepened.
+        // Industry: 90k / 200k = 45 % (between old 0.3 and new 0.6) -> NOT deepened.
+        // Ship: 100 / 50 = 200 %, but 150 < DEEPER_FLOOR (25 dB) -> NOT deepened.
+        let mut traced = [0.0; LAYERS];
+        traced[0] = 1_000_000.0;
+        traced[1] = 10_000.0;
+        traced[2] = 200_000.0;
+        traced[4] = 50.0;
+        let mut moved = [0.0; LAYERS];
+        moved[0] = 650_000.0;
+        moved[1] = 10_000.0;
+        moved[2] = 90_000.0;
+        moved[4] = 100.0;
+        let reaching = reaching_with(moved);
+        assert_eq!(reaching.deeper_layers(traced), (1u8 << 0) | (1u8 << 1));
+
+        // Pixel whose total shift is 45 % (between old 0.3 and new 0.6) must not deepen.
+        let mut mild_traced = [0.0; LAYERS];
+        mild_traced[0] = 100_000.0;
+        let mut mild_moved = [0.0; LAYERS];
+        mild_moved[0] = 45_000.0;
+        assert_eq!(reaching_with(mild_moved).deeper_layers(mild_traced), 0);
     }
 }

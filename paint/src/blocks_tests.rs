@@ -71,6 +71,26 @@ fn a_roads_corner_traces_each_directions_loudest_and_its_layer_share() {
         ],
     );
     assert_eq!(one.traced, vec![1, 2]);
+    // Pin the 65 % non-railway untraced share on both sides: 60 % left stops at [1] (fails if
+    // restored to 50 %), while 66 % left takes [1, 2] (fails if raised to 70 %).
+    let sixty_left = corner(
+        Layer::Road,
+        &[
+            (1, 40.0 * k, EAST),
+            (2, 30.0 * k, EAST),
+            (3, 30.0 * k, EAST),
+        ],
+    );
+    assert_eq!(sixty_left.traced, vec![1]);
+    let sixty_six_left = corner(
+        Layer::Road,
+        &[
+            (1, 34.0 * k, EAST),
+            (2, 33.0 * k, EAST),
+            (3, 33.0 * k, EAST),
+        ],
+    );
+    assert_eq!(sixty_six_left.traced, vec![1, 2]);
     let faint = corner(Layer::Road, &[(1, 200.0, EAST), (2, 100.0, NORTH)]);
     assert!(faint.traced.is_empty());
 }
@@ -228,13 +248,29 @@ fn a_pixel_asks_a_deeper_trace_where_the_transfers_change_much_of_its_sound() {
     assert_eq!(corner.traced, vec![1]);
     let block = admit(vec![], [&corner; 4]);
     let even = [0.25; 4];
+    let road_only = |traced: f64| {
+        let mut by_layer = [0.0; LAYERS];
+        by_layer[Layer::Road as usize] = traced;
+        by_layer
+    };
     let lit = block.reaching(even, |_| Some(60.0 * k));
-    assert!(!lit.asks_deeper(60.0 * k));
-    // Heard at 15: 40 left out arrive as 10 and 30 were moved, of 15 + 10 heard.
+    assert_eq!(lit.deeper_layers(road_only(60.0 * k)), 0);
+    // Heard at 15: 40 left out arrive as 10 and 30 were moved, of 15 + 10 = 25 heard (1.2 > 0.6).
     let shadowed = block.reaching(even, |_| Some(15.0 * k));
-    assert!(shadowed.asks_deeper(15.0 * k));
-    // Beside 200 of its own sources the same 30 are less than six tenths.
-    assert!(!shadowed.asks_deeper(215.0 * k));
+    assert_eq!(
+        shadowed.deeper_layers(road_only(15.0 * k)),
+        1u8 << Layer::Road as usize
+    );
+    // Beside 45 of its own sources (total = 70, moved = 30 -> 0.43, between old 0.3 and new 0.6):
+    // must not trigger a deeper trace (fails if DEEPER_FROM returns to 0.3).
+    assert_eq!(shadowed.deeper_layers(road_only(60.0 * k)), 0);
+    // Beside 25 of its own sources (total = 50, moved = 30 -> 0.60, not strictly above 0.6):
+    // must not trigger; beside 20 (total = 45, moved = 30 -> 0.67 > 0.6): triggers.
+    assert_eq!(shadowed.deeper_layers(road_only(40.0 * k)), 0);
+    assert_eq!(
+        shadowed.deeper_layers(road_only(35.0 * k)),
+        1u8 << Layer::Road as usize
+    );
 }
 
 /// A group left out in two directions keeps each direction's energy in its own bins, and under
