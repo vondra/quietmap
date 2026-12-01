@@ -6,8 +6,8 @@ use crate::exact::PairEnergy;
 use physics::bands::lden_energy;
 use tiles::sources::Layer;
 
-const EAST: u8 = 8;
-const NORTH: u8 = 12;
+const EAST: u8 = 4;
+const NORTH: u8 = 6;
 
 /// The energy of every period that makes an Lden energy of `lden`.
 fn even(lden: f64) -> f64 {
@@ -35,20 +35,20 @@ fn corner(layer: Layer, sources: &[(u32, f64, u8)]) -> Corner {
 }
 
 #[test]
-fn the_directions_are_sixteen_from_the_west_anticlockwise() {
+fn the_directions_are_eight_from_the_west_anticlockwise() {
     assert_eq!(sector_of([1.0, 0.2]), EAST);
     assert_eq!(sector_of([-0.2, 1.0]), NORTH);
     assert_eq!(sector_of([-1.0, -0.2]), 0);
-    assert_eq!(sector_of([-1.0, 0.2]), 15);
+    assert_eq!(sector_of([-1.0, 0.2]), 7);
 }
 
-/// A road's corner traces the loudest far source of each direction, then its loudest until half
-/// the layer and half its far sources are traced: the two directions' loudest (1, 3) leave 32 of
-/// the far 100 untraced, within its half, and the near source (90) brings the layer within
-/// its half. One direction of three far sources of 40, 35 and 25 takes the second too. A
+/// A road's corner traces the loudest far source of each direction, then its loudest until at most
+/// 65 % of the layer and of its far sources remain untraced: the two directions' loudest (1, 3)
+/// leave 32 of the far 100 untraced, within 65 %, and the near source (90) brings the layer within
+/// 65 %. One direction of four far sources of 25 each takes the second too (leaving 50 <= 65). A
 /// layer under 25 dB keeps none.
 #[test]
-fn a_roads_corner_traces_each_directions_loudest_and_half_of_its_layer() {
+fn a_roads_corner_traces_each_directions_loudest_and_its_layer_share() {
     let k = 1000.0;
     let two = corner(
         Layer::Road,
@@ -64,9 +64,10 @@ fn a_roads_corner_traces_each_directions_loudest_and_half_of_its_layer() {
     let one = corner(
         Layer::Road,
         &[
-            (1, 40.0 * k, EAST),
-            (2, 35.0 * k, EAST),
+            (1, 25.0 * k, EAST),
+            (2, 25.0 * k, EAST),
             (3, 25.0 * k, EAST),
+            (4, 25.0 * k, EAST),
         ],
     );
     assert_eq!(one.traced, vec![1, 2]);
@@ -167,9 +168,9 @@ fn a_block_leaves_out_what_its_corners_do_not_trace_by_direction() {
 
 /// A pixel tracing deeper adds each corner's loudest until what the corner has not traced is a
 /// fifth of the block's quietest corner's layer, a twentieth for a railway: of five far roads of
-/// 40, 30, 15, 10 and 5 the corner traces the first two (30 of 100 are left: within its half),
-/// the deeper list the first three (15 are left); of five such railway pieces the corner the
-/// first three (within its fifth), the deeper list all but the last. The block bounds its pixels
+/// 40, 30, 15, 10 and 5 the corner traces the first (60 of 100 left: within 65 %), the deeper list
+/// the first three (15 left: within 20 %); of five such railway pieces the corner traces the first
+/// three (within 20 %), the deeper list all but the last (within 5 %). The block bounds its pixels
 /// by the deeper list's count, and the deeper block leaves out what is left.
 #[test]
 fn a_deeper_trace_leaves_a_fifth_of_the_quietest_corners_layer_and_a_twentieth_of_a_railways() {
@@ -182,7 +183,7 @@ fn a_deeper_trace_leaves_a_fifth_of_the_quietest_corners_layer_and_a_twentieth_o
         (5, 5.0 * k, EAST),
     ];
     for (layer, traced, deeper) in [
-        (Layer::Road, vec![1, 2], vec![1, 2, 3]),
+        (Layer::Road, vec![1], vec![1, 2, 3]),
         (Layer::Railway, vec![1, 2, 3], vec![1, 2, 3, 4]),
     ] {
         let corner = corner(layer, &sources);
@@ -209,9 +210,9 @@ fn a_deeper_trace_leaves_a_fifth_of_the_quietest_corners_layer_and_a_twentieth_o
         .map(|&(index, lden, sector)| (index, lden / 2.0, sector))
         .collect();
     let (loud, quiet) = (corner(Layer::Road, &sources), corner(Layer::Road, &halved));
-    assert_eq!(quiet.traced, vec![1, 2]);
+    assert_eq!(quiet.traced, vec![1]);
     let block = admit(vec![], [&loud, &loud, &loud, &quiet]);
-    assert_eq!((block.exact.clone(), block.most), (vec![1, 2], 4));
+    assert_eq!((block.exact.clone(), block.most), (vec![1], 4));
     let deep = admit_deeper(&block, [&loud, &loud, &loud, &quiet], ALL_LAYERS_MASK);
     assert_eq!(deep.exact, vec![1, 2, 3, 4]);
 }

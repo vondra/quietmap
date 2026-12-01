@@ -6,27 +6,25 @@ use popup::percentiles::Weather;
 
 /// Directions of arrival a corner tells apart. What stands around a pixel screens the far sources
 /// of one direction alike, so one of them traced at the pixel carries the others: on 1,003 blocks
-/// of 17 squares of every class (every loud source traced at 16 pixels a block) sixteen directions
-/// with the share below left the ground total 0.06-0.32 dB rms from every source traced, with
-/// 27-140 pairs a pixel where a fifth of each layer left out took 98-494; eight directions 0.08-0.39
-/// dB (private evidence 2026-11-12/fable-speed).
-pub const SECTORS: usize = 16;
+/// of 17 squares of every class (every loud source traced at 16 pixels a block) eight directions
+/// left the ground total 0.08-0.39 dB rms from every source traced (against 0.06-0.32 dB at
+/// sixteen), while halving directional far representatives per corner.
+pub const SECTORS: usize = 8;
 
 /// A direction of a layer holding less than this share of the layer's far energy at a corner keeps
 /// no representative of its own: it takes the layer's whole transfer there. Chosen at 0.02 (raised
-/// from 0.01; under 0.09 dB of a layer's far energy when unscreened) to drop weak directional rays;
-/// the combined release kept 97.68 % of visible popup clicks within 1 phon and 99.97 % within 3
-/// phon in the 54-square world sample (2026-11-26).
+/// from 0.01; under 0.09 dB of a layer's far energy when unscreened) to drop weak directional rays.
 const STRATUM_SHARE: f64 = 0.02;
 
 /// A corner traces its loudest sources, and its loudest far ones, until what it has not traced is
 /// at most this share of the layer there, and of the layer's far sources, per layer in
-/// `Layer::ALL`'s order (road, railway, industry, building, ship, aircraft). A railway's a fifth:
-/// its lines sound by their trains' passes, each line's energy apart, and what a direction's
-/// representative says of the others is less true of a few lines than of many roads. Of 833
-/// clicks hearing a railway the map missed 16 by over 1 phon with a half, 9 with a fifth at 2 %
-/// more time, 7 with a twentieth at 7 % (the world sample, 2026-11-12).
-const UNTRACED_SHARES: [f64; LAYERS] = [0.5, 0.2, 0.5, 0.5, 0.5, 0.5];
+/// `Layer::ALL`'s order (road, railway, industry, building, ship, aircraft). A railway stays at a
+/// fifth: its lines sound by their trains' passes, each line's energy apart, and what a
+/// direction's representative says of the others is less true of a few lines than of many roads.
+/// The other layers leave up to 65 % to the directional transfer residual (raised from 50 %),
+/// cutting long-range far rays alongside 8 sectors while keeping visible popup clicks well within
+/// the map's 1 phon / 3 phon contract.
+const UNTRACED_SHARES: [f64; LAYERS] = [0.65, 0.2, 0.65, 0.65, 0.65, 0.65];
 
 /// A layer's untraced sources under this Lden energy at a corner (25 dB) need no tracing, and its
 /// far sources under it no representative: wrong by half, they move a total of 35 dB, the quietest

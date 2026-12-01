@@ -216,9 +216,9 @@ source counts as loud at a point where its upper bound there reaches 20 dB.
 - A block's computed pixels (the others are interpolated, below) compute exactly, of the sources
   loud at the pixel, those that cross the block or one of the eight around it, and those its
   corners select. A corner selects, for each layer, its
-  loudest far source in each of 16 directions that holds at least 2 % of the layer's far energy
-  there, then its loudest sources until at most half of the layer's energy there, and half of its
-  far sources' energy, is left out (a fifth for the railways, whose few lines differ more), or
+  loudest far source in each of 8 directions that holds at least 2 % of the layer's far energy
+  there, then its loudest sources until at most 65 % of the layer's energy there, and 65 % of its
+  far sources' energy, is left out (20 % for the railways, whose few lines differ more), or
   what is left out is under 25 dB.
 - What is left out is blended between the block's four corners by layer and direction. At a pixel
   it is scaled by how the block's computed far sources of that direction arrive there, against
