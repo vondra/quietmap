@@ -28,7 +28,19 @@ pub(crate) struct QuietBlocks {
 }
 
 impl QuietBlocks {
+    #[cfg(test)]
     pub fn new(painter: &PointPainter) -> Result<Self, String> {
+        let (mut quiet, block_ids) = Self::corners(painter, None)?;
+        quiet.sample(painter, block_ids)?;
+        Ok(quiet)
+    }
+
+    /// Evaluates corner paints and separates open background blocks from source blocks (`block_ids`),
+    /// running before façade preparation so corner assembly uses every core without contention.
+    pub fn corners(
+        painter: &PointPainter,
+        open_obstacles: Option<&[bool]>,
+    ) -> Result<(Self, Vec<usize>), String> {
         let (square, grid) = (painter.square, painter.grid);
         let side = grid.pixels / grid.block;
         let (candidates, corner_paint) = rayon::join(
@@ -36,17 +48,22 @@ impl QuietBlocks {
                 (0..side * side)
                     .into_par_iter()
                     .map_init(Vec::new, |near, at| {
-                        let (x, y) = ((at % side) * grid.block, (at / side) * grid.block);
-                        let (low, high) = rectangle_at(
-                            square,
-                            grid.pixels,
-                            x as f64,
-                            y as f64,
-                            (x + grid.block) as f64,
-                            (y + grid.block) as f64,
-                        );
-                        !painter.block_has_sources(near, at)
-                            && square.obstacles.is_open_rectangle(low, high)
+                        let open = match open_obstacles {
+                            Some(open) => open[at],
+                            None => {
+                                let (x, y) = ((at % side) * grid.block, (at / side) * grid.block);
+                                let (low, high) = rectangle_at(
+                                    square,
+                                    grid.pixels,
+                                    x as f64,
+                                    y as f64,
+                                    (x + grid.block) as f64,
+                                    (y + grid.block) as f64,
+                                );
+                                square.obstacles.is_open_rectangle(low, high)
+                            }
+                        };
+                        open && !painter.block_has_sources(near, at)
                     })
                     .collect::<Vec<_>>()
             },
@@ -68,14 +85,19 @@ impl QuietBlocks {
                 block_ids.push(at);
             }
         }
-        let background = quiet.known_blocks.iter().filter(|&&quiet| quiet).count();
+        Ok((quiet, block_ids))
+    }
+
+    /// Samples source blocks (`block_ids`) on the card and settles blended blocks and patches.
+    pub fn sample(&mut self, painter: &PointPainter, block_ids: Vec<usize>) -> Result<(), String> {
+        let background = self.known_blocks.iter().filter(|&&quiet| quiet).count();
         let candidate_count = block_ids.len();
-        let sampled = sample_block_pixels(painter, block_ids, &quiet.corner_paint)?;
+        let sampled = sample_block_pixels(painter, block_ids, &self.corner_paint)?;
         for (at, most) in sampled.most_source_counts {
-            quiet.most_source_counts[at] = most;
+            self.most_source_counts[at] = most;
         }
         for (at, block) in sampled.admissions {
-            quiet.admissions[at] = Some(block);
+            self.admissions[at] = Some(block);
         }
         let (mut whole, mut blended, mut carried) = (0, 0, 0);
         for (at, samples) in sampled.blocks {
@@ -85,14 +107,14 @@ impl QuietBlocks {
                 blended += patches.0;
                 carried += patches.1;
             }
-            quiet.known_blocks[at] = samples.complete();
-            quiet.samples[at] = Some(samples);
+            self.known_blocks[at] = samples.complete();
+            self.samples[at] = Some(samples);
         }
         let patches = 16 * (candidate_count - whole);
         eprintln!(
             "qm-paint: {background} open background blocks, {whole} of {candidate_count} source blocks blended whole; of the others' {patches} patches {blended} blended, {carried} with carried loudness"
         );
-        Ok(quiet)
+        Ok(())
     }
 
     /// Rejected patches and façade passes share their already computed admissions.

@@ -397,11 +397,11 @@ pub fn corners_of(
     }))
 }
 
-/// The pool that prepares the buildings' façades beside the outdoor pixels (`prepare_facades`), shared
-/// by the squares painting at once: half the painter's threads. In the painter's own pool the
-/// preparation took the cores the passes' lists needed and the card waited there instead; at a dense
-/// square a quarter of the threads left the preparation unfinished when the pixels were, a half took
-/// the least time. `None` when the pool cannot be built: the preparation then shares the painter's.
+/// The pool that prepares the buildings' façades beside block sampling and outdoor pixels
+/// (`prepare_facades`), shared by the squares painting at once: half the painter's threads.
+/// Preparation starts once corner paints are done and runs across both block sampling and outdoor
+/// passes so dense squares do not stall waiting for façades. `None` when the pool cannot be built:
+/// the preparation then shares the painter's.
 fn facade_pool() -> Option<&'static rayon::ThreadPool> {
     static POOL: std::sync::OnceLock<Option<rayon::ThreadPool>> = std::sync::OnceLock::new();
     let threads = (rayon::current_num_threads() / 2).max(1);
@@ -437,102 +437,168 @@ pub fn paint_pixels(
     };
     let blocks = n / grid.block;
     let area = grid.block * grid.block;
-    let quiet = QuietBlocks::new(&painter)?;
-    if quiet.known_blocks.iter().all(|&quiet| quiet) {
+    // Blocks free of any obstacle run in their reflection/containment window contain no buildings
+    // and feed both `QuietBlocks` and the indoor scan without walking their cells twice.
+    let open_obstacles: Vec<bool> = (0..blocks * blocks)
+        .into_par_iter()
+        .map(|at| {
+            let (x, y) = ((at % blocks) * grid.block, (at / blocks) * grid.block);
+            let (low, high) = rectangle_at(
+                square,
+                n,
+                x as f64,
+                y as f64,
+                (x + grid.block) as f64,
+                (y + grid.block) as f64,
+            );
+            square.obstacles.is_open_rectangle(low, high)
+        })
+        .collect();
+    const PIXEL_OUTDOOR: u8 = 0;
+    const PIXEL_INDOOR: u8 = 1;
+    const PIXEL_ZERO_ID: u8 = 2;
+    // Paint corners and classify open background blocks on all cores before spawning façade
+    // preparation so corner sound assembly does not contend with background threads.
+    let (mut quiet, block_ids) = QuietBlocks::corners(&painter, Some(&open_obstacles))?;
+    if block_ids.is_empty() {
         let cells = quiet.cells(&painter);
         report_pixels(corners_s, corner_pairs, started, &painter);
         return cells;
     }
-    // The pixels inside a building, block by block and in each block's order, as the passes reach
-    // them: their buildings' façades are prepared on the cores while the card paints the outdoor
-    // pixels (`prepare_facades`).
-    let indoor: Vec<(usize, u64)> = (0..blocks * blocks)
-        .into_par_iter()
-        .filter(|&block| !quiet.known_blocks[block])
-        .map(|block| -> Result<Vec<(usize, u64)>, String> {
-            let mut inside_buildings = Vec::new();
-            for inside in 0..area {
-                let x = (block % blocks) * grid.block + inside % grid.block;
-                let y = (block / blocks) * grid.block + inside / grid.block;
-                let at = y * n + x;
-                if quiet.has_paint(&painter, at) {
-                    continue;
-                }
-                let position = metres(x as f64 + 0.5, y as f64 + 0.5);
-                // An id of 0 is no building to a point (`Point::own_footprint`).
-                let building = square
-                    .obstacles
-                    .enclosing_building_id(position)?
-                    .unwrap_or(0);
-                if building != 0 {
-                    inside_buildings.push((at, building));
-                }
+    let any_obstacles = block_ids.iter().any(|&block| !open_obstacles[block]);
+    // Start the indoor scan and façade preparation alongside block sampling and the outdoor passes:
+    // indoor pixels never have `quiet.has_paint` (blended blocks/patches require no screening edge
+    // and outdoor probes), and `prepare_facades` needs nothing from `QuietBlocks`.
+    let (painter_ref, open_ref) = (&painter, open_obstacles.as_slice());
+    let (main, prepared) = std::thread::scope(|scope| {
+        let (state_tx, state_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(1);
+        let prepared = scope.spawn(move || -> Result<_, String> {
+            if !any_obstacles {
+                let _ = state_tx.send(Vec::new());
+                return Ok((
+                    Vec::new(),
+                    crate::buildings::FacadeWork::default(),
+                    (0usize, 0usize, 0.0f64),
+                ));
             }
-            Ok(inside_buildings)
-        })
-        .collect::<Result<Vec<_>, String>>()?
-        .into_iter()
-        .flatten()
-        .collect();
-    // Every pixel, a run of blocks at a time (four block rows, fewer where their pairs would pass
-    // PASS_PAIRS): the outdoor ones painted.
-    let pass_of = |run: Range<usize>| -> Result<PassPixels, String> {
-        let block_ids: Vec<usize> = run.filter(|&at| !quiet.known_blocks[at]).collect();
-        if block_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let pass: Vec<_> = (block_ids.par_iter())
-            .map_init(Vec::new, |near, &at| quiet.block(&painter, near, at))
-            .collect();
-        // The pass's pixels block by block: a pixel's block (its slot in the pass) and its place.
-        let places: Vec<(usize, usize)> = (0..block_ids.len() * area)
-            .map(|k| {
-                let (slot, inside) = (k / area, k % area);
-                let at = block_ids[slot];
-                let x = (at % blocks) * grid.block + inside % grid.block;
-                let y = (at / blocks) * grid.block + inside / grid.block;
-                (slot, y * n + x)
-            })
-            .filter(|&(_, at)| !quiet.has_paint(&painter, at))
-            .collect();
-        let points: Vec<Point> = (places.par_iter())
-            .map(|&(_, at)| Point::at(square, metres((at % n) as f64 + 0.5, (at / n) as f64 + 0.5)))
-            .collect::<Result<_, String>>()?;
-        let known = |at, energies: &_| quiet.loudness_from(&painter, at, energies);
-        let painted = painter.paint_beside(&pass, &points, &places, &known, None)?;
-        Ok((painted.into_iter().zip(&places))
-            .filter_map(|(paint, &(_, at))| paint.map(|paint| (at, paint)))
-            .collect())
-    };
-    let bounds: Vec<usize> = quiet
-        .most_source_counts
-        .par_iter()
-        .enumerate()
-        .map(|(block, &count)| {
-            if quiet.known_blocks[block] || count == 0 {
-                return 0;
-            }
-            let remaining = (0..area)
-                .filter(|&inside| {
-                    let x = (block % blocks) * grid.block + inside % grid.block;
-                    let y = (block / blocks) * grid.block + inside / grid.block;
-                    !quiet.has_paint(&painter, y * n + x)
-                })
-                .count();
-            count * remaining
-        })
-        .collect();
-    let (painted, prepared) = std::thread::scope(|scope| {
-        let prepared = scope.spawn(|| -> Result<_, String> {
             let started = std::time::Instant::now();
             let prepare = || -> Result<_, String> {
+                let per_block: Vec<(Vec<(usize, u64)>, Vec<usize>)> = (0..blocks * blocks)
+                    .into_par_iter()
+                    .filter(|&block| !open_ref[block])
+                    .map(|block| -> Result<_, String> {
+                        let bx = (block % blocks) * grid.block;
+                        let by = (block / blocks) * grid.block;
+                        let mut inside_buildings = Vec::new();
+                        let mut zero_ids = Vec::new();
+                        // A block with no screening edge across its pixel centres has uniform
+                        // containment for every pixel inside it.
+                        let (low, high) = rectangle_at(
+                            square,
+                            n,
+                            bx as f64 + 0.5,
+                            by as f64 + 0.5,
+                            (bx + grid.block - 1) as f64 + 0.5,
+                            (by + grid.block - 1) as f64 + 0.5,
+                        );
+                        if square.obstacles.has_no_screening_edges(low, high) {
+                            if let Some(building) = square
+                                .obstacles
+                                .enclosing_building_id(metres(bx as f64 + 0.5, by as f64 + 0.5))?
+                            {
+                                for inside in 0..area {
+                                    let at = (by + inside / grid.block) * n
+                                        + (bx + inside % grid.block);
+                                    if building != 0 {
+                                        inside_buildings.push((at, building));
+                                    } else {
+                                        zero_ids.push(at);
+                                    }
+                                }
+                            }
+                            return Ok((inside_buildings, zero_ids));
+                        }
+                        // Check 4x4 sub-blocks before per-pixel walks to skip open quadrants.
+                        let sub = (grid.block / 4).max(1);
+                        let mut patch_building = [Option::<Option<u64>>::None; 16];
+                        if grid.block == 4 * sub {
+                            for py in 0..4 {
+                                for px in 0..4 {
+                                    let (x0, y0) = (bx + px * sub, by + py * sub);
+                                    let (plow, phigh) = rectangle_at(
+                                        square,
+                                        n,
+                                        x0 as f64 + 0.5,
+                                        y0 as f64 + 0.5,
+                                        (x0 + sub - 1) as f64 + 0.5,
+                                        (y0 + sub - 1) as f64 + 0.5,
+                                    );
+                                    if square.obstacles.has_no_screening_edges(plow, phigh) {
+                                        patch_building[py * 4 + px] = Some(
+                                            square.obstacles.enclosing_building_id(metres(
+                                                x0 as f64 + 0.5,
+                                                y0 as f64 + 0.5,
+                                            ))?,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        for inside in 0..area {
+                            let dx = inside % grid.block;
+                            let dy = inside / grid.block;
+                            let (x, y) = (bx + dx, by + dy);
+                            let at = y * n + x;
+                            let found = if grid.block == 4 * sub {
+                                match patch_building[(dy / sub) * 4 + dx / sub] {
+                                    Some(known) => known,
+                                    None => square
+                                        .obstacles
+                                        .enclosing_building_id(metres(x as f64 + 0.5, y as f64 + 0.5))?,
+                                }
+                            } else {
+                                square
+                                    .obstacles
+                                    .enclosing_building_id(metres(x as f64 + 0.5, y as f64 + 0.5))?
+                            };
+                            if let Some(building) = found {
+                                // An id of 0 is no building to a point (`Point::own_footprint`).
+                                if building != 0 {
+                                    inside_buildings.push((at, building));
+                                } else {
+                                    zero_ids.push(at);
+                                }
+                            }
+                        }
+                        Ok((inside_buildings, zero_ids))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                let mut pixel_state = vec![PIXEL_OUTDOOR; n * n];
+                let mut indoor = Vec::new();
+                for (inside_buildings, zero_ids) in per_block {
+                    for &(at, _) in &inside_buildings {
+                        pixel_state[at] = PIXEL_INDOOR;
+                    }
+                    for at in zero_ids {
+                        pixel_state[at] = PIXEL_ZERO_ID;
+                    }
+                    indoor.extend(inside_buildings);
+                }
+                let _ = state_tx.send(pixel_state);
+                if indoor.is_empty() {
+                    return Ok((
+                        Vec::new(),
+                        crate::buildings::FacadeWork::default(),
+                        (0usize, 0usize),
+                    ));
+                }
                 let buildings = building_pixels(square, n, indoor);
                 let facades = facade_points(square, n, &buildings)?;
                 let (receivers, across_the_edge) = (
                     facades.len(),
                     facades.iter().filter(|facade| facade.exact).count(),
                 );
-                let work = prepare_facades(&painter, &quiet, facades)?;
+                let work = prepare_facades(painter_ref, facades)?;
                 Ok((buildings, work, (receivers, across_the_edge)))
             };
             let (buildings, work, (receivers, across_the_edge)) = match facade_pool() {
@@ -542,12 +608,89 @@ pub fn paint_pixels(
             let counts = (receivers, across_the_edge, started.elapsed().as_secs_f64());
             Ok((buildings, work, counts))
         });
-        let painted = painter.in_passes(runs_within(&bounds, PASS_BLOCKS), pass_of);
+        let main = || -> Result<Option<Vec<(Range<usize>, PassPixels)>>, String> {
+            quiet.sample(&painter, block_ids)?;
+            if quiet.known_blocks.iter().all(|&quiet| quiet) {
+                return Ok(None);
+            }
+            let pixel_state = state_rx.recv().unwrap_or_default();
+            let is_indoor = |at: usize| pixel_state.get(at).copied() == Some(PIXEL_INDOOR);
+            let is_zero_id = |at: usize| pixel_state.get(at).copied() == Some(PIXEL_ZERO_ID);
+            // Every outdoor pixel, a run of blocks at a time (four block rows, fewer where their
+            // pairs would pass PASS_PAIRS), skipping already-known indoor pixels and reusing their
+            // containment proof.
+            let pass_of = |run: Range<usize>| -> Result<PassPixels, String> {
+                let block_ids: Vec<usize> = run.filter(|&at| !quiet.known_blocks[at]).collect();
+                if block_ids.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let pass: Vec<_> = (block_ids.par_iter())
+                    .map_init(Vec::new, |near, &at| quiet.block(&painter, near, at))
+                    .collect();
+                // The pass's outdoor pixels block by block: block slot and square index.
+                let places: Vec<(usize, usize)> = (0..block_ids.len() * area)
+                    .map(|k| {
+                        let (slot, inside) = (k / area, k % area);
+                        let at = block_ids[slot];
+                        let x = (at % blocks) * grid.block + inside % grid.block;
+                        let y = (at / blocks) * grid.block + inside / grid.block;
+                        (slot, y * n + x)
+                    })
+                    .filter(|&(_, at)| !is_indoor(at) && !quiet.has_paint(&painter, at))
+                    .collect();
+                if places.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let points: Vec<Point> = (places.par_iter())
+                    .map(|&(_, at)| {
+                        let position = metres((at % n) as f64 + 0.5, (at / n) as f64 + 0.5);
+                        if is_zero_id(at) {
+                            Point::at(square, position)
+                        } else {
+                            Point::outdoors_at(square, position)
+                        }
+                    })
+                    .collect::<Result<_, String>>()?;
+                let known = |at, energies: &_| quiet.loudness_from(&painter, at, energies);
+                let painted = painter.paint_beside(&pass, &points, &places, &known, None)?;
+                Ok((painted.into_iter().zip(&places))
+                    .filter_map(|(paint, &(_, at))| paint.map(|paint| (at, paint)))
+                    .collect())
+            };
+            let bounds: Vec<usize> = quiet
+                .most_source_counts
+                .par_iter()
+                .enumerate()
+                .map(|(block, &count)| {
+                    if quiet.known_blocks[block] || count == 0 {
+                        return 0;
+                    }
+                    let remaining = (0..area)
+                        .filter(|&inside| {
+                            let x = (block % blocks) * grid.block + inside % grid.block;
+                            let y = (block / blocks) * grid.block + inside / grid.block;
+                            let at = y * n + x;
+                            !is_indoor(at) && !quiet.has_paint(&painter, at)
+                        })
+                        .count();
+                    count * remaining
+                })
+                .collect();
+            let painted = painter.in_passes(runs_within(&bounds, PASS_BLOCKS), pass_of)?;
+            Ok(Some(painted))
+        };
+        let main = main();
         let prepared =
             (prepared.join()).unwrap_or_else(|_| Err("the façades' preparation panicked".into()));
-        (painted, prepared)
+        (main, prepared)
     });
-    let painted = painted?;
+    let painted = main?;
+    let Some(painted) = painted else {
+        let _ = prepared?;
+        let cells = quiet.cells(&painter);
+        report_pixels(corners_s, corner_pairs, started, &painter);
+        return cells;
+    };
     let (buildings, work, (receivers, across_the_edge, prepared_s)) = prepared?;
     let mut pixels: Vec<Option<Painted>> = vec![None; n * n];
     for (_, outdoor) in painted {

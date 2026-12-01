@@ -48,6 +48,13 @@ impl Point {
         Self::with_receiver_properties(square, position, own_footprint.unwrap_or(0), reflection_db)
     }
 
+    /// An outdoor point at `position` (frame metres) already proved outside every enclosed
+    /// building, skipping the redundant containment parity walk.
+    pub fn outdoors_at(square: &Square, position: [f64; 2]) -> Result<Self, String> {
+        let reflection_db = square.obstacles.reflection_db(position, None)?;
+        Self::with_receiver_properties(square, position, 0, reflection_db)
+    }
+
     /// Building `footprint`'s façade receiver at `position`, as a click inside the building
     /// evaluates each (`popup::place`): outdoors (`own_footprint = 0` so own walls still screen),
     /// reflection without the façade's own, and excluding `excluded_sources` (own home plant).
