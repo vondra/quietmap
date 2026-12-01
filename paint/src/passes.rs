@@ -3,8 +3,9 @@
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Passes at once with a card.
-pub(crate) const PASSES_AT_ONCE: usize = 4;
+/// Passes at once with a card: eight keep a fast card fed where the processor has many threads, and cost
+/// nothing measurable where it has fewer.
+pub(crate) const PASSES_AT_ONCE: usize = 8;
 
 pub(crate) fn paint_passes<T: Send>(
     runs: &[Range<usize>],
