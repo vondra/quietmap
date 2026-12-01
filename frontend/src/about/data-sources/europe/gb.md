@@ -1,6 +1,6 @@
 ---
 title: United Kingdom
-intro: Department for Transport counts on every road class in Great Britain, street counts in six cities. No rail timetable loaded. Northern Ireland has no counts; its roads are estimated from the buildings around them.
+intro: The Department for Transport publishes traffic by vehicle type across Great Britain. In Northern Ireland the map estimates road traffic from the surrounding buildings. No rail timetable is loaded.
 ---
 
 ## Roads
@@ -10,7 +10,9 @@ Traffic volumes: [Department for Transport count points](https://roadtraffic.dft
 - Motorways, A and B roads take the nearest point of their road number within 15 km whose DfT class fits the OSM class. Slip-road points (a short link named after a slip road, or a motorway or trunk point far below its own road) are never used for the main carriageway.
 - C roads and unclassified roads take a manual count (2020 excluded) when the point lies within 12 m of an OSM way and no road of another class runs within 20 m; the whole way takes that count.
 
-London, Birmingham, Manchester, Glasgow, Edinburgh and Cardiff also have counts from the [EU city traffic dataset](https://github.com/XavB64/traffic-volume-data-EU-cities). Uncounted streets carry the trips their buildings make. Uncounted motorways, trunk and primary roads follow one model of the trips made around them, fitted on counted roads, and secondary and tertiary roads a fit of the trips made within 5 km.
+Six British cities in the European compilation republish Department for Transport count points. The map takes these counts from the original dataset, which identifies the road. Near London's Boscobel Street, count point 46155 belongs to the A5 on Edgware Road. [DfT count point 46155](https://roadtraffic.dft.gov.uk/count-points/46155) · [City compilation and its source](https://github.com/XavB64/traffic-volume-data-EU-cities/tree/main/United%20Kingdom).
+
+Uncounted streets carry the trips their buildings make. Uncounted motorways, trunk and primary roads follow one model of the trips made around them, fitted on counted roads, and secondary and tertiary roads a fit of the trips made within 5 km.
 
 Vehicle mix: where not counted, a main road takes the medium and heavy shares of counted roads of its class, a street 1 % medium and 2 % heavy; motorcycles the share counted on nearby roads, else 0.6 % of a town street's traffic (WHO 2023); electric cars 3.8 % of cars, rolling noise only (IEA 2024); lorries and buses at most 90 km/h.
 

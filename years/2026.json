@@ -8205,102 +8205,6 @@
       "description": "Annual street traffic counts, matched to mapped roads."
     },
     {
-      "id": "eu-city-london",
-      "kind": "prepare-road-counts",
-      "region": "GB:London",
-      "publisher": "London; EU Harmonized Traffic Volumes",
-      "url": "https://github.com/XavB64/traffic-volume-data-EU-cities",
-      "observed": {
-        "start": "2023",
-        "end": "2023"
-      },
-      "published": null,
-      "licence": "CC BY 4.0; city terms apply",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Annual street traffic counts, matched to mapped roads."
-    },
-    {
-      "id": "eu-city-birmingham",
-      "kind": "prepare-road-counts",
-      "region": "GB:Birmingham",
-      "publisher": "Birmingham; EU Harmonized Traffic Volumes",
-      "url": "https://github.com/XavB64/traffic-volume-data-EU-cities",
-      "observed": {
-        "start": "2023",
-        "end": "2023"
-      },
-      "published": null,
-      "licence": "CC BY 4.0; city terms apply",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Annual street traffic counts, matched to mapped roads."
-    },
-    {
-      "id": "eu-city-manchester",
-      "kind": "prepare-road-counts",
-      "region": "GB:Manchester",
-      "publisher": "Manchester; EU Harmonized Traffic Volumes",
-      "url": "https://github.com/XavB64/traffic-volume-data-EU-cities",
-      "observed": {
-        "start": "2023",
-        "end": "2023"
-      },
-      "published": null,
-      "licence": "CC BY 4.0; city terms apply",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Annual street traffic counts, matched to mapped roads."
-    },
-    {
-      "id": "eu-city-glasgow",
-      "kind": "prepare-road-counts",
-      "region": "GB:Glasgow",
-      "publisher": "Glasgow; EU Harmonized Traffic Volumes",
-      "url": "https://github.com/XavB64/traffic-volume-data-EU-cities",
-      "observed": {
-        "start": "2023",
-        "end": "2023"
-      },
-      "published": null,
-      "licence": "CC BY 4.0; city terms apply",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Annual street traffic counts, matched to mapped roads."
-    },
-    {
-      "id": "eu-city-edinburgh",
-      "kind": "prepare-road-counts",
-      "region": "GB:Edinburgh",
-      "publisher": "Edinburgh; EU Harmonized Traffic Volumes",
-      "url": "https://github.com/XavB64/traffic-volume-data-EU-cities",
-      "observed": {
-        "start": "2023",
-        "end": "2023"
-      },
-      "published": null,
-      "licence": "CC BY 4.0; city terms apply",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Annual street traffic counts, matched to mapped roads."
-    },
-    {
-      "id": "eu-city-cardiff",
-      "kind": "prepare-road-counts",
-      "region": "GB:Cardiff",
-      "publisher": "Cardiff; EU Harmonized Traffic Volumes",
-      "url": "https://github.com/XavB64/traffic-volume-data-EU-cities",
-      "observed": {
-        "start": "2023",
-        "end": "2023"
-      },
-      "published": null,
-      "licence": "CC BY 4.0; city terms apply",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Annual street traffic counts, matched to mapped roads."
-    },
-    {
       "id": "turbine-register-uswtdb",
       "kind": "prepare-turbines",
       "region": "US",
@@ -9965,12 +9869,6 @@
         "eu-city-stockholm",
         "eu-city-zurich",
         "eu-city-geneva",
-        "eu-city-london",
-        "eu-city-birmingham",
-        "eu-city-manchester",
-        "eu-city-glasgow",
-        "eu-city-edinburgh",
-        "eu-city-cardiff",
         "ar-dnv-national-provincial-roads-tmda-ows-3",
         "co-invias-red-vial-tpds-nube-tpda-0",
         "pe-mtc-provias-red-vial-nacional-departamental",
@@ -10078,12 +9976,6 @@
         "eu-city-stockholm",
         "eu-city-zurich",
         "eu-city-geneva",
-        "eu-city-london",
-        "eu-city-birmingham",
-        "eu-city-manchester",
-        "eu-city-glasgow",
-        "eu-city-edinburgh",
-        "eu-city-cardiff",
         "ar-dnv-national-provincial-roads-tmda-ows-3",
         "co-invias-red-vial-tpds-nube-tpda-0",
         "pe-mtc-provias-red-vial-nacional-departamental",

@@ -753,84 +753,6 @@
       "minimum_alignment_cosine": 0.8660254037844387
     },
     {
-      "format": "city",
-      "source": {
-        "input_id": "eu-city-london",
-        "source_id": 10,
-        "source_rank": 2816933898
-      },
-      "weekday_to_model_daily": 1.0,
-      "modeled": false,
-      "placeholder_zero_trucks": false,
-      "search_radius_m": 50,
-      "minimum_alignment_cosine": 0.8660254037844387
-    },
-    {
-      "format": "city",
-      "source": {
-        "input_id": "eu-city-birmingham",
-        "source_id": 10,
-        "source_rank": 2816933898
-      },
-      "weekday_to_model_daily": 1.0,
-      "modeled": false,
-      "placeholder_zero_trucks": false,
-      "search_radius_m": 50,
-      "minimum_alignment_cosine": 0.8660254037844387
-    },
-    {
-      "format": "city",
-      "source": {
-        "input_id": "eu-city-manchester",
-        "source_id": 10,
-        "source_rank": 2816933898
-      },
-      "weekday_to_model_daily": 1.0,
-      "modeled": false,
-      "placeholder_zero_trucks": false,
-      "search_radius_m": 50,
-      "minimum_alignment_cosine": 0.8660254037844387
-    },
-    {
-      "format": "city",
-      "source": {
-        "input_id": "eu-city-glasgow",
-        "source_id": 10,
-        "source_rank": 2816933898
-      },
-      "weekday_to_model_daily": 1.0,
-      "modeled": false,
-      "placeholder_zero_trucks": false,
-      "search_radius_m": 50,
-      "minimum_alignment_cosine": 0.8660254037844387
-    },
-    {
-      "format": "city",
-      "source": {
-        "input_id": "eu-city-edinburgh",
-        "source_id": 10,
-        "source_rank": 2816933898
-      },
-      "weekday_to_model_daily": 1.0,
-      "modeled": false,
-      "placeholder_zero_trucks": false,
-      "search_radius_m": 50,
-      "minimum_alignment_cosine": 0.8660254037844387
-    },
-    {
-      "format": "city",
-      "source": {
-        "input_id": "eu-city-cardiff",
-        "source_id": 10,
-        "source_rank": 2816933898
-      },
-      "weekday_to_model_daily": 1.0,
-      "modeled": false,
-      "placeholder_zero_trucks": false,
-      "search_radius_m": 50,
-      "minimum_alignment_cosine": 0.8660254037844387
-    },
-    {
       "format": "fields",
       "input_id": "ar-dnv-national-provincial-roads-tmda-ows-3",
       "records": "/features",
@@ -5557,13 +5479,7 @@
         "eu-city-malmo",
         "eu-city-stockholm",
         "eu-city-zurich",
-        "eu-city-geneva",
-        "eu-city-london",
-        "eu-city-birmingham",
-        "eu-city-manchester",
-        "eu-city-glasgow",
-        "eu-city-edinburgh",
-        "eu-city-cardiff"
+        "eu-city-geneva"
       ],
       "design": "selected-sites",
       "citation": "https://github.com/XavB64/traffic-volume-data-EU-cities",

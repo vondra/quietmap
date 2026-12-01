@@ -9,6 +9,29 @@ for (const display of [
 ]) {
   test.describe(display.name, () => {
     test.use(display.options)
+    for (const [oneway, suffix, heading] of [
+      [false, 'this section', 'This section'],
+      [true, 'one way', 'This direction'],
+    ] as const) {
+      test(`an unpaired street labels its traffic "${suffix}"`, async ({ page }) => {
+        await installHermeticMap(page, POINT)
+        await page.goto(mapUrl(POINT))
+        const { x, y } = await canvasCenter(page)
+        await page.mouse.click(x, y)
+        const data = popupUpdate(1, false, POINT.lat, POINT.lng, SOURCE_DB)
+        Object.assign(data.top_contributors[0].metadata!, { cross_section_aadt: 0, oneway })
+        await sendPopupLine(page, data)
+        await endPopup(page)
+        const popup = page.locator('[data-testid="detail-popup"]:visible')
+        await popup.getByRole('button', { name: /Fixture street/ }).click()
+        const traffic = popup.getByText(`9.6k/day, ${suffix}`, { exact: true })
+        await expect(traffic).toBeVisible()
+        if (display.name === 'phone') await traffic.tap()
+        else await traffic.hover()
+        await expect(page.getByRole('tooltip')).toContainText(heading)
+      })
+    }
+
     test('sources below 1% fold into Rest and ten qualifying rows remain', async ({ page }) => {
       await installHermeticMap(page, POINT)
       await page.goto(mapUrl(POINT))

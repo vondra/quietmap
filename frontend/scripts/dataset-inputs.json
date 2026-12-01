@@ -29,13 +29,7 @@
       "eu-city-malmo",
       "eu-city-stockholm",
       "eu-city-zurich",
-      "eu-city-geneva",
-      "eu-city-london",
-      "eu-city-birmingham",
-      "eu-city-manchester",
-      "eu-city-glasgow",
-      "eu-city-edinburgh",
-      "eu-city-cardiff"
+      "eu-city-geneva"
     ],
     "measurement": "counted"
   },

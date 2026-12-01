@@ -150,8 +150,8 @@ export function HoverText({
         aria-expanded={focusable ? open : undefined}
         aria-describedby={focusable ? descriptionId : undefined}
         className={`cursor-help underline decoration-dotted decoration-muted-foreground/40 underline-offset-2 ${className ?? ""}`}
-        onMouseEnter={show}
-        onMouseLeave={scheduleHide}
+        onPointerEnter={e => { if (e.pointerType !== "touch") show() }}
+        onPointerLeave={e => { if (e.pointerType !== "touch") scheduleHide() }}
         onFocus={focusable ? show : undefined}
         onBlur={focusable ? scheduleHide : undefined}
         onKeyDown={focusable ? (e) => {

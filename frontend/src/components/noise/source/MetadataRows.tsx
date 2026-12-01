@@ -67,12 +67,11 @@ function RoadRows({ m }: { m: ContributorMetadata }) {
   const estimated = { traffic_estimated: num(m, 'traffic_estimated') ?? 0 }
   const total = light + medium + heavy + moto
   const crossSection = wholeRoadPerDay(m)
-  // The headline is the whole road; the classes below are this carriageway's.
-  const wholeRoad = crossSection !== undefined
+  const oneWay = m.oneway === true
   const dataset = datasetLine(num(m, 'source_id'))
   const trafficText = txtTable([
-    ...(wholeRoad ? [['Whole road, both ways', `${fmtInt(crossSection)}/day`] as [string, string]] : []),
-    'This carriageway:',
+    ...(crossSection !== undefined ? [['Whole road', `${fmtInt(crossSection)}/day`] as [string, string]] : []),
+    oneWay ? 'This direction' : 'This section',
     ...([
       ['Light', light, ROAD_ESTIMATED_LIGHT],
       ['Medium', medium, ROAD_ESTIMATED_MEDIUM],
@@ -93,7 +92,7 @@ function RoadRows({ m }: { m: ContributorMetadata }) {
       {speedLine(m)}
       {lineRow('Traffic', (
         <HoverText title={trafficText}>
-          {wholeRoad ? `${fmtCompact(crossSection)}/day` : `${fmtCompact(total)}/day, one way`}
+          {fmtCompact(crossSection ?? total)}/day{crossSection === undefined && (oneWay ? ', one way' : ', this section')}
         </HoverText>
       ))}
       {surface && lineRow('Surface', (
