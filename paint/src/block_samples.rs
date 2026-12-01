@@ -13,7 +13,7 @@ use crate::exact::{LAYERS, Point};
 use crate::free_field::OwnSources;
 use crate::lattice_blend::Anchor;
 use crate::levels::Painted;
-use crate::paint::{PASS_BLOCKS, metres_at, rectangle_at, runs_within, shortest_pixel_side_metres};
+use crate::paint::{PASS_BLOCKS, metres_at, rectangle_at, runs_within};
 use crate::points::PointPainter;
 use crate::quiet_samples::{Lattice, QuietSamples, sample_positions};
 use rayon::prelude::*;
@@ -34,12 +34,6 @@ pub(crate) fn sample_block_pixels(
     let (square, grid) = (painter.square, painter.grid);
     let side = grid.pixels / grid.block;
     let b = grid.block;
-    // Kept from the map that ranked a building's façades by the pixel in front of each: a wall can
-    // be a whole pixel from that pixel's centre. Without it 1.5 to 9 % of nine squares' outdoor
-    // pixels changed, not judged against the popup there.
-    let receiver_protection_pixels = 1.0
-        + popup::obstacles::FACADE_RECEIVER_OFFSET_M
-            / shortest_pixel_side_metres(square, grid.pixels);
     let (axis, positions) = sample_positions(b);
     let corner_lines = [-0.5, b as f64 - 0.5];
     let coarse_lines = [axis[0], axis[2], axis[4]].map(|at| at as f64);
@@ -47,16 +41,16 @@ pub(crate) fn sample_block_pixels(
         .step_by(PASS_BLOCKS)
         .map(|start| start..(start + PASS_BLOCKS).min(block_ids.len()))
         .collect();
-    // Whether no screening edge crosses a rectangle of block `at`'s pixels or the margin around it.
+    // Whether no screening edge crosses the pixel-centre rectangle of block `at`'s pixels.
     let edge_free = |at: usize, low: [usize; 2], high: [usize; 2]| {
         let (base_x, base_y) = ((at % side) * b, (at / side) * b);
         let (low, high) = rectangle_at(
             square,
             grid.pixels,
-            (base_x + low[0]) as f64 + 0.5 - receiver_protection_pixels,
-            (base_y + low[1]) as f64 + 0.5 - receiver_protection_pixels,
-            (base_x + high[0]) as f64 + 0.5 + receiver_protection_pixels,
-            (base_y + high[1]) as f64 + 0.5 + receiver_protection_pixels,
+            (base_x + low[0]) as f64 + 0.5,
+            (base_y + low[1]) as f64 + 0.5,
+            (base_x + high[0]) as f64 + 0.5,
+            (base_y + high[1]) as f64 + 0.5,
         );
         square.obstacles.has_no_screening_edges(low, high)
     };

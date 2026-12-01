@@ -235,14 +235,13 @@ source counts as loud at a point where its upper bound there reaches 20 dB.
   loudest point.
 
 An open block hearing only the hum and flights takes its loudness from shared corners, without
-constructing a receiver at every pixel. A block that no screening edge crosses, itself or its
-margin, first computes one probe pixel in each quarter. Where all four agree with the block's
+constructing a receiver at every pixel. A block whose pixel centres no screening edge crosses
+first computes one probe pixel in each quarter. Where all four agree with the block's
 four corners interpolated, the corners paint the block: they hear every loud source. Otherwise
 the block computes a 3 × 3 grid of pixel receivers (its edges and middle) and is interpolated
 from that grid under the same test. The remaining blocks use a 5 × 5 grid, the first grid's
 pixels among it, with one further pixel probe for each of its sixteen patches. A patch is
-interpolated only when no screening edge crosses it or the pixel-wide margin around it, and its
-probe agrees as far as the map shows: the total within 0.85 phon from 1.4
+interpolated only when no screening edge crosses its pixel centres, and its probe agrees as far as the map shows: the total within 0.85 phon from 1.4
 sone (half a phon between 0.8 and 1.4 sone, around the 1-sone quiet-zone edge) and 0.85 dB from
 32 dB, a layer within 2.5 phon from 1 sone and 2.5 dB from 35 dB. Quieter values may differ more,
 a total by 0.1 sone and 3 dB, a layer by 0.5 sone and, from 32 dB, by 6 dB, where the loudest of
