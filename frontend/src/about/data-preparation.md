@@ -646,12 +646,13 @@ when no register or more specific industrial tag overrides them; power plants an
 power subtype, landfills take the waste subtype, and sites whose industrial or power use is marked
 disused, abandoned, razed, demolished or former emit nothing (without pulling active housing, retail
 or parks into the industrial layer, and without silencing an active works for a disused part or hall).
-Four sources add the sector:
+Four groups of registers add the sector:
 [<abbr title="European Pollutant Release and Transfer Register">E-PRTR</abbr>](https://industry.eea.europa.eu)
 in Europe, the [Global Power Plant Database](https://datasets.wri.org/dataset/globalpowerplantdatabase),
 [Global Energy Monitor](https://globalenergymonitor.org)'s trackers (power, steel, cement, coal)
-and national registers. The levels per sector and area are calibrated on the Czech strategic noise
-maps of 2022.
+and national registers (including EPA ECHO active site-geocoded permits, MSHA stationary mines
+and EIA-860 utility and independent power units in the United States). The levels per sector and
+area are calibrated on the Czech strategic noise maps of 2022.
 
 A dated operating interval or an earlier observed status determines a site's operating state. A
 facility that opens on or after the map cutoff is skipped before matching so it neither classifies

@@ -6568,6 +6568,9 @@
         "tz-gem-global-integrated-power",
         "ua-gem-global-integrated-power",
         "ug-gem-global-integrated-power",
+        "us-eia-860-generators",
+        "us-epa-echo-facilities",
+        "us-msha-mines",
         "uy-gem-global-integrated-power",
         "uz-gem-global-integrated-power",
         "ve-oil-plants",
@@ -7580,6 +7583,54 @@
       "public_ok": true,
       "depends_on": [],
       "description": "GEM Global Coal Mine Tracker."
+    },
+    {
+      "id": "us-epa-echo-facilities",
+      "kind": "prepare-industrial-sites",
+      "region": "US",
+      "publisher": "U.S. Environmental Protection Agency (ECHO)",
+      "url": "https://echo.epa.gov/files/echodownloads/echo_exporter.zip",
+      "observed": {
+        "start": "2026-11-29",
+        "end": "2026-11-29"
+      },
+      "published": "2026-11-29",
+      "licence": "Public domain",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "US EPA ECHO active AIR, TRI, GHG and major facilities with site-level coordinates (accuracy <= 500 m, excluding zip/county/place/state centroids), classified by NAICS. Converted by fetch/us_facilities.py; snapshot without historical open/close dates."
+    },
+    {
+      "id": "us-msha-mines",
+      "kind": "prepare-industrial-sites",
+      "region": "US",
+      "publisher": "U.S. Mine Safety and Health Administration",
+      "url": "https://arlweb.msha.gov/OpenGovernmentData/DataSets/Mines.zip",
+      "observed": {
+        "start": "2026-11-27",
+        "end": "2026-11-27"
+      },
+      "published": "2026-11-27",
+      "licence": "Public domain",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "US MSHA stationary mines and quarries (excluding portable operations and whole-minute coordinate stubs), with coal/metal/quarry SIC and dated abandonment status. Converted by fetch/us_facilities.py."
+    },
+    {
+      "id": "us-eia-860-generators",
+      "kind": "prepare-industrial-sites",
+      "region": "US",
+      "publisher": "U.S. Energy Information Administration",
+      "url": "https://www.eia.gov/electricity/data/eia860/xls/eia8602025.zip",
+      "observed": {
+        "start": "2025-12-31",
+        "end": "2025-12-31"
+      },
+      "published": "2026-09-09",
+      "licence": "Public domain",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "US EIA Form 860 (Final 2025) utility and independent power producer generating units with technology, nameplate capacity, operating year and retirement year (excluding wind, storage, landfill gas, standby and commercial/industrial CHP units). Converted by fetch/us_facilities.py."
     },
     {
       "id": "ad-gem-global-integrated-power",

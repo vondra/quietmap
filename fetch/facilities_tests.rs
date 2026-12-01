@@ -412,3 +412,177 @@ fn post_cutoff_blank_status_and_deduplicated_units_cannot_leak_or_shadow_earlier
     assert_eq!(dedup_rows.len(), 1);
     assert_eq!(dedup_rows[0].identity, "register/old2010");
 }
+
+#[test]
+fn us_registers_classify_and_normalize_echo_msha_and_eia_with_scope_status_and_dates() {
+    // EPA ECHO NAICS: asphalt -> 2399 (not refinery), refinery -> 1920, lubricants -> 1920,
+    // coke -> 1910, sewage only -> 3700 (water/steam -> 0), national security -> 0,
+    // institutional campuses beat ancillary waste permits, manufacturing beats R&D.
+    for (codes, expected) in [
+        ("324121", 2399),
+        ("324110 325180 424710", 1920),
+        ("324191", 1920),
+        ("324199", 1910),
+        ("221320", 3700),
+        ("221310", 0),
+        ("221330", 0),
+        ("928110", 0),
+        ("924110", 6200),
+        ("488119 562213 622110", 6200),
+        ("541380 541715 562211 928110", 6200),
+        ("445110 541713 541714 541715 999999", 6200),
+        ("336110 541715", 2910),
+    ] {
+        assert_eq!(
+            classify::activity("naics", &json!({"NAICS": codes}), 0).unwrap(),
+            expected,
+            "NAICS {codes}"
+        );
+    }
+
+    // MSHA mines: coal, metal and quarry SIC with dated abandonment and scope filtering.
+    let xy_scope = crate::facilities::model::Scope {
+        countries: vec![u16::from_le_bytes(*b"XY")],
+        bbox: [-2.0, -2.0, 2.0, 2.0],
+        source_land: true,
+        ..Default::default()
+    };
+    let msha_spec = InputSpec {
+        input: "us-msha-mines".into(),
+        format: "geojson".into(),
+        classifier: "msha-sic".into(),
+        scope: Some(xy_scope.clone()),
+        identities: vec!["MINE_ID".into()],
+        names: vec!["CURRENT_MINE_NAME".into()],
+        end_fields: vec!["Retired_date".into()],
+        status: Some(StatusRule {
+            fields: vec!["Status".into()],
+            pattern: "^operating$".into(),
+            operating_pattern: "^operating$".into(),
+            inactive_pattern: "^retired$".into(),
+            blank: false,
+        }),
+        ..Default::default()
+    };
+    let mut msha_input = input();
+    msha_input.observed =
+        serde_json::from_value(json!({"start":"2026-11-27","end":"2026-11-27"})).unwrap();
+    let msha_raw = vec![
+        json!({"type":"Feature","geometry":{"type":"Point","coordinates":[0,0]},"properties":{"MINE_ID":"0405189","CURRENT_MINE_NAME":"Inland Rock Plant","COAL_METAL_IND":"M","PRIMARY_SIC_CD":"144200","Status":"retired","Retired_date":"2012-03-02"}}),
+        json!({"type":"Feature","geometry":{"type":"Point","coordinates":[0.1,0.1]},"properties":{"MINE_ID":"0200024","CURRENT_MINE_NAME":"Morenci","COAL_METAL_IND":"M","PRIMARY_SIC_CD":"102100","Status":"operating","Retired_date":""}}),
+        json!({"type":"Feature","geometry":{"type":"Point","coordinates":[0.2,0.2]},"properties":{"MINE_ID":"4800977","CURRENT_MINE_NAME":"Black Thunder","COAL_METAL_IND":"C","PRIMARY_SIC_CD":"122100","Status":"operating","Retired_date":""}}),
+        json!({"type":"Feature","geometry":{"type":"Point","coordinates":[-11.2,11.2]},"properties":{"MINE_ID":"9999999","CURRENT_MINE_NAME":"Foreign Stub","COAL_METAL_IND":"C","PRIMARY_SIC_CD":"122100","Status":"operating","Retired_date":""}}),
+    ];
+    let msha_rows = normalize(
+        &msha_spec,
+        &msha_input,
+        msha_raw,
+        &regions(),
+        &mut HashSet::new(),
+        "2025-01-01",
+    )
+    .unwrap();
+    assert_eq!(msha_rows.len(), 3, "foreign point outside scope dropped");
+    assert_eq!(
+        (
+            msha_rows[0].activity,
+            msha_rows[0].operating_state,
+            msha_rows[0].operating_until.as_deref()
+        ),
+        (810, 2, Some("2012-03-02"))
+    );
+    assert_eq!(
+        (msha_rows[1].activity, msha_rows[1].operating_state),
+        (700, 1)
+    );
+    assert_eq!(
+        (msha_rows[2].activity, msha_rows[2].operating_state),
+        (510, 1)
+    );
+
+    // EIA-860 generators: normalize with operating/out_of_service/retired status, years & fuels.
+    for (tech, expected) in [
+        ("Petroleum Liquids", 3511),
+        ("Municipal Solid Waste", 3511),
+        ("Nuclear", 3511),
+        ("Solar Thermal with Energy Storage", 3511),
+        ("Geothermal", 3512),
+        ("Conventional Hydroelectric", 3512),
+        ("Solar Photovoltaic", 3599),
+        ("Landfill Gas", 0),
+        ("Batteries", 0),
+        ("Onshore Wind Turbine", 0),
+    ] {
+        assert_eq!(
+            classify::activity("eia-technology", &json!({"Technology": tech}), 0).unwrap(),
+            expected,
+            "{tech}"
+        );
+    }
+    let eia_spec = InputSpec {
+        input: "us-eia-860-generators".into(),
+        format: "geojson".into(),
+        classifier: "eia-technology".into(),
+        scope: Some(xy_scope),
+        identities: vec!["Unit_ID".into()],
+        names: vec!["Plant_Name".into()],
+        capacity_fields: vec!["Capacity_MW".into()],
+        capacity_unit: "kW".into(),
+        capacity_scale: 1000.0,
+        start_fields: vec!["Operating_Year".into()],
+        end_fields: vec!["Retirement_Year".into()],
+        status: Some(StatusRule {
+            fields: vec!["Status".into()],
+            pattern: "^operating$".into(),
+            operating_pattern: "^operating$".into(),
+            inactive_pattern: "^retired$".into(),
+            blank: false,
+        }),
+        ..Default::default()
+    };
+    let mut eia_input = input();
+    eia_input.observed =
+        serde_json::from_value(json!({"start":"2025-12-31","end":"2025-12-31"})).unwrap();
+    let eia_raw = vec![
+        json!({"type":"Feature","geometry":{"type":"Point","coordinates":[0,0]},"properties":{"Unit_ID":"1-1","Plant_Name":"Active Plant","Technology":"Nuclear","Capacity_MW":"1100","Status":"operating","Operating_Year":"1985","Retirement_Year":""}}),
+        json!({"type":"Feature","geometry":{"type":"Point","coordinates":[0.1,0.1]},"properties":{"Unit_ID":"1-SB","Plant_Name":"Standby Diesel","Technology":"Petroleum Liquids","Capacity_MW":"5","Status":"out_of_service","Operating_Year":"1990","Retirement_Year":""}}),
+        json!({"type":"Feature","geometry":{"type":"Point","coordinates":[0.2,0.2]},"properties":{"Unit_ID":"2-1","Plant_Name":"Retired Coal","Technology":"Conventional Steam Coal","Capacity_MW":"500","Status":"retired","Operating_Year":"1975","Retirement_Year":"2025"}}),
+        json!({"type":"Feature","geometry":{"type":"Point","coordinates":[0.3,0.3]},"properties":{"Unit_ID":"3-1","Plant_Name":"Future Solar","Technology":"Solar Photovoltaic","Capacity_MW":"100","Status":"operating","Operating_Year":"2025","Retirement_Year":""}}),
+    ];
+    let eia_rows = normalize(
+        &eia_spec,
+        &eia_input,
+        eia_raw,
+        &regions(),
+        &mut HashSet::new(),
+        "2025-01-01",
+    )
+    .unwrap();
+    assert_eq!(
+        eia_rows.len(),
+        3,
+        "2025 opening skipped at 2025-01-01 cutoff"
+    );
+    assert_eq!(
+        (
+            eia_rows[0].operating_state,
+            eia_rows[0].classification_admitted
+        ),
+        (1, 1)
+    );
+    assert_eq!(
+        (
+            eia_rows[1].operating_state,
+            eia_rows[1].classification_admitted
+        ),
+        (0, 0),
+        "standby unit is neither operating nor admitted"
+    );
+    assert_eq!(
+        (
+            eia_rows[2].operating_state,
+            eia_rows[2].operating_until.as_deref()
+        ),
+        (2, Some("2025"))
+    );
+}
