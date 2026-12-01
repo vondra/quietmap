@@ -223,12 +223,14 @@ source counts as loud at a point where its upper bound there reaches 20 dB.
 - What is left out is blended between the block's four corners by layer and direction. At a pixel
   it is scaled by how the block's computed far sources of that direction arrive there, against
   their own blend between the corners that hear them: weakened behind a house, as they are.
-- Where a pixel's post-transfer loud ground sound plus the absolute energy that scaling changed
-  reaches 25 dB and that absolute change exceeds 30 % of the post-transfer loud ground sound, the
-  pixel also computes,
-  layer by layer, the loudest sources at the block's corners until what each corner leaves out
-  weighs at most 20 % of the layer at the block's quietest corner, 5 % for the railways: blended
-  between the corners, a railway's few trains are heard at the wrong loudness.
+- Where an outdoor pixel's post-transfer loud ground sound plus the absolute energy that scaling
+  changed reaches 25 dB and that absolute change exceeds 60 % of the post-transfer loud ground
+  sound, the pixel also computes, for each layer whose own transfer change exceeds 5 % of that
+  sound, the loudest sources at the block's corners until what each corner leaves out weighs at
+  most 20 % of the layer at the block's quietest corner, 5 % for the railways: blended between the
+  corners, a railway's few trains are heard at the wrong loudness. Regular façade receivers do not
+  run this second pass: their walls deliberately shadow half the sky and the building averages all
+  exposed walls by length.
 - The hum, the sources under 20 dB, is estimated with the popup's physics at points 64 pixels
   apart (380 m in London), as closely as it can be heard, and blended between them in decibels:
   it falls off steeply from its nearest sources, and a blend in energy read quiet places by their

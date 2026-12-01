@@ -646,7 +646,7 @@ pub fn paint_pixels(
                     })
                     .collect::<Result<_, String>>()?;
                 let known = |at, energies: &_| quiet.loudness_from(&painter, at, energies);
-                let painted = painter.paint_beside(&pass, &points, &places, &known, None)?;
+                let painted = painter.paint_beside(&pass, &points, &places, &known, None, true)?;
                 Ok((painted.into_iter().zip(&places))
                     .filter_map(|(paint, &(_, at))| paint.map(|paint| (at, paint)))
                     .collect())

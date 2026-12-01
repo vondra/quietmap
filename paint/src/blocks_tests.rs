@@ -189,7 +189,7 @@ fn a_deeper_trace_leaves_a_fifth_of_the_quietest_corners_layer_and_a_twentieth_o
         assert_eq!(corner.traced, traced);
         let block = admit(vec![], [&corner; 4]);
         assert_eq!((block.exact.clone(), block.most), (traced, deeper.len()));
-        let deep = admit_deeper(&block, [&corner; 4]);
+        let deep = admit_deeper(&block, [&corner; 4], ALL_LAYERS_MASK);
         assert_eq!(
             (deep.exact.clone(), deep.most),
             (deeper.clone(), deeper.len())
@@ -212,11 +212,11 @@ fn a_deeper_trace_leaves_a_fifth_of_the_quietest_corners_layer_and_a_twentieth_o
     assert_eq!(quiet.traced, vec![1, 2]);
     let block = admit(vec![], [&loud, &loud, &loud, &quiet]);
     assert_eq!((block.exact.clone(), block.most), (vec![1, 2], 4));
-    let deep = admit_deeper(&block, [&loud, &loud, &loud, &quiet]);
+    let deep = admit_deeper(&block, [&loud, &loud, &loud, &quiet], ALL_LAYERS_MASK);
     assert_eq!(deep.exact, vec![1, 2, 3, 4]);
 }
 
-/// A pixel asks a deeper trace where the transfers change more than three tenths of what it
+/// A pixel asks a deeper trace where the transfers change more than six tenths of what it
 /// hears of its loud sources: a direction heard at a quarter of the corners' blend moves three
 /// quarters of what the corners leave out of it.
 #[test]
@@ -232,7 +232,7 @@ fn a_pixel_asks_a_deeper_trace_where_the_transfers_change_much_of_its_sound() {
     // Heard at 15: 40 left out arrive as 10 and 30 were moved, of 15 + 10 heard.
     let shadowed = block.reaching(even, |_| Some(15.0 * k));
     assert!(shadowed.asks_deeper(15.0 * k));
-    // Beside 200 of its own sources the same 30 are less than three tenths.
+    // Beside 200 of its own sources the same 30 are less than six tenths.
     assert!(!shadowed.asks_deeper(215.0 * k));
 }
 

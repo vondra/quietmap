@@ -112,14 +112,15 @@ pub(crate) fn heard_among<'a>(
 }
 
 impl<'a, B: Borrow<Block> + Sync> Traced<'a, B> {
-    /// Traces at every outdoor point its block's exact sources loud there; then, where the
-    /// transfers change much of the point's ground sound (`Reaching::asks_deeper`), what its
-    /// block's deeper list adds.
+    /// Traces at every outdoor point its block's exact sources loud there; then, when
+    /// `allow_deeper` holds and the transfers change much of a point's ground sound
+    /// (`Reaching::deeper_layers`), what its block's deeper list adds for the affected layers.
     pub fn trace(
         painter: &PointPainter,
         blocks: &'a [B],
         points: &[Point],
         places: &'a [(usize, usize)],
+        allow_deeper: bool,
     ) -> Result<Self, String> {
         let square = painter.square;
         let loud = |k: usize, index: u32| square.loud(index, points[k].position, &points[k].bound);
@@ -138,12 +139,23 @@ impl<'a, B: Borrow<Block> + Sync> Traced<'a, B> {
             })
             .collect();
         let first = Round::trace(painter, points, lists)?;
-        let asks: Vec<bool> = (0..points.len())
+        if !allow_deeper {
+            painter.points.fetch_add(points.len(), Ordering::Relaxed);
+            return Ok(Self {
+                blocks,
+                places,
+                first,
+                deeper_blocks: Vec::new(),
+                deeper: Vec::new(),
+                deeper_of: vec![u32::MAX; points.len()],
+            });
+        }
+        let asks: Vec<u8> = (0..points.len())
             .into_par_iter()
             .map(|k| {
                 let block: &Block = blocks[places[k].0].borrow();
                 if points[k].own_footprint != 0 || block.left_groups.is_empty() {
-                    return false;
+                    return 0;
                 }
                 let (sources, energies, _) = first.at(k);
                 let (_, _, (fx, fy)) = painter.place_of(places[k].1);
@@ -153,30 +165,38 @@ impl<'a, B: Borrow<Block> + Sync> Traced<'a, B> {
                     .iter()
                     .map(|energy| lden_energy(&energy.mixed))
                     .sum();
-                reaching.asks_deeper(traced)
+                reaching.deeper_layers(traced)
             })
             .collect();
-        // The asking points' blocks, each once, with a point of it (its corners' place).
-        let mut slots: Vec<(usize, usize)> = (0..points.len())
-            .filter(|&k| asks[k])
-            .map(|k| (places[k].0, k))
+        // The asking points' blocks, each once, with a point of it (its corners' place) and the
+        // union of layers asked deeper across its points.
+        let mut slot_entries: Vec<(usize, usize, u8)> = (0..points.len())
+            .filter(|&k| asks[k] != 0)
+            .map(|k| (places[k].0, k, asks[k]))
             .collect();
-        slots.sort_unstable();
-        slots.dedup_by_key(|&mut (slot, _)| slot);
+        slot_entries.sort_unstable_by_key(|&(slot, k, _)| (slot, k));
+        let mut slots: Vec<(usize, usize, u8)> = Vec::new();
+        for (slot, k, mask) in slot_entries {
+            match slots.last_mut() {
+                Some((last_slot, _, last_mask)) if *last_slot == slot => *last_mask |= mask,
+                _ => slots.push((slot, k, mask)),
+            }
+        }
         let deeper_blocks: Vec<Block> = (slots.par_iter())
-            .map(|&(slot, k)| {
+            .map(|&(slot, k, mask)| {
                 let (_, around, _) = painter.place_of(places[k].1);
                 let corners = around.map(|at| &painter.corners.corners[at]);
-                admit_deeper(blocks[slot].borrow(), corners)
+                admit_deeper(blocks[slot].borrow(), corners, mask)
             })
             .collect();
         let deeper_block = |k: usize| {
-            (slots.binary_search_by_key(&places[k].0, |&(slot, _)| slot)).expect("an asking block")
+            (slots.binary_search_by_key(&places[k].0, |&(slot, _, _)| slot))
+                .expect("an asking block")
         };
         let more: Vec<Vec<u32>> = (0..points.len())
             .into_par_iter()
             .map(|k| {
-                if !asks[k] {
+                if asks[k] == 0 {
                     return Vec::new();
                 }
                 let exact = &deeper_blocks[deeper_block(k)].exact;
@@ -191,7 +211,7 @@ impl<'a, B: Borrow<Block> + Sync> Traced<'a, B> {
             true => None,
             false => Some(Round::trace(painter, points, more)?),
         };
-        let asking: Vec<usize> = (0..points.len()).filter(|&k| asks[k]).collect();
+        let asking: Vec<usize> = (0..points.len()).filter(|&k| asks[k] != 0).collect();
         let deeper: Vec<Deeper> = (asking.par_iter())
             .map(|&k| {
                 let (sources, energies, bands) = first.at(k);

@@ -131,7 +131,7 @@ impl PointPainter<'_> {
         points: &[Point],
         places: &[(usize, usize)],
     ) -> Result<Vec<Option<Anchor>>, String> {
-        self.paint_points(blocks, points, places, &|_, _| None, (Some(own), None))
+        self.paint_points(blocks, points, places, &|_, _| None, (Some(own), None), true)
     }
 
     /// The pixel `at` (row-major): its coordinates, its block's corners (row-major among the
@@ -162,8 +162,16 @@ impl PointPainter<'_> {
         places: &[(usize, usize)],
         known: &KnownLoudness,
         own_flights: Option<&[FlightSums]>,
+        allow_deeper: bool,
     ) -> Result<Vec<Option<Painted>>, String> {
-        let painted = self.paint_points(blocks, points, places, known, (None, own_flights))?;
+        let painted = self.paint_points(
+            blocks,
+            points,
+            places,
+            known,
+            (None, own_flights),
+            allow_deeper,
+        )?;
         Ok((painted.into_iter())
             .map(|anchor| anchor.map(|anchor| anchor.paint))
             .collect())
@@ -178,10 +186,11 @@ impl PointPainter<'_> {
         places: &[(usize, usize)],
         known: &KnownLoudness,
         (own_sources, own_flights): (Option<&[&OwnSources]>, Option<&[FlightSums]>),
+        allow_deeper: bool,
     ) -> Result<Vec<Option<Anchor>>, String> {
         let (square, grid) = (self.square, self.grid);
         let corners = &self.corners;
-        let traced = Traced::trace(self, blocks, points, places)?;
+        let traced = Traced::trace(self, blocks, points, places, allow_deeper)?;
         // What point `k` hears steadily (the hum and what its block leaves out), how the left-out
         // reaches it, and its layers' Lden energies with its traced sources and the flights.
         let heard_at = |k: usize| {

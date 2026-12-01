@@ -132,12 +132,24 @@ fn exact_sources(local: Vec<u32>, corners: [&Corner; 4]) -> (Vec<u32>, IndexSet)
     (exact, set)
 }
 
-/// What a pixel tracing deeper adds to the sources of `set`: layer by layer each corner's loudest
-/// until what the corner has not traced is within [`DEEPER_UNTRACED_SHARES`] of the quietest
-/// corner's layer. Passes every added index to `take`.
-fn collect_deeper_additions(set: &IndexSet, corners: [&Corner; 4], mut take: impl FnMut(u32)) {
+/// Bitmask matching every ground/aircraft layer for deeper admission.
+pub(crate) const ALL_LAYERS_MASK: u8 = (1u8 << LAYERS) - 1;
+
+/// What a pixel tracing deeper adds to the sources of `set` for the layers present in
+/// `layers_mask`: layer by layer each corner's loudest until what the corner has not traced is
+/// within [`DEEPER_UNTRACED_SHARES`] of the quietest corner's layer. Passes every added index to
+/// `take`.
+fn collect_deeper_additions(
+    set: &IndexSet,
+    corners: [&Corner; 4],
+    layers_mask: u8,
+    mut take: impl FnMut(u32),
+) {
     let mut added = IndexSet::default();
     for (layer, share) in DEEPER_UNTRACED_SHARES.into_iter().enumerate() {
+        if (layers_mask & (1u8 << layer)) == 0 {
+            continue;
+        }
         let quietest = (corners.iter())
             .map(|corner| corner.totals[layer])
             .fold(f64::INFINITY, f64::min);
@@ -164,9 +176,9 @@ fn collect_deeper_additions(set: &IndexSet, corners: [&Corner; 4], mut take: imp
     }
 }
 
-fn deeper_additions(set: &IndexSet, corners: [&Corner; 4]) -> Vec<u32> {
+fn deeper_additions(set: &IndexSet, corners: [&Corner; 4], layers_mask: u8) -> Vec<u32> {
     let mut more = Vec::new();
-    collect_deeper_additions(set, corners, |index| more.push(index));
+    collect_deeper_additions(set, corners, layers_mask, |index| more.push(index));
     more
 }
 
@@ -176,19 +188,19 @@ pub(crate) fn admit(local: Vec<u32>, corners: [&Corner; 4]) -> Block {
     let own_count = local.len();
     let (exact, set) = exact_sources(local, corners);
     let mut deeper = 0usize;
-    collect_deeper_additions(&set, corners, |_| deeper += 1);
+    collect_deeper_additions(&set, corners, ALL_LAYERS_MASK, |_| deeper += 1);
     let most = exact.len() + deeper;
     leave_out((own_count, most), exact, &set, corners)
 }
 
-/// `block` tracing deeper: its exact sources and what [`deeper_additions`] adds; what is then left
-/// out.
-pub(crate) fn admit_deeper(block: &Block, corners: [&Corner; 4]) -> Block {
+/// `block` tracing deeper on the layers in `layers_mask`: its exact sources and what
+/// [`deeper_additions`] adds; what is then left out.
+pub(crate) fn admit_deeper(block: &Block, corners: [&Corner; 4], layers_mask: u8) -> Block {
     let mut set: IndexSet = block.exact.iter().copied().collect();
     let mut exact = block.own.clone();
     let own: IndexSet = exact.iter().copied().collect();
     exact.extend(block.exact.iter().filter(|index| !own.contains(index)));
-    let more = deeper_additions(&set, corners);
+    let more = deeper_additions(&set, corners, layers_mask);
     set.extend(more.iter().copied());
     exact.extend(more);
     leave_out((block.own.len(), exact.len()), exact, &set, corners)

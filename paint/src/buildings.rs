@@ -262,7 +262,7 @@ pub(crate) fn building_levels(
         let flights = Some(&flights[receivers.clone()]);
         let carried =
             |at: usize, energies: &[f64; LAYERS]| quiet.loudness_from(painter, at, energies);
-        let paint = painter.paint_beside(&pass, points, &places, &carried, flights)?;
+        let paint = painter.paint_beside(&pass, points, &places, &carried, flights, false)?;
         Ok((receivers, paint))
     };
     let run_exact = || {
