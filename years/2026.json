@@ -6203,6 +6203,470 @@
       "description": "Passenger timetable; the 2026 map uses one busy Wednesday."
     },
     {
+      "id": "fr-timetable-angers-irigo",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Angers Loire Métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80036/80036.20260201.061601.639467.zip",
+      "observed": {
+        "start": "2026-01-26",
+        "end": "2026-04-12"
+      },
+      "published": null,
+      "licence": "ODbL 1.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Angers (Irigo): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 77 covered days, within 2026-01-26 through 2026-04-12; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-02-01. Its declared feed window runs past the dates its calendars define, so their own bounds are its horizon."
+    },
+    {
+      "id": "fr-timetable-aubagne",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Métropole d'Aix-Marseille-Provence",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/39598/39598.20250821.181409.364489.zip",
+      "observed": {
+        "start": "2025-09-01",
+        "end": "2025-12-31"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Aubagne (Lignes de l'agglo): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 122 covered days, within 2025-09-01 through 2025-12-31; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-08-21."
+    },
+    {
+      "id": "fr-timetable-avignon-orizo",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Grand Avignon",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83330/83330.20260210.141016.958397.zip",
+      "observed": {
+        "start": "2026-02-02",
+        "end": "2026-06-28"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Avignon (Orizo): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 147 covered days, within 2026-02-02 through 2026-06-28; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-02-10."
+    },
+    {
+      "id": "fr-timetable-besancon-ginko",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "GRAND BESANCON METROPOLE",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80590/80590.20251115.061331.490726.zip",
+      "observed": {
+        "start": "2025-11-08",
+        "end": "2026-04-19"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Besançon (Ginko): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 163 covered days, within 2025-11-08 through 2026-04-19; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-11-15. Its declared feed window runs past the dates its calendars define, so their own bounds are its horizon."
+    },
+    {
+      "id": "fr-timetable-bordeaux-tbm",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Bordeaux Métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83024/83024.20260301.061800.931272.zip",
+      "observed": {
+        "start": "2026-02-28",
+        "end": "2026-05-29"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 1.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Bordeaux (TBM): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 91 covered days, within 2026-02-28 through 2026-05-29; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-03-01."
+    },
+    {
+      "id": "fr-timetable-brest-bibus",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Brest métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/43286/43286.20260302.181848.002028.zip",
+      "observed": {
+        "start": "2026-03-02",
+        "end": "2026-07-05"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Brest (Bibus): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 126 covered days, within 2026-03-02 through 2026-07-05; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-03-02."
+    },
+    {
+      "id": "fr-timetable-caen-twisto",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Twisto",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83513/83513.20260122.182049.638295.zip",
+      "observed": {
+        "start": "2026-01-03",
+        "end": "2026-06-28"
+      },
+      "published": null,
+      "licence": "Public domain by the publisher's statement; its licence link names ODbL 1.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Caen (Twisto): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 177 covered days, within 2026-01-03 through 2026-06-28; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-01-22."
+    },
+    {
+      "id": "fr-timetable-clermont-t2c",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Clermont Auvergne Métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83465/83465.20251007.131230.766874.zip",
+      "observed": {
+        "start": "2025-09-01",
+        "end": "2025-12-20"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Clermont-Ferrand (T2C): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 111 covered days, within 2025-09-01 through 2025-12-20; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-10-07."
+    },
+    {
+      "id": "fr-timetable-dijon-divia",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "DiviaMobilités",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80742/80742.20251201.171024.112150.zip",
+      "observed": {
+        "start": "2025-12-01",
+        "end": "2026-04-05"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Dijon (Divia): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 126 covered days, within 2025-12-01 through 2026-04-05; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-12-01."
+    },
+    {
+      "id": "fr-timetable-grenoble-tag",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Syndicat Mixte des Mobilités de l'Aire Grenobloise",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83459/83459.20251216.124729.454466.zip",
+      "observed": {
+        "start": "2025-12-10",
+        "end": "2026-07-05"
+      },
+      "published": null,
+      "licence": "ODbL 1.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Grenoble (TAG): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 208 covered days, within 2025-12-10 through 2026-07-05; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-12-16."
+    },
+    {
+      "id": "fr-timetable-idfm",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Île-de-France Mobilités",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80921/80921.20251101.062555.410626.zip",
+      "observed": {
+        "start": "2025-10-29",
+        "end": "2025-11-30"
+      },
+      "published": null,
+      "licence": "Licence Mobilités",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Île-de-France (RATP metro and trams, T4, T11 to T13): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 33 covered days, within 2025-10-29 through 2025-11-30; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-11-01."
+    },
+    {
+      "id": "fr-timetable-le-havre-lia",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Réseau de transport en commun Le Havre Seine Métropole LiA",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80254/80254.20260402.121904.336337.zip",
+      "observed": {
+        "start": "2026-04-02",
+        "end": "2026-06-28"
+      },
+      "published": null,
+      "licence": "ODbL 1.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Le Havre (LiA): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 88 covered days, within 2026-04-02 through 2026-06-28; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-04-02."
+    },
+    {
+      "id": "fr-timetable-le-mans-setram",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "SETRAM",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/79601/79601.20260529.091127.141241.zip",
+      "observed": {
+        "start": "2026-05-19",
+        "end": "2026-08-30"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Le Mans (SETRAM): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 104 covered days, within 2026-05-19 through 2026-08-30; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-05-29."
+    },
+    {
+      "id": "fr-timetable-lille-ilevia",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Métropole Européenne de Lille",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/81995/81995.20251201.061530.438429.zip",
+      "observed": {
+        "start": "2025-12-01",
+        "end": "2026-08-30"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Lille (Ilévia): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 273 covered days, within 2025-12-01 through 2026-08-30; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-12-01."
+    },
+    {
+      "id": "fr-timetable-marseille-rtm",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Métropole d'Aix-Marseille-Provence",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/39589/39589.20250905.061447.737546.zip",
+      "observed": {
+        "start": "2025-09-03",
+        "end": "2025-11-03"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Marseille (RTM): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 62 covered days, within 2025-09-03 through 2025-11-03; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-09-05."
+    },
+    {
+      "id": "fr-timetable-montpellier-tam",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Montpellier Méditerranée Métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/81754/81754.20260301.001735.859882.zip",
+      "observed": {
+        "start": "2026-02-28",
+        "end": "2026-05-03"
+      },
+      "published": null,
+      "licence": "ODbL 1.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Montpellier (TaM): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 65 covered days, within 2026-02-28 through 2026-05-03; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-03-01."
+    },
+    {
+      "id": "fr-timetable-mulhouse-solea",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Mulhouse Alsace Agglomération",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80492/80492.20250808.181143.737615.zip",
+      "observed": {
+        "start": "2025-09-01",
+        "end": "2026-06-26"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Mulhouse (Soléa): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 299 covered days, within 2025-09-01 through 2026-06-26; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-08-08."
+    },
+    {
+      "id": "fr-timetable-nantes-naolib",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Nantes Métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83251/83251.20260401.122054.269953.zip",
+      "observed": {
+        "start": "2026-03-31",
+        "end": "2026-07-01"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Nantes (Naolib): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 93 covered days, within 2026-03-31 through 2026-07-01; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-04-01."
+    },
+    {
+      "id": "fr-timetable-nice-lignes-dazur",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Métropole Nice Côte d'Azur",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83178/83178.20250901.001143.658476.zip",
+      "observed": {
+        "start": "2025-09-01",
+        "end": "2025-11-30"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Nice (Lignes d'Azur): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 91 covered days, within 2025-09-01 through 2025-11-30; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-09-01."
+    },
+    {
+      "id": "fr-timetable-orleans-tao",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Orléans Métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/82796/82796.20250902.181616.533397.zip",
+      "observed": {
+        "start": "2025-09-01",
+        "end": "2026-06-28"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Orléans (TAO): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 301 covered days, within 2025-09-01 through 2026-06-28; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-09-02."
+    },
+    {
+      "id": "fr-timetable-reims",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Fluo Grand Est",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80594/80594.20260707.002038.322053.zip",
+      "observed": {
+        "start": "2026-07-07",
+        "end": "2026-08-30"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Reims (Grand Reims Mobilités): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 55 covered days, within 2026-07-07 through 2026-08-30; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-07-07."
+    },
+    {
+      "id": "fr-timetable-rennes-star",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "STAR",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83281/83281.20251201.001443.748979.zip",
+      "observed": {
+        "start": "2025-11-25",
+        "end": "2026-01-04"
+      },
+      "published": null,
+      "licence": "ODbL 1.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Rennes (STAR): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 41 covered days, within 2025-11-25 through 2026-01-04; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-12-01."
+    },
+    {
+      "id": "fr-timetable-rouen-astuce",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Métropole Rouen Normandie",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/64973/64973.20250918.121547.744776.zip",
+      "observed": {
+        "start": "2025-09-18",
+        "end": "2026-06-21"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Rouen (Astuce): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 277 covered days, within 2025-09-18 through 2026-06-21; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-09-18. Its declared feed window runs past the dates its calendars define, so their own bounds are its horizon."
+    },
+    {
+      "id": "fr-timetable-saint-etienne-stas",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Saint-Etienne Métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/81023/81023.20260201.061617.138969.zip",
+      "observed": {
+        "start": "2026-02-01",
+        "end": "2026-07-05"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Saint-Étienne (STAS): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 155 covered days, within 2026-02-01 through 2026-07-05; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-02-01."
+    },
+    {
+      "id": "fr-timetable-saint-louis-distribus",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Fluo Grand Est",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80437/80437.20251117.181510.576075.zip",
+      "observed": {
+        "start": "2025-09-01",
+        "end": "2026-08-28"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Saint-Louis (Distribus, Basel's line 3): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 362 covered days, within 2025-09-01 through 2026-08-28; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-11-17."
+    },
+    {
+      "id": "fr-timetable-strasbourg-cts",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "CTS - Compagnie des Transports Strasbourgeois",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/79220/79220.20260105.181945.220351.zip",
+      "observed": {
+        "start": "2026-01-05",
+        "end": "2026-07-04"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Strasbourg (CTS): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 181 covered days, within 2026-01-05 through 2026-07-04; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-01-05."
+    },
+    {
+      "id": "fr-timetable-toulouse-tisseo",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Toulouse métropole",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/81678/81678.20260302.062024.539369.zip",
+      "observed": {
+        "start": "2026-02-27",
+        "end": "2026-04-02"
+      },
+      "published": null,
+      "licence": "ODbL 1.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Toulouse (Tisséo): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 35 covered days, within 2026-02-27 through 2026-04-02; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2026-03-02."
+    },
+    {
+      "id": "fr-timetable-tours-fil-bleu",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Tours Métropole Val de Loire",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/80694/80694.20251203.121235.317484.zip",
+      "observed": {
+        "start": "2025-12-02",
+        "end": "2026-06-27"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Tours (Fil Bleu): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 208 covered days, within 2025-12-02 through 2026-06-27; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-12-03."
+    },
+    {
+      "id": "fr-timetable-valenciennes-transvilles",
+      "kind": "prepare-timetable",
+      "region": "FR",
+      "publisher": "Syndicat Intercommunal de Mobilité et d'Organisation Urbaine du Valenciennois",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/82442/82442.20251216.110823.640210.zip",
+      "observed": {
+        "start": "2025-12-15",
+        "end": "2026-08-31"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Trams and metro of Valenciennes (Transvilles): archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The lines have 260 covered days, within 2025-12-15 through 2026-08-31; their covered-day mean estimates the missing dates. The version transport.data.gouv.fr stored on 2025-12-16."
+    },
+    {
       "id": "lu-timetable-lu-luxembourg-atp-open-data",
       "kind": "prepare-timetable",
       "region": "LU",
@@ -9567,6 +10031,35 @@
         "ca-timetable-ca-via-rail",
         "fr-timetable-fr-sncf-national",
         "fr-timetable-fr-idf-sncf-transilien",
+        "fr-timetable-angers-irigo",
+        "fr-timetable-aubagne",
+        "fr-timetable-avignon-orizo",
+        "fr-timetable-besancon-ginko",
+        "fr-timetable-bordeaux-tbm",
+        "fr-timetable-brest-bibus",
+        "fr-timetable-caen-twisto",
+        "fr-timetable-clermont-t2c",
+        "fr-timetable-dijon-divia",
+        "fr-timetable-grenoble-tag",
+        "fr-timetable-idfm",
+        "fr-timetable-le-havre-lia",
+        "fr-timetable-le-mans-setram",
+        "fr-timetable-lille-ilevia",
+        "fr-timetable-marseille-rtm",
+        "fr-timetable-montpellier-tam",
+        "fr-timetable-mulhouse-solea",
+        "fr-timetable-nantes-naolib",
+        "fr-timetable-nice-lignes-dazur",
+        "fr-timetable-orleans-tao",
+        "fr-timetable-reims",
+        "fr-timetable-rennes-star",
+        "fr-timetable-rouen-astuce",
+        "fr-timetable-saint-etienne-stas",
+        "fr-timetable-saint-louis-distribus",
+        "fr-timetable-strasbourg-cts",
+        "fr-timetable-toulouse-tisseo",
+        "fr-timetable-tours-fil-bleu",
+        "fr-timetable-valenciennes-transvilles",
         "lu-timetable-lu-luxembourg-atp-open-data",
         "gr-timetable-gr-hellenic-train-community-timetable",
         "lv-timetable-lv-pv-latvia-vivi",
@@ -11464,6 +11957,847 @@
         "excluded_route_names": [
           "TER"
         ],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-angers-irigo",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": true
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-aubagne",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-avignon-orizo",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "GTFS du 02 Février au 28 Juin"
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-besancon-ginko",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": true
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-bordeaux-tbm",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-brest-bibus",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-caen-twisto",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-clermont-t2c",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-dijon-divia",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-grenoble-tag",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-idfm",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-le-havre-lia",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-le-mans-setram",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-lille-ilevia",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-marseille-rtm",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-montpellier-tam",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-mulhouse-solea",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-nantes-naolib",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-nice-lignes-dazur",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-orleans-tao",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-reims",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-rennes-star",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-rouen-astuce",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": true
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-saint-etienne-stas",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-saint-louis-distribus",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-strasbourg-cts",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-toulouse-tisseo",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-tours-fil-bleu",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
+        "ignore_feed_window": false
+      },
+      {
+        "format": "gtfs",
+        "input": "fr-timetable-valenciennes-transvilles",
+        "source_id": 100,
+        "country": "FR",
+        "directories": [
+          "."
+        ],
+        "rail_route_types": [],
+        "tram_route_types": [
+          0,
+          900,
+          901,
+          902,
+          903,
+          904,
+          905,
+          906,
+          1,
+          400,
+          401,
+          402,
+          403,
+          404,
+          405
+        ],
+        "excluded_route_names": [],
         "ignore_feed_window": false
       },
       {

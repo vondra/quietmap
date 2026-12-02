@@ -1,6 +1,6 @@
 ---
 title: France
-intro: National road census (Cerema TMJA), street counts in ten cities, SNCF national and Transilien timetables. Paris metro and city trams not covered; rail freight from the national train-kilometres.
+intro: National road census (Cerema TMJA), street counts in ten cities, SNCF national and Transilien timetables, the tram and metro timetables of 29 networks. Lyon's trams and metro not covered; rail freight from the national train-kilometres.
 ---
 
 ## Roads
@@ -18,7 +18,9 @@ Unsigned roads: a primary road 50 km/h in towns, 80 outside (cars drive 68 on a 
 
 Train counts: [SNCF timetables](https://data.sncf.com/) — on the 2026 map, the national feed (TGV, Intercités and TER) and the Transilien feed (RER and Transilien of the Paris region), one busy Wednesday; on the 2024 map, four archived 2024 feeds (SNCF national, regional and intercity covering 31–91 days, and Île-de-France covering 33 of 366 days), averaged over 2024 with missing dates estimated from each operator's covered-day mean.
 
-The Paris metro and city trams are not covered: no RATP feed is loaded. Their surface sections use the class default. The timetables are passenger-only. Where no count exists, freight scales to the country's goods train-kilometres (Eurostat 2024), drawn to the TEN-T corridors, with the [European night share](/about/data-sources/europe#railways), and uncovered passenger defaults are lowered toward its passenger train-kilometres.
+Trams and metros on the 2026 map: the timetables of 29 networks, as [transport.data.gouv.fr](https://transport.data.gouv.fr/) stored them — Île-de-France Mobilités (the Paris metro, the trams and tram-trains of the region), Bordeaux, Montpellier, Strasbourg, Grenoble, Nantes, Orléans, Valenciennes, Lille, Marseille, Aubagne, Nice, Angers, Brest, Dijon, Le Mans, Caen, Toulouse, Mulhouse, Clermont-Ferrand, Tours, Besançon, Saint-Étienne, Rouen, Le Havre, Reims, Avignon, Rennes and Saint-Louis. Each is the stored version whose tram and metro calendars span the most days of the year from September 2025 (of equals, the one stored nearest its middle): 33 days for Île-de-France, 362 for Saint-Louis, a median of 126. Its trams are averaged over those days, weekends included, and the other days take their mean. Lyon publishes no open timetable for that year: its trams and surface metro use the class default, as do the French ends of Basel's and Geneva's tram lines and tracks farther than 500 m from a stop. On the 2024 map no tram or metro timetable is loaded.
+
+The timetables are passenger-only. Where no count exists, freight scales to the country's goods train-kilometres (Eurostat 2024), drawn to the TEN-T corridors, with the [European night share](/about/data-sources/europe#railways), and uncovered passenger defaults are lowered toward its passenger train-kilometres.
 
 ## Buildings and terrain
 

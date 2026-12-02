@@ -350,8 +350,8 @@ Train counts come from <abbr title="General Transit Feed Specification, the form
 feeds and national timetables, every train routed along the track network and every tram and
 metro counted at its stops: on the 2026 map, outside the United States, the trains of each
 timetable's busiest Wednesday (Wednesday 8 April 2026 for Czechia's national timetable; and in the
-United States, the mean of the days of the year to 31 August 2026 that its archived timetables
-cover, weekends included); on the 2024 map, the mean over all 366 days of 2024, weekends
+United States and on France's trams and metros, the mean of the days of the year to 31 August 2026
+that their archived timetables cover, weekends included); on the 2024 map, the mean over all 366 days of 2024, weekends
 included, with missing calendar dates estimated from each operator's covered-day mean (while
 declared fallback-vintage timetables average over their own published service calendar). Freight
 comes from defaults calibrated in 28 European countries (32 on the 2024 map) and Turkey against
@@ -367,9 +367,9 @@ public level crossings in the United States and Canada, locomotives sound their 
 <details>
 <summary>How timetables become annual train counts</summary>
 
-The calendar-averaging rules below apply to the 2024 map and to the 54 United States timetables on
-the 2026 map. Outside the United States, the 2026 map was built from each timetable's busiest
-Wednesday (Wednesday 8 April 2026 for Czechia's national timetable), so DELFI, SNCF, Transilien,
+The calendar-averaging rules below apply to the 2024 map and, on the 2026 map, to the 54 United
+States timetables and the 29 of France's trams and metros. The other timetables of the 2026 map
+give the trains of their busiest Wednesday (Wednesday 8 April 2026 for Czechia's national timetable), so DELFI, SNCF, Transilien,
 Denmark and Luxembourg all supply scheduled counts on the 2026 map.
 
 Where calendar averaging applies, service calendars and their additions and cancellations are
@@ -411,6 +411,10 @@ For 2026 in the United States, the window is 1 September 2025 through 31 August 
 Amtrak's and 53 commuter, metro and light-rail feeds are archives of the Mobility Database — the
 last stored before the window's end that covers four weeks of it, or the days a shorter publishing
 horizon covers, or for SunRail and Sacramento a later archive that still covers part of it.
+France's tram and metro timetables are versions kept by transport.data.gouv.fr: of those it stored
+first in each month from June 2025 to August 2026, the one whose tram and metro calendars span the
+most days of the window and, of equals, the one stored nearest the window's middle, so that a
+network publishing a month ahead is not read in August.
 
 For 2024, the window is the calendar year. The United States' timetables are the same systems'
 archives chosen by the same rule: 54 archives stored in 2024 plus the July 2023 Hartford Line
