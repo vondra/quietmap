@@ -103,6 +103,9 @@ fn naics_one(code: &str) -> u16 {
     // Power (2211) and mining (212) are dropped or stripped by fetch/us_facilities.py so EIA-860
     // and MSHA own them. Printing (323 -> 1700), furniture (337 -> 1600), electronics (334 -> 2700)
     // and miscellaneous/medical manufacturing (339 -> 2800) map to the nearest profiled division.
+    // Services, education, health and public administration (54, 61, 62, 92) stay unmapped: such
+    // a permit says who holds it, not what the site does, and the 60 dB(A) office class it would
+    // give made a foundry, a landfill and whole business parks silent.
     let prefixes: &[(&str, u16)] = &[
         ("324191", 1920), // petroleum lubricating oil and grease
         ("324199", 1910), // coke and other petroleum/coal products
@@ -129,7 +132,6 @@ fn naics_one(code: &str) -> u16 {
         ("5621", 3811),
         ("2111", 610),
         ("22132", 3700), // sewage treatment only; excludes 22131 water supply and 22133 steam/AC
-        ("92811", 0), // national security depots/arsenals must not drop to the 60 dB office class
         ("3121", 1100),
         ("311", 1000),
         ("313", 1300),
@@ -155,15 +157,10 @@ fn naics_one(code: &str) -> u16 {
         ("484", 5220),
         ("488", 5220),
         ("493", 5210),
-        ("541", 6200),
-        ("611", 6200),
-        ("621", 6200),
-        ("622", 6200),
         ("111", 100),
         ("112", 100),
         ("113", 200),
         ("114", 300),
-        ("92", 6200),
     ];
     prefixes
         .iter()
@@ -175,9 +172,9 @@ fn naics_one(code: &str) -> u16 {
 fn naics(value: &str) -> u16 {
     // ECHO lists NAICS codes alphabetically rather than primary-first:
     // 1. Core industrial processes (manufacturing 31-33, oil/gas 2111, sewage 22132) win first.
-    // 2. Otherwise, institutional campuses (R&D 5417, education 611, healthcare 621/622, veterinary
-    //    54194) stay quiet 6200 so an ancillary medical/hazwaste permit (5622) never turns a
-    //    hospital, university or national lab into a 95 dB waste plant.
+    // 2. Otherwise an institutional campus (R&D 5417, education 611, healthcare 621/622,
+    //    veterinary 54194) stays unclassified, so its ancillary medical or hazardous-waste permit
+    //    (5622) never turns a hospital, university or national laboratory into a waste plant.
     // 3. Otherwise take the loudest remaining mapped code.
     let tokens: Vec<String> = value
         .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';'))
@@ -216,7 +213,7 @@ fn naics(value: &str) -> u16 {
             || d.starts_with("622")
             || d.starts_with("54194")
     }) {
-        return 6200;
+        return 0;
     }
     let mut rest = tokens.iter().map(|d| naics_one(d));
     pick_loudest(&mut rest).unwrap_or(0)

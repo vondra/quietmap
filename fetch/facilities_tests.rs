@@ -416,8 +416,9 @@ fn post_cutoff_blank_status_and_deduplicated_units_cannot_leak_or_shadow_earlier
 #[test]
 fn us_registers_classify_and_normalize_echo_msha_and_eia_with_scope_status_and_dates() {
     // EPA ECHO NAICS: asphalt -> 2399 (not refinery), refinery -> 1920, lubricants -> 1920,
-    // coke -> 1910, sewage only -> 3700 (water/steam -> 0), national security -> 0,
-    // institutional campuses beat ancillary waste permits, manufacturing beats R&D.
+    // coke -> 1910, sewage only -> 3700 (water/steam -> 0); services, schools, hospitals and
+    // public bodies say nothing of the site (0), even beside an ancillary waste permit, and
+    // manufacturing beats R&D.
     for (codes, expected) in [
         ("324121", 2399),
         ("324110 325180 424710", 1920),
@@ -427,10 +428,12 @@ fn us_registers_classify_and_normalize_echo_msha_and_eia_with_scope_status_and_d
         ("221310", 0),
         ("221330", 0),
         ("928110", 0),
-        ("924110", 6200),
-        ("488119 562213 622110", 6200),
-        ("541380 541715 562211 928110", 6200),
-        ("445110 541713 541714 541715 999999", 6200),
+        ("924110", 0),
+        ("488119 562213 622110", 0),
+        ("541380 541715 562211 928110", 0),
+        ("445110 541713 541714 541715 999999", 0),
+        ("541511", 0),
+        ("562212", 3821),
         ("336110 541715", 2910),
     ] {
         assert_eq!(
