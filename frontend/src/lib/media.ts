@@ -37,8 +37,16 @@ export async function listMedia(at: { lat: number, lng: number }): Promise<Media
   return ((await response.json().catch(() => null)) as { items: MediaItem[] } | null)?.items ?? null
 }
 
-/** Keeps `upload` with its account: the item kept, else what to tell the visitor. */
-export async function uploadMedia({ account, body, details, id, lat, lng, takenAt }: Upload): Promise<MediaItem | string> {
+/** Why an upload was not kept, and whether the server refused it: then sending it unchanged again
+ *  meets the same answer, while no answer, or a server that could not keep it then (5xx, 408, too many
+ *  uploads), may keep it later. */
+export interface NotKept {
+  problem: string
+  refused: boolean
+}
+
+/** Keeps `upload` with its account, until `signal` aborts it: the item kept, else why not. */
+export async function uploadMedia({ account, body, details, id, lat, lng, takenAt }: Upload, signal: AbortSignal): Promise<MediaItem | NotKept> {
   const response = await fetch(mediaUrl(id), {
     method: 'PUT',
     headers: {
@@ -47,17 +55,19 @@ export async function uploadMedia({ account, body, details, id, lat, lng, takenA
       'X-Quietmap-Media': encodeURIComponent(JSON.stringify({ lat, lng, takenAt, details })),
     },
     body,
+    signal,
   }).catch(() => null)
   if (response?.ok) {
     const item = await response.json().catch(() => null) as MediaItem | null
     if (item) return item
   }
   // No answer, or one cut short, leaves it unknown whether it was kept: sent again, it is kept once.
-  if (!response || response.ok) return 'The map could not be reached.'
-  if (response.status === 401 || response.status === 409) return 'Signed out, or in as another account.'
-  if (response.status === 413) return 'Too large to keep.'
+  if (!response || response.ok) return { problem: 'The map could not be reached.', refused: false }
+  const refused = response.status < 500 && response.status !== 408 && response.status !== 429
+  if (response.status === 401 || response.status === 409) return { problem: 'Signed out, or in as another account.', refused }
+  if (response.status === 413) return { problem: 'Too large to keep.', refused }
   const answer = await response.json().catch(() => null) as { error?: string } | null
-  return answer?.error ?? 'The map could not keep it.'
+  return { problem: answer?.error ?? 'The map could not keep it.', refused }
 }
 
 /** Deletes the account's item `id`: whether it is gone. */

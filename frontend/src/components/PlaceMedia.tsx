@@ -2,12 +2,12 @@
 // the search field. On a touch screen, where a visitor stands at the place, the row carries a microphone
 // and a camera (MediaButtons; a desktop has neither). The microphone first says in two sentences how to
 // record, and its OK starts the take, which runs until Stop. Under the row (PlaceMedia): that, the take
-// while it runs, what is on its way or was not kept, and the place's items, each opened by a tap to play
-// or look at, from the page until the account keeps it.
+// while it runs, what is on its way, waits to be sent or was refused, and the place's items, each opened
+// by a tap to play or look at, from the page until the account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Camera, CircleStop, Image as ImageIcon, LoaderCircle, Mic, Play, X } from 'lucide-react'
+import { Camera, CircleStop, Clock, Image as ImageIcon, LoaderCircle, Mic, Play, X } from 'lucide-react'
 import { mediaUrl } from '../lib/media'
-import type { MediaKeeper } from '../lib/media-keeper'
+import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
 import { BUTTON, ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
@@ -16,6 +16,8 @@ const CHIP = 'flex h-8 items-center gap-1.5 rounded-md border border-border px-2
 /** m:ss */
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
 const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+/** An upload on its way, waiting to be sent again by itself, or refused, waiting for the visitor. */
+const stateOf = (upload: Pending) => upload.sending ? 'saving' : upload.resendAt === null ? 'refused' : 'waiting'
 
 /** The microphone and the camera in the open place's row, on a touch screen only. */
 export function MediaButtons({ media }: { media: MediaKeeper }) {
@@ -117,8 +119,12 @@ export default function PlaceMedia({ media }: { media: MediaKeeper }) {
       {(pending.length > 0 || items.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {pending.map(each => (
-            <button key={each.id} aria-pressed={opened?.id === each.id} className={`${CHIP} ${each.problem ? 'text-destructive' : ''}`} onClick={() => toggle(each, each.body)}>
-              {each.problem ? 'Not kept' : <><LoaderCircle className="size-4 animate-spin" /> Saving</>}
+            <button key={each.id} aria-pressed={opened?.id === each.id} className={`${CHIP} ${stateOf(each) === 'refused' ? 'text-destructive' : ''}`} onClick={() => toggle(each, each.body)}>
+              {{
+                saving: <><LoaderCircle className="size-4 animate-spin" /> Saving</>,
+                waiting: <><Clock className="size-4" /> Waiting</>,
+                refused: 'Not kept',
+              }[stateOf(each)]}
             </button>
           ))}
           {items.map(each => (
@@ -133,10 +139,14 @@ export default function PlaceMedia({ media }: { media: MediaKeeper }) {
       {/* Always there, so that a tap can start it. */}
       <audio ref={player} controls preload="none" hidden={shownKind !== 'sound'} className="h-9 w-full" />
       {shownKind === 'photo' && <img src={opened?.src} alt="Photo of this place" className="max-h-[max(8rem,calc(50dvh-14rem))] w-full rounded object-contain" />}
-      {/* While on its way it plays from the page; a save that never ends can be sent again or given up. */}
+      {/* Until it is kept it plays from the page; it can be sent at once, a save that never ends too, or given up. */}
       {upload && (
         <p className="flex flex-wrap items-center gap-x-3 text-xs">
-          {upload.problem ? <span className="flex-1 text-destructive">Not kept: {upload.problem}</span> : <span className="flex-1">Saving…</span>}
+          {{
+            saving: <span className="flex-1">Saving…</span>,
+            waiting: <span className="flex-1">Waiting to be sent{upload.problem ? `: ${upload.problem}` : '.'}</span>,
+            refused: <span className="flex-1 text-destructive">Not kept: {upload.problem}</span>,
+          }[stateOf(upload)]}
           <button className={TEXT_LINK} onClick={() => media.retry(upload.id)}>Send again</button>
           <button
             className={TEXT_LINK}

@@ -2,18 +2,32 @@
 // desktop card and the phone sheet that both draw it (components/PlaceMedia.tsx). It holds the place's
 // items, what is on its way to the account, and the recording, which belongs to the account and the
 // place it started at: another place or account ends it, kept for its own. A take or a photo stays in
-// the page until its account keeps it, through a sign-out and back; meanwhile it can be sent again
-// (under its id, so one copy is kept) or discarded.
+// the browser until its account keeps it, through a sign-out, a reload and back (pending-uploads.ts),
+// and goes one at a time, sent again by itself after a growing pause, at once when the browser is back
+// online or the page back on the screen, under its id, so one copy is kept; meanwhile the visitor can
+// send it again at once or discard it.
 import { deleteMedia, listMedia, newMediaId, uploadMedia, type MediaItem, type Upload } from './media.ts'
+import { forgetPendingUpload, storePendingUpload, storedPendingUploads } from './pending-uploads.ts'
 import { jpegOf } from './photo.ts'
 import { samePlace } from './place-rules.ts'
 import type { Recorder, RecordingPhase, Take, startRecording } from './recorder.ts'
 
 type Point = { lat: number, lng: number }
 
+/** The pauses before an upload not kept is sent again by itself, after its 1st, 2nd, 3rd and each later
+ *  failure: a weak signal comes back within seconds or minutes, and a phone's data is spared. */
+const RESEND_PAUSES_MS = [5_000, 15_000, 60_000, 300_000]
+
 export interface Pending extends Upload {
-  /** Why it is not kept; null while it is on its way. */
+  /** Its sending on its way, which another sending of it or a discard aborts. */
+  sending: AbortController | null
+  /** Why the last sending did not keep it; null before one ended. */
   problem: string | null
+  /** When it is sent again by itself (the page's clock, ms); null once the server refused it, until the
+   *  visitor sends it again. */
+  resendAt: number | null
+  /** Sendings in a row that did not keep it, which lengthen the pause before the next. */
+  failures: number
 }
 
 export interface MediaShown {
@@ -42,22 +56,75 @@ export function createMediaKeeper(start: typeof startRecording) {
     listeners.forEach(listener => listener())
   }
   let recorder: Recorder | null = null
+  const change = (id: string, fields: Partial<Pending>) =>
+    show({ pending: shown.pending.map(pending => pending.id === id ? { ...pending, ...fields } : pending) })
+  /** An upload waiting for its turn, which comes at once. */
+  const waiting = (upload: Upload): Pending => ({ ...upload, sending: null, problem: null, resendAt: Date.now(), failures: 0 })
 
-  async function send(upload: Pending) {
-    show({ pending: [...shown.pending.filter(pending => pending.id !== upload.id), { ...upload, problem: null }] })
-    const answer = await uploadMedia(upload)
-    const pending = shown.pending.filter(other => other.id !== upload.id)
-    if (typeof answer === 'string') {
-      if (pending.length < shown.pending.length) show({ pending: [...pending, { ...upload, problem: answer }] })
-      return
+  async function send(id: string) {
+    const upload = shown.pending.find(pending => pending.id === id)
+    if (!upload) return
+    upload.sending?.abort()
+    const sending = new AbortController()
+    change(id, { sending })
+    const answer = await uploadMedia(upload, sending.signal)
+    const now = shown.pending.find(pending => pending.id === id)
+    // Sent again or discarded meanwhile.
+    if (now?.sending !== sending) return
+    if ('problem' in answer) {
+      const failures = now.failures + 1
+      const pause = RESEND_PAUSES_MS[Math.min(failures, RESEND_PAUSES_MS.length) - 1]
+      change(id, { sending: null, problem: answer.problem, failures, resendAt: answer.refused ? null : Date.now() + pause })
+    } else {
+      void forgetPendingUpload(id)
+      const here = shown.account === upload.account && shown.place && samePlace(answer, shown.place)
+      show({
+        pending: shown.pending.filter(pending => pending.id !== id),
+        items: here ? [answer, ...(shown.items ?? []).filter(item => item.id !== answer.id)] : shown.items,
+      })
     }
-    const here = shown.account === upload.account && shown.place && samePlace(answer, shown.place)
-    show({ pending, items: here ? [answer, ...(shown.items ?? []).filter(item => item.id !== answer.id)] : shown.items })
+    resendNextDue()
   }
 
-  /** A new upload of what was made at the open place for its account. */
-  const made = (at: { account: string, place: Point }, fields: Pick<Upload, 'kind' | 'takenAt' | 'body' | 'durationS' | 'details'>): Pending =>
-    ({ id: newMediaId(), account: at.account, ...at.place, ...fields, problem: null })
+  let resendTimer: ReturnType<typeof setTimeout> | undefined
+  /** Sends the open account's upload whose time came first, when none is on its way, or waits for it.
+   *  Another account's would be refused: they wait for their account. */
+  function resendNextDue() {
+    clearTimeout(resendTimer)
+    if (shown.pending.some(pending => pending.sending)) return
+    const next = shown.pending.filter(pending => pending.account === shown.account && pending.resendAt !== null)
+      .reduce<Pending | null>((first, pending) => first && first.resendAt! <= pending.resendAt! ? first : pending, null)
+    if (!next) return
+    const wait = next.resendAt! - Date.now()
+    if (wait > 0) resendTimer = setTimeout(resendNextDue, wait)
+    else void send(next.id)
+  }
+
+  /** The open account's uploads waiting for their time are sent now, one after another. */
+  function resendWaitingNow() {
+    const now = Date.now()
+    show({ pending: shown.pending.map(pending => pending.account === shown.account && pending.resendAt !== null ? { ...pending, resendAt: now } : pending) })
+    resendNextDue()
+  }
+  window.addEventListener('online', resendWaitingNow)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') resendWaitingNow()
+  })
+
+  /** Holds what was made at the open place for its account, in the browser too, and sends it in its turn. */
+  function queueUpload(at: { account: string, place: Point }, fields: Pick<Upload, 'kind' | 'takenAt' | 'body' | 'durationS' | 'details'>) {
+    const upload: Upload = { id: newMediaId(), account: at.account, ...at.place, ...fields }
+    void storePendingUpload(upload)
+    show({ pending: [...shown.pending, waiting(upload)] })
+    resendNextDue()
+  }
+
+  void storedPendingUploads().then(stored => {
+    const known = new Set(shown.pending.map(pending => pending.id))
+    const restored = stored.filter(upload => !known.has(upload.id)).sort((a, b) => a.takenAt - b.takenAt).map(waiting)
+    show({ pending: [...restored, ...shown.pending] })
+    resendNextDue()
+  })
 
   return {
     subscribe(listener: () => void) {
@@ -69,10 +136,12 @@ export function createMediaKeeper(start: typeof startRecording) {
     /** The page shows `place` for `account` (null: none, or signed out): its items are fetched, again
      *  at each call until they come (the page calls when it comes back to the screen). */
     open(account: string | null, place: Point | null) {
-      if (account !== shown.account || !samePoint(place, shown.place)) {
+      const accountChanged = account !== shown.account
+      if (accountChanged || !samePoint(place, shown.place)) {
         recorder?.stop()
         show({ account, place, items: null, problem: null, asking: false })
       }
+      if (accountChanged) resendWaitingNow()
       if (!account || !place || shown.items) return
       void listMedia(place).then(items => {
         if (!items || shown.account !== account || !samePoint(shown.place, place)) return
@@ -93,7 +162,7 @@ export function createMediaKeeper(start: typeof startRecording) {
       recorder = start((phase, seconds) => show({ recording: { phase, seconds } }), (take: Take | null, problem?: string) => {
         recorder = null
         show({ recording: null, problem: problem ?? null })
-        if (take) void send(made(at, { kind: 'sound', takenAt, body: take.wav, durationS: take.durationS, details: take.details }))
+        if (take) queueUpload(at, { kind: 'sound', takenAt, body: take.wav, durationS: take.durationS, details: take.details })
       })
     },
     stopRecording: () => recorder?.stop(),
@@ -105,17 +174,20 @@ export function createMediaKeeper(start: typeof startRecording) {
       const at = { account: shown.account, place: shown.place }
       const photo = await jpegOf(file)
       if (!photo) return show({ problem: 'This browser cannot read that photo. Try a JPEG.' })
-      void send(made(at, {
+      queueUpload(at, {
         kind: 'photo', takenAt: file.lastModified || Date.now(), body: photo.blob, durationS: null,
         details: { userAgent: navigator.userAgent, width: photo.width, height: photo.height, file: { type: file.type, bytes: file.size } },
-      }))
+      })
     },
 
-    retry(id: string) {
-      const upload = shown.pending.find(pending => pending.id === id)
-      if (upload) void send(upload)
+    /** Sends it now, beside any other on its way. */
+    retry: (id: string) => void send(id),
+    discard(id: string) {
+      shown.pending.find(pending => pending.id === id)?.sending?.abort()
+      void forgetPendingUpload(id)
+      show({ pending: shown.pending.filter(pending => pending.id !== id) })
+      resendNextDue()
     },
-    discard: (id: string) => show({ pending: shown.pending.filter(pending => pending.id !== id) }),
 
     async remove(id: string) {
       const account = shown.account

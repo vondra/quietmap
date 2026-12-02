@@ -2,9 +2,10 @@
 // mocked: on a phone the open place's row under the search field carries the microphone, which says how
 // to record and starts at its OK; the take runs until Stop and goes to the account as the WAV the
 // server takes, under an id of its own, with the place and how it was recorded; one the server did not
-// keep plays from the page, is sent again under the same id, then listed, and a tap plays it from the
-// server. A photo is drawn again as a
-// JPEG without the camera's EXIF and kept. Signed out, or on a desktop, the place has no such buttons.
+// keep waits in the browser, through a reload, plays from the page, and is sent again under the same id,
+// by itself or at a tap, then listed, and a tap plays it from the server. A photo is drawn again as a
+// JPEG without the camera's EXIF and kept. Signed out, or on a desktop without touch, the place has no
+// such buttons.
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { PHONE, POINT, canvasCenter, installHermeticMap, mapUrl, openPoint } from './support'
@@ -18,8 +19,9 @@ const json = (route: Route, body: unknown, status = 200) =>
 
 interface Sent { id: string, type: string, account: string, about: { lat: number, lng: number, takenAt: number, details: Record<string, unknown> }, body: Buffer }
 
-/** A signed-in map whose server keeps what is sent, refusing the first upload when `refuseFirst`. */
-async function signedInMap(page: Page, { refuseFirst = false } = {}) {
+/** A signed-in map whose server keeps what is sent, refusing the first upload when `refuseFirst`, and
+ *  reached by an upload only after `reach()` when not `reachable`. */
+async function signedInMap(page: Page, { refuseFirst = false, reachable = true } = {}) {
   await installHermeticMap(page, POINT)
   await page.route('**/api/me', route => json(route, { email: ACCOUNT, titles: [], recent: [] }))
   const kept: object[] = []
@@ -37,6 +39,7 @@ async function signedInMap(page: Page, { refuseFirst = false } = {}) {
     const about = JSON.parse(decodeURIComponent(headers['x-quietmap-media']))
     const body = request.postDataBuffer()!
     sent.push({ id, type: headers['content-type'], account: headers['x-quietmap-account'], about, body })
+    if (!reachable) return route.abort('connectionfailed')
     if (refuseFirst && sent.length === 1) return json(route, { error: 'The map has no room for it now. Try again later.' }, 507)
     const sound = headers['content-type'] === 'audio/wav'
     const item = {
@@ -46,11 +49,12 @@ async function signedInMap(page: Page, { refuseFirst = false } = {}) {
     kept.push(item)
     return json(route, item)
   })
-  return { sent }
+  return { sent, reach: () => { reachable = true } }
 }
 
-test('a recording at the open place goes to the account as a WAV; one not kept is sent again under its id', async ({ page }) => {
+test('a recording at the open place goes to the account as a WAV; one not kept waits and is sent again under its id at a tap', async ({ page }) => {
   const { sent } = await signedInMap(page, { refuseFirst: true })
+  await page.clock.install()
   const row = await openPoint(page)
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
@@ -61,14 +65,17 @@ test('a recording at the open place goes to the account as a WAV; one not kept i
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
   await media.getByRole('button', { name: 'OK, record' }).tap()
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+  // The page's clock held, so that the tap, not the pause, sends it again.
+  await page.clock.pauseAt(Date.now() + 1000)
   await media.getByRole('button', { name: 'Stop' }).tap()
 
   // A tap plays it, in the tap: not kept, from the page's copy, which plays on once it is kept; then,
   // closed and tapped again, from the server.
   const playing = () => media.locator('audio').evaluate((audio: HTMLAudioElement) =>
     `${audio.src.startsWith('blob:') ? 'page' : new URL(audio.src).pathname.split('/')[2]} ${audio.played.length > 0 ? 'played' : 'silent'} ${audio.duration >= 1}`)
-  await media.getByRole('button', { name: 'Not kept' }).tap()
+  await media.getByRole('button', { name: 'Waiting' }).tap()
   await expect.poll(playing).toBe('page played true')
+  await expect(media).toContainText('Waiting to be sent: The map has no room for it now. Try again later.')
   await media.getByRole('button', { name: 'Send again' }).tap()
   await expect(media.getByTestId('media-item')).toHaveCount(1)
   await expect(media.getByText('Saving…')).toHaveCount(0)
@@ -101,6 +108,35 @@ test('a recording at the open place goes to the account as a WAV; one not kept i
   })
   expect(again.about.details.settings).not.toHaveProperty('deviceId')
   expect(typeof again.about.details.microphone).toBe('string')
+})
+
+for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', () => {
+  // A desktop's width on a touch screen, a tablet's: the place's card, with the microphone.
+  if (!phone) test.use({ viewport: { width: 1280, height: 720 }, isMobile: false, userAgent: undefined })
+  test('a take the map did not get waits in the browser through a reload and sends itself once the map is reached', async ({ page }) => {
+    const { sent, reach } = await signedInMap(page, { reachable: false })
+    // The pauses before it is sent again pass on the page's clock.
+    await page.clock.install()
+    const row = await openPoint(page)
+    const media = page.getByTestId('place-media')
+    await row.getByRole('button', { name: 'Record the sound here' }).tap()
+    await media.getByRole('button', { name: 'OK, record' }).tap()
+    await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+    await media.getByRole('button', { name: 'Stop' }).tap()
+    await expect.poll(() => sent.length).toBeGreaterThanOrEqual(1)
+
+    await page.reload()
+    const waiting = media.getByRole('button', { name: 'Waiting' })
+    await expect(waiting).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath(`waiting-${phone ? 'phone' : 'desktop'}.png`) })
+    reach()
+    await page.clock.fastForward('05:00')
+    await expect(media.getByTestId('media-item')).toHaveCount(1)
+    await expect(waiting).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath(`kept-${phone ? 'phone' : 'desktop'}.png`) })
+    expect(sent.length).toBeGreaterThanOrEqual(3)
+    expect(sent.every(each => each.id === sent[0].id && each.body.equals(sent[0].body))).toBe(true)
+  })
 })
 
 test('a photo is drawn again as a JPEG without the EXIF that held its position, and kept at the place', async ({ page }) => {
