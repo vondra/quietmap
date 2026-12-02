@@ -47,14 +47,15 @@ impl Scene<'_> {
     }
 
     /// The same receivers grouped along each wall for the painted map: every contiguous run of
-    /// exposed receivers along a wall is split into `len.div_ceil(stride)` balanced groups of at
-    /// most `stride` neighbours, each represented by its middle receiver (`group[len / 2]`) with
-    /// the wall length of the whole group. What a click assesses stays assessed, with all its
-    /// exposed wall length.
+    /// exposed receivers along a wall stays in balanced pairs up to `pair_up_to` receivers and
+    /// widens monotonically to balanced groups of at most `stride` neighbours on longer walls,
+    /// each represented by `group[len / 2]` with the wall length of the whole group. What a click
+    /// assesses stays assessed, with all its exposed wall length.
     pub fn facade_receivers_grouped(
         &self,
         footprint: &Footprint,
         stride: usize,
+        pair_up_to: usize,
     ) -> Result<Vec<FacadeReceiver>, String> {
         assert!(
             stride >= 1,
@@ -68,7 +69,10 @@ impl Scene<'_> {
             if run.is_empty() {
                 return;
             }
-            let groups = run.len().div_ceil(stride);
+            let groups = run
+                .len()
+                .div_ceil(stride)
+                .max(run.len().min(pair_up_to).div_ceil(2));
             for g in 0..groups {
                 let start = g * run.len() / groups;
                 let end = (g + 1) * run.len() / groups;

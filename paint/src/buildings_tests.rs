@@ -327,3 +327,146 @@ fn large_multi_cell_home_does_not_leak_via_left_out() {
     );
     assert!(with_lden[Layer::Building as usize] < crate::levels::SILENCE);
 }
+
+/// Regular façade receivers skip the second-pass deeper trace (`allow_deeper = false`), even when
+/// their own wall strongly shadows far untraced sources in a way that would trigger deeper traces
+/// if `allow_deeper` were `true`.
+#[test]
+fn regular_facades_skip_deeper_traces_when_wall_shadows_far_sources() {
+    use crate::paint::metres_at;
+    use std::sync::atomic::Ordering;
+    use tiles::obstacles::{EnvelopeClass, Outline, OutlineKind, encode as encode_obstacles};
+
+    let tile = TileId { x: 2212, y: 1387 };
+    let grid = Grid {
+        pixels: 64,
+        block: 8,
+        hum_spacing: 16,
+    };
+    let weather_bytes = encode_weather(&vec![WeatherNode::default(); ROWS * COLUMNS]);
+    let weather = WeatherTable::parse(&weather_bytes).unwrap();
+    // Building centred in block (4, 4), well inside the square.
+    let outline = Outline {
+        footprint_id: 99,
+        kind: OutlineKind::Exterior,
+        envelope: EnvelopeClass::Residential,
+        height_m: 16.0,
+        vertices: vec![
+            [1_500, -1_500],
+            [2_500, -1_500],
+            [2_500, -2_500],
+            [1_500, -2_500],
+            [1_500, -1_500],
+        ],
+    };
+    // Five equal far roads in the same eastern sector (>2 blocks away so outside the 3x3 block
+    // neighbourhood): corners trace only 2 of the 5, leaving 60 % (<= 65 %) in `left_out`, so the
+    // building's shadowed west wall sees a large transfer drop on that residual.
+    let road = Attribute {
+        layer: Layer::Road,
+        height_m: 0.05,
+        ground_percent: 0,
+        platform_half_width_m: 5.0,
+        exclusion_radius_m: 0.0,
+        footprint_id: 0,
+        group_key: 1,
+        emission: [[84.0; BANDS]; PERIODS],
+        display: vec![serde_json::json!("far east road")],
+    };
+    let pieces: Vec<Piece> = (0..5)
+        .map(|k| Piece {
+            ends: [[14_000 + k * 200, -2_200], [14_000 + k * 200, -1_800]],
+            attribute: 0,
+        })
+        .collect();
+
+    let root = tempfile::tempdir().unwrap();
+    let year = root.path().join("2026");
+    std::fs::create_dir(&year).unwrap();
+    std::fs::write(year.join("weather"), &weather_bytes).unwrap();
+    tiles::mark_year_complete(&year, br#"{"year":"2026","as_of":"2027-01-01"}"#, "test").unwrap();
+    write_tiles(
+        &year,
+        Kind::Obstacles,
+        &[(tile, encode_obstacles(std::slice::from_ref(&outline)))],
+    )
+    .unwrap();
+    write_tiles(
+        &year,
+        Kind::Sources,
+        &[(tile, encode_sources(&pieces, &[road], &[]))],
+    )
+    .unwrap();
+
+    let release = Release::open(root.path(), "2026").unwrap();
+    let files = Files::read(&release, tile).unwrap();
+    let square = Square::new(&weather, tile, &files).unwrap();
+    let corners = corners_of(&square, grid, None).unwrap().unwrap();
+    let painter = PointPainter {
+        square: &square,
+        grid,
+        batch: None,
+        corners,
+        pairs: Default::default(),
+        points: Default::default(),
+        deeper: Default::default(),
+        sounds: Default::default(),
+    };
+    let n = grid.pixels;
+    let indoor: Vec<(usize, u64)> = (0..n * n)
+        .filter_map(|at| {
+            let p = metres_at(&square, n, (at % n) as f64 + 0.5, (at / n) as f64 + 0.5);
+            square
+                .obstacles
+                .enclosing_building_id(p)
+                .unwrap()
+                .map(|id| (at, id))
+        })
+        .collect();
+    assert!(!indoor.is_empty());
+    let buildings = building_pixels(&square, n, indoor);
+    let fpoints = facade_points(&square, n, &buildings).unwrap();
+    let work = prepare_facades(&painter, fpoints).unwrap();
+    assert!(!work.blocks.is_empty() && work.exact.is_empty());
+    let quiet = QuietBlocks::new(&painter).unwrap();
+    // Save the façade block + points to also verify `allow_deeper = true` would trigger deeper.
+    let probe_blocks: Vec<_> = work
+        .blocks
+        .iter()
+        .map(|&(at, _)| quiet.block(&painter, &mut Vec::new(), at))
+        .collect();
+    let probe_places: Vec<(usize, usize)> = work
+        .blocks
+        .iter()
+        .enumerate()
+        .flat_map(|(slot, (_, range))| range.clone().map(move |k| (slot, k)))
+        .map(|(slot, k)| (slot, work.pixels[k]))
+        .collect();
+    let probe_points = work.points.clone();
+
+    painter.deeper.store(0, Ordering::Relaxed);
+    let levels = building_levels(&painter, &quiet, work).unwrap();
+    assert!(!levels.is_empty());
+    assert_eq!(
+        painter.deeper.load(Ordering::Relaxed),
+        0,
+        "regular façades must not run deeper passes"
+    );
+
+    // Non-vacuous check: with allow_deeper = true on the exact same façade receivers, the
+    // shadowed west wall triggers deeper traces.
+    painter
+        .paint_beside(
+            &probe_blocks,
+            &probe_points,
+            &probe_places,
+            &|_, _| None,
+            None,
+            true,
+        )
+        .unwrap();
+    assert!(
+        painter.deeper.load(Ordering::Relaxed) > 0,
+        "test setup must trigger deeper traces when allow_deeper is true"
+    );
+}

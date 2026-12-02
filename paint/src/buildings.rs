@@ -1,14 +1,20 @@
 //! A building on the map: the mean of its façades, as a click inside it is answered
 //! (`popup::place`). Along each wall, contiguous runs of the click's 5 m exposed façade receivers
-//! are split into balanced groups of up to [`MAP_FACADE_GROUP_MAX`] (up to 20 m of wall), each
+//! stay in pairs up to [`MAP_FACADE_PAIR_UP_TO`] receivers (30 m) and widen monotonically to
+//! balanced groups of up to [`MAP_FACADE_GROUP_MAX`] (up to 20 m of wall) on longer walls, each
 //! represented by its middle receiver (`popup::obstacles::Scene::facade_receivers_grouped`), so
 //! every exposed wall stays represented with its full length;
 //! each is painted as a point hearing the flights through its own horizons (its wall hides the
 //! sky behind it), and their paint averaged by the wall length each stands for gives every pixel
 //! of the building its level.
 
-/// Maximum number of contiguous 5 m click façade receivers represented by one centered map
-/// receiver along a wall (up to 20 m per group).
+/// Contiguous 5 m click façade receivers kept in pairs along short walls (up to 30 m): measured
+/// across nine cities (2,698 buildings), pure groups of four fell to 93.0 % within 1 phon in
+/// Bamako and 94.9 % in Colombo on small houses, while keeping short runs in pairs holds 96.3 to
+/// 99.7 % in every square.
+pub(crate) const MAP_FACADE_PAIR_UP_TO: usize = 6;
+/// Maximum number of contiguous 5 m click façade receivers represented by one map receiver along
+/// a longer wall (up to 20 m per group).
 pub(crate) const MAP_FACADE_GROUP_MAX: usize = 4;
 
 use crate::blocks::meets;
@@ -95,9 +101,11 @@ pub(crate) fn facade_points(
             let crosses_the_edge = (building.rings.iter())
                 .flat_map(|ring| &ring.points)
                 .any(|&position| pixel_of(square, n, position).is_none());
-            let receivers = square
-                .obstacles
-                .facade_receivers_grouped(building, MAP_FACADE_GROUP_MAX)?;
+            let receivers = square.obstacles.facade_receivers_grouped(
+                building,
+                MAP_FACADE_GROUP_MAX,
+                MAP_FACADE_PAIR_UP_TO,
+            )?;
             (receivers.into_iter())
                 .map(|receiver| {
                     Ok(FacadePoint {
@@ -260,9 +268,7 @@ pub(crate) fn building_levels(
             .collect();
         let points = &points[receivers.clone()];
         let flights = Some(&flights[receivers.clone()]);
-        let carried =
-            |at: usize, energies: &[f64; LAYERS]| quiet.loudness_from(painter, at, energies);
-        let paint = painter.paint_beside(&pass, points, &places, &carried, flights, false)?;
+        let paint = painter.paint_beside(&pass, points, &places, &|_, _| None, flights, false)?;
         Ok((receivers, paint))
     };
     let run_exact = || {

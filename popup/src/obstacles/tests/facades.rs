@@ -91,23 +91,29 @@ fn a_lone_two_metre_facade_gets_none_and_short_runs_join_into_a_polyline() {
 }
 
 #[test]
-fn grouped_receivers_are_centered_click_receivers_and_keep_the_exposed_wall_length() {
+fn grouped_receivers_keep_short_walls_in_pairs_widen_monotonically_and_keep_wall_length() {
     // Three terraced houses of 12 m by 8 m in a row: the walls between them are party walls.
     let mut stock = Stock::new();
     for house in 0..3 {
         let west = 12.0 * house as f64;
         stock.building(1 + house, 8.0, &[rectangle(west, 0.0, west + 12.0, 8.0)]);
     }
+    // A 30 m x 80 m block to cover short (6 receivers = 30 m) and long (16 receivers = 80 m) walls,
+    // plus a 35 m x 20 m building covering 7-receiver (35 m) and 4-receiver (20 m) walls.
+    stock.building(10, 12.0, &[rectangle(100.0, 0.0, 180.0, 30.0)]);
+    stock.building(11, 12.0, &[rectangle(250.0, 0.0, 285.0, 20.0)]);
     stock.with_scene(|scene| {
-        for stride in [2, 3, 4] {
-            for house in 0..3 {
-                let inside = [12.0 * house as f64 + 6.0, 4.0];
-                let footprint = scene.enclosing_building(inside).unwrap().unwrap();
-                let all = scene.facade_receivers(&footprint).unwrap();
-                let grouped = scene.facade_receivers_grouped(&footprint, stride).unwrap();
-                let length = |receivers: &[FacadeReceiver]| -> f64 {
-                    receivers.iter().map(|receiver| receiver.segment_m).sum()
-                };
+        let length = |receivers: &[FacadeReceiver]| -> f64 {
+            receivers.iter().map(|receiver| receiver.segment_m).sum()
+        };
+        for house in 0..3 {
+            let inside = [12.0 * house as f64 + 6.0, 4.0];
+            let footprint = scene.enclosing_building(inside).unwrap().unwrap();
+            let all = scene.facade_receivers(&footprint).unwrap();
+            for (stride, pair_up_to) in [(2, 0), (3, 0), (4, 0), (4, 6)] {
+                let grouped = scene
+                    .facade_receivers_grouped(&footprint, stride, pair_up_to)
+                    .unwrap();
                 assert!((length(&all) - length(&grouped)).abs() < 1e-9);
                 assert!(grouped.len() < all.len() && stride * grouped.len() >= all.len());
                 for receiver in &grouped {
@@ -115,17 +121,53 @@ fn grouped_receivers_are_centered_click_receivers_and_keep_the_exposed_wall_leng
                 }
             }
         }
-        // A 12 m wall has 3 receivers at 2, 6, 10 m: stride 4 collapses them to the centered 6 m one.
-        let footprint = scene.enclosing_building([6.0, 4.0]).unwrap().unwrap();
-        let south: Vec<_> = scene
-            .facade_receivers_grouped(&footprint, 4)
+        // With pair_up_to = 6 and stride = 4:
+        // - 12 m wall (3 receivers at 2, 6, 10 m) stays in 2 groups: [2] (4 m) and [6, 10] -> [10] (8 m).
+        let terraced = scene.enclosing_building([6.0, 4.0]).unwrap().unwrap();
+        let south_12m: Vec<_> = scene
+            .facade_receivers_grouped(&terraced, 4, 6)
             .unwrap()
             .into_iter()
             .filter(|r| r.position[1] < 0.0)
             .collect();
-        assert_eq!(south.len(), 1);
-        assert!(close(south[0].position, [6.0, -0.1]), "{south:?}");
-        assert!((south[0].segment_m - 12.0).abs() < 0.2, "{south:?}");
+        assert_eq!(south_12m.len(), 2, "{south_12m:?}");
+        assert!(close(south_12m[0].position, [2.0, -0.1]), "{south_12m:?}");
+        assert!(close(south_12m[1].position, [10.0, -0.1]), "{south_12m:?}");
+        assert!((length(&south_12m) - 12.0).abs() < 0.2, "{south_12m:?}");
+        // - Without pair_up_to (pure stride 4), the 3-receiver wall collapses to the centered 6 m receiver.
+        let south_s4: Vec<_> = scene
+            .facade_receivers_grouped(&terraced, 4, 0)
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.position[1] < 0.0)
+            .collect();
+        assert_eq!(south_s4.len(), 1);
+        assert!(close(south_s4[0].position, [6.0, -0.1]), "{south_s4:?}");
+        assert!((south_s4[0].segment_m - 12.0).abs() < 0.2, "{south_s4:?}");
+
+        // - 20 m wall (4 receivers) keeps 2 even pairs (group[len/2] = 2nd of each pair), and
+        //   35 m wall (7 receivers) stays monotonic at 3 groups (not dipping to 2 as 7/4 would).
+        let medium = scene.enclosing_building([265.0, 10.0]).unwrap().unwrap();
+        let med_grouped = scene.facade_receivers_grouped(&medium, 4, 6).unwrap();
+        let west_20m: Vec<_> = med_grouped
+            .iter()
+            .filter(|r| r.position[0] < 250.0)
+            .collect();
+        let south_35m: Vec<_> = med_grouped.iter().filter(|r| r.position[1] < 0.0).collect();
+        assert_eq!(west_20m.len(), 2, "{west_20m:?}");
+        assert_eq!(south_35m.len(), 3, "{south_35m:?}");
+
+        // - 30 m wall (6 receivers) stays in 3 pairs; 80 m wall (16 receivers) widens to 4 groups of 4.
+        let block = scene.enclosing_building([140.0, 15.0]).unwrap().unwrap();
+        let blk_grouped = scene.facade_receivers_grouped(&block, 4, 6).unwrap();
+        let west_30m: Vec<_> = blk_grouped
+            .iter()
+            .filter(|r| r.position[0] < 100.0)
+            .collect();
+        let south_80m: Vec<_> = blk_grouped.iter().filter(|r| r.position[1] < 0.0).collect();
+        assert_eq!(west_30m.len(), 3, "{west_30m:?}");
+        assert_eq!(south_80m.len(), 4, "{south_80m:?}");
+        assert!((south_80m.iter().map(|r| r.segment_m).sum::<f64>() - 80.0).abs() < 0.2);
     });
 }
 

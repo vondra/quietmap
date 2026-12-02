@@ -264,9 +264,8 @@ above every exact point's around it, keeps its ray computations; there the exact
 are reused.
 Where the probe of a patch that is not interpolated confirms it and the patch's outdoor lattice
 points stay within 7.5 dB of one another in every layer (and the total) reaching 32 dB, those
-pixels — and regular façade receivers whose own energies stay within the same range — take their
-loudness from the patch's lattice points in the same way, instead of a loudness calculation of
-their own; a point whose total, or any layer reaching 20 dB at the point or its
+pixels take their loudness from the patch's lattice points in the same way, instead of a loudness
+calculation of their own; a pixel whose total, or any layer reaching 20 dB at the pixel or its
 lattice points, lies more than 1.5 dB outside the lattice points' range keeps its own calculation.
 A probe pixel is painted as its patch is.
 Between samples, a shadow cast from outside the patch can still change sharply.
@@ -321,9 +320,11 @@ sampling, from 64 draws, until two standard errors lie within 0.05 dB of the lay
 or, as Lden, under 15 dB, which no layer of the map shows; it batches the selected rays on the
 graphics card and applies the sampling weights to their spectra.
 A pixel inside a building shows the mean of the building's façades, as a click inside it answers.
-Of the click's 5 m receivers 0.1 m in front of its walls, a party wall's left out, the map splits
-each contiguous exposed run along a wall into balanced groups of up to four receivers (up to 20 m)
-and takes the middle receiver of each group for the group's full wall length. Each is computed like a
+Of the click's 5 m receivers 0.1 m in front of its walls, a party wall's left out, the map keeps
+each contiguous exposed run along a wall in pairs up to 30 m (six receivers) and widens
+monotonically to balanced groups of up to four receivers (up to 20 m) on longer walls, taking one
+receiver at the middle of each group (the upper middle of an even group) for the group's full wall
+length. Each is computed like a
 pixel, without the building's
 own reflection and without a home's own modelled plant among the exact sources or corner residuals
 (or with every loud ground source directly when an interior home's excluded plant reaches outside
@@ -396,16 +397,17 @@ sums (at the block corners' lattices and at boundary façades) and each non-carr
 loudness synthesis run on
 the first CUDA card (`paint-gpu/kernels/`, the popup's
 physics in single precision, with fast math except the loudness; a ray's crossing of a building's
-edge wherever single precision cannot rule it out, and aircraft reach, sector bearing and
-pass-class boundary geometry, run in double; each function cites its Rust) or
+edge wherever single precision cannot rule it out, and aircraft reach, horizon range, slant
+geometry, sector bearing and pass-class boundary geometry, run in double; each function cites its
+Rust) or
 on the cores. The runway rolls, the flight spectra and the façade receivers' flights by direction
 stay on the cores. A square's samples, then its pixels, then its
 façades run in passes, four at once, at most two launching their pairs on the card while the
 others list and sound their pixels on the cores beside them; a pass gathers its next launch's pairs while the card evaluates the
 one before. Each launch of source pairs or pixel sounds copies its own inputs and clears its
-temporary working sums in its own queue on the card; aircraft uploads stay on the default stream.
-The point-band sums that span launches are zeroed and downloaded on the default stream; a pair launch
-that adds to them does so in its own queue.
+temporary working sums in a pooled queue on the card; aircraft uploads stay on the default stream.
+The point-band sums that span a pass's launches are zeroed in the first launch's queue, added to
+in each launch's queue and downloaded in the last launch's queue.
 The cores assemble sounds directly into chunks of at most 8,192 pixels, preparing the next chunk
 while the card computes the current chunk's loudness.
 Each file's header says what it does; the sources a corner selects are
