@@ -634,9 +634,9 @@ a model of their own.
 Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. A site mapped as an
 office, a research institute, a hospital, a school or barracks takes the office level, 60 dB(A) a
 hectare, unless a register or a more specific tag says otherwise. A site whose industrial or power
-use is mapped as disused, abandoned, razed or demolished emits nothing, and neither does bare
-industrial land that was a power station or a works; a plant mapped there now keeps running, as a
-solar farm on a former landfill does.
+use is mapped as disused, abandoned, ruined, razed, demolished, under construction or proposed
+emits nothing, and neither does bare industrial land that was a power station or a works; whatever
+is mapped there now keeps running, as a solar farm on a former landfill does.
 
 A registered plant gives its sector to the smallest mapped site that contains it. Three things
 keep one record from painting the wrong place:
@@ -662,9 +662,10 @@ Four groups of registers add the sector:
 in Europe, the [Global Power Plant Database](https://datasets.wri.org/dataset/globalpowerplantdatabase),
 [Global Energy Monitor](https://globalenergymonitor.org)'s trackers (power, steel, cement, coal)
 and national registers (in the United States EPA ECHO's active permits located on their site,
-MSHA's stationary mines and EIA-860's utility and independent power units). A permit held by an
-office, a laboratory, a school, a hospital or a public body does not say what a site does and
-classifies nothing. The levels per sector and area are calibrated on the Czech strategic noise
+MSHA's stationary mines and EIA-860's utility and independent power units). An office's, a
+laboratory's, a school's, a hospital's or a public body's permit code does not say what a site does
+and classifies nothing; a waste code beside it does (a town's landfill), except on a research,
+school or hospital campus. The levels per sector and area are calibrated on the Czech strategic noise
 maps of 2022.
 
 A dated operating interval or an earlier observed status determines a site's operating state. A

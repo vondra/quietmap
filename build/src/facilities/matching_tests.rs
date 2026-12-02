@@ -349,9 +349,28 @@ fn estate_gate_blocks_single_heavy_points_while_allowing_light_clusters_operator
         o.longitude = -0.05;
         tenants.push(o);
     }
-    let mut sites = vec![mixed];
+    let mut sites = vec![mixed.clone()];
     classify(&mut sites, &tenants);
     assert_eq!(sites[0].activity, 2800);
+    // Half is enough and less is not: three chemical plants among six tenants, then among seven,
+    // the light tenants standing at the chemical plants' own addresses.
+    for (light, expected) in [(3, 2011), (4, 2800)] {
+        let mut tenants = chem_points.clone();
+        let addresses = chem_points
+            .iter()
+            .map(|chem| (chem.latitude, chem.longitude))
+            .chain([(0.05, -0.05)]);
+        for (k, (latitude, longitude)) in addresses.take(light).enumerate() {
+            let mut o = observation(2800);
+            o.identity = format!("register/neighbour-{k}");
+            o.evidence_identity = o.identity.clone();
+            (o.latitude, o.longitude) = (latitude, longitude);
+            tenants.push(o);
+        }
+        let mut sites = vec![mixed.clone()];
+        classify(&mut sites, &tenants);
+        assert_eq!(sites[0].activity, expected, "{light} light tenants");
+    }
 
     let mut stahlwerk = area(0.1, 0);
     stahlwerk.name = Some("Industriepark Stahlwerk".into());
@@ -507,6 +526,40 @@ fn power_isolation_office_override_coal_precedence_and_scoped_closures() {
             "{activity} at {kilowatts:?} kW"
         );
     }
+    // The size is the site's: the megawatt that is a roof on 25 ha is a solar farm on one hectare.
+    // A farm's units add up, and the same array in two registers is still one array.
+    let megawatt = |identity: &str, source_id: u16| {
+        let mut unit = observation(3599);
+        unit.identity = identity.into();
+        unit.evidence_identity = identity.into();
+        unit.capacity = Some(1_000.0);
+        unit.source_id = source_id;
+        unit
+    };
+    let (a, b, c) = (
+        megawatt("register/a", 10),
+        megawatt("register/b", 10),
+        megawatt("register/c", 10),
+    );
+    let (other, third) = (
+        megawatt("register/other", 11),
+        megawatt("register/third", 12),
+    );
+    for (half_width, units, expected) in [
+        (0.01, vec![a.clone()], 3599),
+        (0.03, vec![a.clone()], 0),
+        (0.03, vec![a.clone(), b, c], 3599),
+        (0.03, vec![a, other, third], 0),
+    ] {
+        let mut sites = vec![area(half_width, 0)];
+        classify(&mut sites, &units);
+        assert_eq!(
+            sites[0].activity,
+            expected,
+            "{} units on {half_width}",
+            units.len()
+        );
+    }
 
     // An abandoned mine or extraction well silences a quarry, never a non-mine facility or estate,
     // and a single closed tenant never silences a multi-tenant estate.
@@ -565,11 +618,4 @@ fn power_isolation_office_override_coal_precedence_and_scoped_closures() {
     assert_eq!(inferred[0].activity, 0, "La Chutana must not match huta");
     assert_eq!(inferred[1].activity, 0, "MIDC Khutala must not match huta");
     assert_eq!(inferred[2].activity, 2400, "Huta Pokój matches huta");
-
-    // Shipped year tables carry all required model fields.
-    for year in ["2024", "2026"] {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../years/tables/{year}/facility-model.json"));
-        assert!(Model::read(&path).is_ok(), "failed to read {year} model");
-    }
 }

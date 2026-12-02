@@ -355,7 +355,7 @@ impl Model {
             if site.role != INDUSTRY || site.source_type >= 10 || site.classification == 1 {
                 continue;
             }
-            let lower = site.name.as_deref().unwrap_or("").to_lowercase();
+            let lower = site.name.as_deref().unwrap_or("").trim().to_lowercase();
             for rule in &self.names {
                 if rule.bbox.is_some_and(|b| {
                     site.latitude < b[0]

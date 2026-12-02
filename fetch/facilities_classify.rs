@@ -105,7 +105,8 @@ fn naics_one(code: &str) -> u16 {
     // and miscellaneous/medical manufacturing (339 -> 2800) map to the nearest profiled division.
     // Services, education, health and public administration (54, 61, 62, 92) stay unmapped: such
     // a permit says who holds it, not what the site does, and the 60 dB(A) office class it would
-    // give made a foundry, a landfill and whole business parks silent.
+    // give made a foundry, a landfill and whole business parks 34 to 46 dB quieter. A public
+    // body's landfill still reads as one by its waste code.
     let prefixes: &[(&str, u16)] = &[
         ("324191", 1920), // petroleum lubricating oil and grease
         ("324199", 1910), // coke and other petroleum/coal products

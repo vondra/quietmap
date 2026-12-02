@@ -49,8 +49,6 @@ fn stamp_classification(site: &mut Facility, evidence: &Facility) {
     site.suppressed = 0;
 }
 
-type Cells = std::collections::HashSet<(i32, i32)>;
-
 pub fn classify(
     sites: &mut [Facility],
     observations: &[Facility],
@@ -109,11 +107,12 @@ pub fn classify(
     let mut operating_winners: HashMap<usize, OperatingEvidence> = HashMap::new();
     let mut area_winners: HashMap<usize, &Facility> = HashMap::new();
     let mut point_matches: Vec<(usize, &Facility, OperatingEvidence, bool)> = Vec::new();
-    // Count spatially distinct (~100 m) classifiable observations per site, of each division
-    // (key Some) and of all (key None), so one multi-unit plant at one coordinate cannot
-    // self-confirm a multi-tenant heavy cluster; and sum each site's capacity of each power kind.
-    let mut cluster_cells: HashMap<(usize, Option<u16>), Cells> = HashMap::new();
-    let mut units_kw: HashMap<(usize, u16), f64> = HashMap::new();
+    // Each site's classifiable observations as (division, ~100 m cell), so one multi-unit plant at
+    // one coordinate cannot self-confirm a multi-tenant heavy cluster while two tenants at one
+    // address still count as two; and each site's capacity of each power kind by register, as
+    // the same plant stands in several registers.
+    let mut tenants: HashMap<usize, std::collections::HashSet<(u16, i32, i32)>> = HashMap::new();
+    let mut units_kw: HashMap<(usize, u16, u16), f64> = HashMap::new();
     for observation in observations {
         let spec = recipes
             .get(observation.source.as_str())
@@ -216,39 +215,36 @@ pub fn classify(
             && model.accepts(&sites[best], observation.activity)
         {
             if classifiable {
-                let cell = (
+                tenants.entry(best).or_default().insert((
+                    observation.activity / 100,
                     (observation.latitude * 1_000.0).round() as i32,
                     (observation.longitude * 1_000.0).round() as i32,
-                );
-                for division in [Some(observation.activity / 100), None] {
-                    cluster_cells
-                        .entry((best, division))
-                        .or_default()
-                        .insert(cell);
-                }
+                ));
                 if observation.activity / 100 == 35 {
-                    *units_kw.entry((best, observation.activity)).or_default() +=
-                        observation.capacity.unwrap_or(0.0);
+                    *units_kw
+                        .entry((best, observation.activity, observation.source_id))
+                        .or_default() += observation.capacity.unwrap_or(0.0);
                 }
             }
             point_matches.push((best, observation, operating, classifiable));
         }
     }
     for (best, observation, operating, classifiable) in point_matches {
-        let cells = |division| cluster_cells.get(&(best, division)).map_or(0, Cells::len);
-        if !model.accepts_point(
-            &sites[best],
-            observation.activity,
-            cells(Some(observation.activity / 100)),
-            cells(None),
-        ) || model.is_a_tenants_unit(
-            &sites[best],
-            observation.activity,
-            units_kw
-                .get(&(best, observation.activity))
-                .copied()
-                .unwrap_or(0.0),
-        ) {
+        let division = observation.activity / 100;
+        let (same_division, all) = tenants.get(&best).map_or((0, 0), |cells| {
+            (
+                cells.iter().filter(|c| c.0 == division).count(),
+                cells.len(),
+            )
+        });
+        let largest_register_kw = units_kw
+            .iter()
+            .filter(|(key, _)| (key.0, key.1) == (best, observation.activity))
+            .map(|(_, kw)| *kw)
+            .fold(0.0, f64::max);
+        if !model.accepts_point(&sites[best], observation.activity, same_division, all)
+            || model.is_a_tenants_unit(&sites[best], observation.activity, largest_register_kw)
+        {
             continue;
         }
         if operating.operation != Operation::Inactive
