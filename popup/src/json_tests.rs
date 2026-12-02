@@ -28,6 +28,7 @@ fn streamed_loudness_shares_do_not_cross_the_list_cutoff_by_rounding() {
         reflection_db: 0.0,
         weather: None,
         building: None,
+        facade_exposure: None,
         surroundings: None,
         layers: vec![LayerAnswer {
             layer: Layer::Aircraft,
@@ -114,6 +115,7 @@ fn unmodelled_sites_serialize_outline_id_and_never_round_positive_distance_to_ze
         reflection_db: 0.0,
         weather: None,
         building: None,
+        facade_exposure: None,
         surroundings: None,
         layers: Vec::new(),
         rows: Vec::new(),

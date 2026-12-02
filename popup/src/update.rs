@@ -3,7 +3,7 @@
 
 use crate::aircraft::flights::LoudFlight;
 use crate::answer::RECEIVER_HEIGHT_M;
-use crate::building::BuildingClick;
+use crate::building::{BuildingClick, FacadeExposure};
 use crate::candidates::DisplayRef;
 use crate::listing::EvaluatedPiece;
 use crate::scene::Ground;
@@ -113,6 +113,8 @@ pub struct Update<'u> {
     pub weather: Option<physics::weather::PlaceWeather>,
     /// The building the click stands in.
     pub building: Option<BuildingClick>,
+    /// Its most and least exposed façade receivers (the final update's).
+    pub facade_exposure: Option<FacadeExposure>,
     /// Outdoor surroundings mean out to 200 m (final update, when heatmap archives are supplied).
     pub surroundings: Option<crate::surroundings::Surroundings>,
     pub layers: Vec<LayerAnswer>,
@@ -238,6 +240,7 @@ pub fn empty_answer(
         reflection_db: 0.0,
         weather: None,
         building: Some(click),
+        facade_exposure: None,
         surroundings,
         layers: layer_answers(selections),
         rows: Vec::new(),

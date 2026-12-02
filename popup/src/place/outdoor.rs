@@ -110,5 +110,6 @@ pub(crate) fn finalize_single(
         rest_share: Some(rest_share),
         aircraft_kinds: Some([airliners, jets, props, helis, lden_energy(&airport_ground)]),
         layers: layer_answers,
+        facade_exposure: None,
     })
 }

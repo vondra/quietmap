@@ -15,7 +15,7 @@ use crate::place::io::DisplayCache;
 use crate::place::select::PlaceLayer;
 use crate::place::wall_pilot::pilot_wall_selections;
 use crate::place::walls::{PilotRays, PilotWallOutput, PreparedRetained};
-use crate::selection::LayerSelection;
+use crate::selection::{LayerSelection, total_energy};
 use crate::shares::{row_shares, row_shares_at_bin_db};
 use crate::update::{Contributor, all_contributors, listed};
 use physics::bands::PERIODS;
@@ -34,6 +34,8 @@ pub(crate) struct WallFinal {
     pub contributors: BTreeMap<u64, Contributor>,
     pub aircraft_share: f64,
     pub rest_share: f64,
+    /// Its level, every layer together, per period.
+    pub energy: [f64; PERIODS],
 }
 
 /// Reduced building-level loudness, percentiles, shares and complete-wall summaries.
@@ -50,6 +52,9 @@ pub(crate) struct ReducedBuilding {
     pub pilot_contributors: Vec<Contributor>,
     pub wall_weights: HashMap<usize, f64>,
     pub energy_override: HashMap<u64, [f64; PERIODS]>,
+    /// The level per period of every wall evaluated completely, by receiver: each wall of a
+    /// census; the sample and the pilot's loudest and quietest walls of a stratified building.
+    pub complete_energies: BTreeMap<usize, [f64; PERIODS]>,
 }
 
 /// Pilot level-distribution resolution: CLICK's 0.5 dB grid with MAP's grouped hours so every
@@ -71,6 +76,9 @@ pub(crate) struct WallPilot {
     pub contributors: BTreeMap<u64, Contributor>,
     pub aircraft_amount: f64,
     pub rest_amount: f64,
+    /// Its Lden energy, every layer together: which walls are completed for the building's most
+    /// and least exposed façades (alone it reads a quiet wall up to 4 dB low).
+    pub lden_energy: f64,
 }
 
 pub(crate) fn finish_wall(
@@ -88,6 +96,7 @@ pub(crate) fn finish_wall(
         energy: flight_energy,
         spectrum_db: Some(flight_spec_db),
     };
+    let energy = total_energy(&selections);
     let sounds = layer_sounds(&selections);
     let place_curves = curves(&sounds, &flight_sound);
     let own_layer_curves = layer_curves(&sounds, &flight_sound);
@@ -137,6 +146,7 @@ pub(crate) fn finish_wall(
         contributors,
         aircraft_share: shares.aircraft,
         rest_share: shares.rest,
+        energy,
     })
 }
 
@@ -233,6 +243,7 @@ pub(crate) fn build_wall_pilots(
         .enumerate()
         .map(
             |(rx, state)| -> Result<(WallPilot, Option<PilotRays>), String> {
+                let lden_energy = physics::bands::lden_energy(&total_energy(&state.selections));
                 let flight_lines = Line::flight_passes(&flight_passes[rx]);
                 let passes_fn = |g: &Group| cache.passes(g);
                 let (lines, steady) = click_lines(&state.selections, &flight_lines, &passes_fn)?;
@@ -307,6 +318,7 @@ pub(crate) fn build_wall_pilots(
                     contributors,
                     aircraft_amount: nden * shares.aircraft,
                     rest_amount: nden * shares.rest,
+                    lden_energy,
                 };
                 Ok((pilot, keep.then_some(state.rays)))
             },

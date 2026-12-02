@@ -443,8 +443,7 @@ pub fn click_lines(
     flights: &[Line],
     passes: &dyn Fn(&Group) -> Result<Passes, String>,
 ) -> Result<(Vec<Line>, [f64; PERIODS]), String> {
-    let total: [f64; PERIODS] =
-        std::array::from_fn(|p| selections.iter().map(|s| s.answer_energy()[p]).sum::<f64>());
+    let total = crate::selection::total_energy(selections);
     let groups = (selections.iter())
         .flat_map(|selection| selection.contributors.values())
         .map(|contributor| contributor.group());

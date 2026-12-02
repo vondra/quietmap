@@ -44,6 +44,7 @@ fn wall_with(
         contributors,
         aircraft_share: 0.0,
         rest_share: 0.0,
+        energy: [0.0; PERIODS],
     }
 }
 
@@ -59,6 +60,7 @@ fn pilot_with(contributors: BTreeMap<u64, Contributor>) -> WallPilot {
         contributors,
         aircraft_amount: 0.0,
         rest_amount: 0.0,
+        lden_energy: 0.0,
     }
 }
 

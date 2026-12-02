@@ -157,6 +157,7 @@ pub(crate) fn census_reduce(
         .iter()
         .map(|wall| (wall.rx, place.receivers[wall.rx].weight))
         .collect();
+    let complete_energies = walls.iter().map(|wall| (wall.rx, wall.energy)).collect();
     Ok(ReducedBuilding {
         percentiles: Percentiles::of(&mix),
         loudness: Loudness {
@@ -173,5 +174,6 @@ pub(crate) fn census_reduce(
         pilot_contributors: Vec::new(),
         wall_weights,
         energy_override: group_energies,
+        complete_energies,
     })
 }

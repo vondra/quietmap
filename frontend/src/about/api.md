@@ -33,7 +33,7 @@ When `(lat, lon)` falls outdoors, the answer is computed at that point, 4 m abov
 |---|---|---|
 | `partial` | boolean | `true` on intermediate ring updates, `false` on the final answer |
 | `center` | `[lat, lon]` | Requested coordinate |
-| `building` | object or `null` | `{ id, height_m, facade_receivers }` inside a building; `null` outdoors |
+| `building` | object or `null` | `{ id, height_m, facade_receivers }` inside a building, and on the final update `most_exposed` and `least_exposed` when it has an exposed façade; `null` outdoors |
 | `total_lden` | dB or `null` | Overall day-evening-night level (rounded to 0.1 dB; `null` when silent or unassessed) |
 | `total` | `{ ld, le, ln, lden }` | Period levels (day 07–19, evening 19–23, night 23–07, Lden) |
 | `loudness` | `{ nden_sone, mean_sone }` | Final update: ISO 532-1 loudness in sone (`nden_sone` and per-period `mean_sone`) |
@@ -44,6 +44,17 @@ When `(lat, lon)` falls outdoors, the answer is computed at that point, 4 m abov
 | `percentiles` | object or `null` | Final update: `l5`, `l10`, `l50`, `l90` per period |
 | `unmodelled` | array | Omitted when none; nearby unmodelled sites (e.g. active military ranges) |
 | `pieces`, `arrival` | array, object | Present when `source=` is asked; on a building click `arrival.facade` names the single wall where that source is loudest |
+
+The Environmental Noise Directive assesses a dwelling at its building's most exposed façade (Directive (EU) 2015/996, Annex, section 2.8, as replaced by Delegated Directive (EU) 2021/1226); studies also use the least exposed one. `building.most_exposed` and `building.least_exposed` are the façade receivers with the highest and the lowest Lden, beside the mean the answer leads with:
+
+| Field | Unit / type | Meaning |
+|---|---|---|
+| `receiver` | `[lat, lon]` | The receiver, 0.1 m in front of the wall and 4 m up |
+| `bearing_deg` | degrees | The wall's outward direction, clockwise from north |
+| `index` | integer | The receiver's place among the building's exposed receivers, as in `arrival.facade` |
+| `total_lden`, `total` | dB, `{ ld, le, ln, lden }` | Its levels, as the answer's `total_lden` and `total` |
+
+They are chosen among the receivers evaluated completely: every receiver of a building with up to eight, and in a larger one a draw of 8 or 16 walls by length together with the walls a quick pass over every wall finds the loudest and the quietest. Of equal levels the first receiver around the building is given.
 
 ### Nulls, silence and coverage
 

@@ -121,6 +121,12 @@ export interface FacadeReceiver {
   receiver: [number, number]
 }
 
+/** A façade receiver with its own levels: a building's most or least exposed. */
+export interface ExposedFacade extends FacadeReceiver {
+  total_lden: Level
+  total: PeriodLevels
+}
+
 /** A click inside a building answers as the wall-length-weighted mean of every exposed façade
  *  receiver. */
 export interface BuildingAnswer {
@@ -128,6 +134,10 @@ export interface BuildingAnswer {
   height_m: number
   /** Exposed façade receivers averaged (0 when the building has no exposed façade). */
   facade_receivers: number
+  /** The receivers of the highest and the lowest Lden (the final update's, when the building has
+   *  an exposed façade): the END assesses a dwelling at its most exposed façade. */
+  most_exposed?: ExposedFacade
+  least_exposed?: ExposedFacade
   [field: string]: unknown
 }
 

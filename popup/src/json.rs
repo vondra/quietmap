@@ -1,8 +1,10 @@
 //! One streamed click update as JSON: levels, precise shares, source records and read statistics.
 
+use crate::building::{ExposedFacade, Facade};
 use crate::update::Update;
 use physics::bands::{PERIODS, lden_energy};
 use serde_json::{Map, Value, json};
+use tiles::geo::LocalFrame;
 use tiles::sources::Layer;
 
 /// A level rounded to 0.1 dB, `null` for silence.
@@ -133,6 +135,27 @@ fn aircraft_events(cell: &tiles::aircraft_events::EventCell) -> Value {
         }),
         "helicopters_per_day": per_day(cell.helicopters_per_day),
     })
+}
+
+/// A façade receiver: [lat, lon] 0.1 m in front of its wall, the wall's outward bearing and the
+/// receiver's index among the building's exposed ones.
+fn facade_receiver(frame: &LocalFrame, facade: &Facade) -> Value {
+    let (lat, lon) = frame.to_mercator(facade.position).to_degrees();
+    json!({
+        "receiver": [(lat * 1e7).round() / 1e7, (lon * 1e7).round() / 1e7],
+        "bearing_deg": facade.outward_bearing_deg.round(),
+        "index": facade.index,
+    })
+}
+
+/// A façade receiver with its own levels, named as the click's are.
+fn exposed_facade(frame: &LocalFrame, exposed: &ExposedFacade) -> Value {
+    let mut levels = Map::new();
+    periods(&mut levels, &exposed.energy);
+    let mut object = facade_receiver(frame, &exposed.facade);
+    object["total_lden"] = levels["lden"].clone();
+    object["total"] = Value::Object(levels);
+    object
 }
 
 pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
@@ -405,11 +428,16 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         "center": [update.lat, update.lon],
         "elevation_m": ((update.receiver_altitude_m - crate::answer::RECEIVER_HEIGHT_M) * 10.0).round() / 10.0,
         "building": update.building.map(|click| {
-            json!({
+            let mut building = json!({
                 "id": format!("{:016x}", click.footprint_id),
                 "height_m": (click.height_m * 10.0).round() / 10.0,
                 "facade_receivers": click.receivers,
-            })
+            });
+            if let Some(exposure) = &update.facade_exposure {
+                building["most_exposed"] = exposed_facade(&update.frame, &exposure.most);
+                building["least_exposed"] = exposed_facade(&update.frame, &exposure.least);
+            }
+            building
         }),
         "reflection_db": update.reflection_db,
         // The place's weather (final update): the percent of each period the weather bends sound
@@ -502,13 +530,8 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
                 }))
                 .collect::<Vec<_>>(),
         });
-        if let Some(facade) = arrival.facade {
-            let (lat, lon) = update.frame.to_mercator(facade.position).to_degrees();
-            arrival_json["facade"] = json!({
-                "receiver": [(lat * 1e7).round() / 1e7, (lon * 1e7).round() / 1e7],
-                "bearing_deg": facade.outward_bearing_deg.round(),
-                "index": facade.index,
-            });
+        if let Some(facade) = &arrival.facade {
+            arrival_json["facade"] = facade_receiver(&update.frame, facade);
         }
         line["arrival"] = arrival_json;
     }

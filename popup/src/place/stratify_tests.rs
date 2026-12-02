@@ -29,6 +29,7 @@ fn test_pilot(total_nden: f64, aircraft_amount: f64, groups: &[(u64, f64)]) -> W
             .collect(),
         aircraft_amount,
         rest_amount: 0.0,
+        lden_energy: 0.0,
     }
 }
 
@@ -55,6 +56,7 @@ fn test_wall(
             .collect(),
         aircraft_share,
         rest_share: 0.0,
+        energy: [0.0; PERIODS],
     }
 }
 
@@ -197,6 +199,7 @@ fn energy_clamping_runs_once_and_refinement_watches_aircraft_and_sixth_challenge
         vec![p0, p1, p2],
         Vec::new(),
         completed,
+        BTreeMap::new(),
     );
     let energy_after = reduced.energy_override[&1][0];
     assert!(

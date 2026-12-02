@@ -5,6 +5,7 @@
 use crate::aircraft::FlightPasses;
 use crate::aircraft::boxes::FLIGHT_KINDS;
 use crate::aircraft::flights::LoudFlight;
+use crate::building::{ExposedFacade, FacadeExposure};
 use crate::candidates::Attributes;
 use crate::evaluate::Receiver;
 use crate::loudness::Loudness;
@@ -40,6 +41,8 @@ pub(crate) struct FinalPlace {
     pub rest_share: Option<f64>,
     pub aircraft_kinds: Option<[f64; 5]>,
     pub layers: Vec<LayerAnswer>,
+    /// A building's most and least exposed façade receivers (the final update's).
+    pub facade_exposure: Option<FacadeExposure>,
 }
 
 /// Sums shares for group keys absent from `merged` in deterministic `BTreeMap` order so
@@ -92,6 +95,7 @@ pub(crate) fn partial_place(layers: &[PlaceLayer], place: &Place) -> FinalPlace 
         rest_share: None,
         aircraft_kinds: None,
         layers: layer_answers,
+        facade_exposure: None,
     }
 }
 
@@ -293,6 +297,12 @@ pub(crate) fn finalize_place(
     }
     kinds_avg[4] = lden_energy(&airport_ground_mean);
 
+    let complete_facades: Vec<ExposedFacade> = (reduced.complete_energies.iter())
+        .filter_map(|(&rx, &energy)| {
+            let facade = place.receivers[rx].facade?;
+            Some(ExposedFacade { facade, energy })
+        })
+        .collect();
     Ok(FinalPlace {
         percentiles: Some(reduced.percentiles),
         loudness: Some(reduced.loudness),
@@ -300,6 +310,7 @@ pub(crate) fn finalize_place(
         rest_share: Some(rest_share),
         aircraft_kinds: Some(kinds_avg),
         layers: layer_answers,
+        facade_exposure: FacadeExposure::of(&complete_facades),
     })
 }
 

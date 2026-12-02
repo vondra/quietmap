@@ -198,6 +198,10 @@ stay. When one map record groups separate buildings, each has its own façades, 
 courtyard walls, and keeps any other building's emission. A building with no exposed façade gets no
 building level. No indoor attenuation is applied.
 
+The END assesses a dwelling at its building's most exposed façade. The map and the popup show the
+façades' mean; the popup's level opens to the most and the least exposed façade, and the
+[API](/about/api#building-and-point-answers) gives both façade points with their levels.
+
 Every click also shows **Surroundings (200 m)**: the outdoor noise within 200 m of the clicked point
 — or of the building's boundary, courtyards included — with all buildings masked out, weighted more
 heavily close by and falling linearly to zero at 200 m. A building with no exposed façade still
@@ -227,6 +231,11 @@ shows its surroundings. **Surroundings (200 m)** in the layers puts the same num
   aggregated linear energy), merged across all receivers before cutting to 30 rows. Because
   propagation paths differ between walls, a building row has no averaged sound path; opening its
   **Segments** evaluates that source at the single named wall where it is loudest.
+- **Most and least exposed façades:** The receivers with the highest and the lowest Lden among
+  those evaluated completely: every receiver of a small building; in a larger one the walls drawn
+  above and the pilot's loudest and quietest walls, completed too where the draw missed them (in 16
+  buildings measured, the pilot alone read a quiet wall up to 4 dB low and the draw alone missed
+  the quietest wall by up to 10 dB). Of equal levels the first receiver around the building counts.
 - **Surroundings (200 m):** Read from the served outdoor noise map tiles matching the requested
   year. Cells whose centre lies inside any mapped building are dropped. Each remaining outdoor cell
   is placed into one of twenty 10 m rings by its distance to the point or to the building's boundary

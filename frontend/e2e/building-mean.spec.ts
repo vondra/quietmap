@@ -1,8 +1,9 @@
 // Building façade mean, 200 m outdoor surroundings (desktop and 96 px collapsed phone peek),
-// opened-row loudest wall, 0-exposed-façade surroundings retention, and the new API / transition
-// About pages.
-import { expect, test } from '@playwright/test'
+// opened-row loudest wall, 0-exposed-façade surroundings retention, the most and least exposed
+// façades in the level's detail (desktop and phone), and the new API / transition About pages.
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { computedPiece, popupUpdate, roadContributor } from './answers'
+import type { BuildingAnswer, ExposedFacade } from '../src/types/noise'
 import {
   PHONE,
   POINT,
@@ -135,3 +136,66 @@ test.describe('phone peek', () => {
     expect(surrBox!.y + surrBox!.height).toBeLessThanOrEqual(scrollBox!.y + scrollBox!.height + 1)
   })
 })
+
+/** A façade receiver of `lden`, facing `bearing_deg`. */
+function exposedFacade(lden: number, bearing_deg: number, index: number): ExposedFacade {
+  return {
+    receiver: [POINT.lat, POINT.lng], bearing_deg, index,
+    total_lden: lden, total: { ld: lden - 1.5, le: lden - 6, ln: lden - 8, lden },
+  }
+}
+
+for (const device of ['desktop', 'phone'] as const) {
+  test.describe(`${device} façade extremes`, () => {
+    if (device === 'phone') test.use(PHONE)
+
+    /** Clicks the map and answers with `building`; returns the popup and its level. */
+    async function answerBuilding(page: Page, building: BuildingAnswer) {
+      await installHermeticMap(page, POINT)
+      await page.goto(mapUrl(POINT))
+      const { x, y } = await canvasCenter(page)
+      if (device === 'phone') await page.touchscreen.tap(x, y + 140)
+      else await page.mouse.click(x, y)
+      await expect.poll(() => popupRequests(page)).toHaveLength(1)
+      const [clicked] = await popupRequests(page)
+      await sendPopupLine(page, popupUpdate(1, false, clicked.lat, clicked.lng, 62.4, building))
+      await endPopup(page)
+      const popup = page.locator('[data-testid="detail-popup"]:visible')
+      const level = popup.getByTestId('noise-badge').getByText('15', { exact: true })
+      await expect(level).toBeVisible()
+      return { popup, level }
+    }
+
+    async function openDetail(level: Locator) {
+      if (device === 'phone') await level.tap()
+      else await level.hover()
+    }
+
+    test('the level opens to the most and least exposed façades, never shown in the first view', async ({ page }, info) => {
+      const { popup, level } = await answerBuilding(page, {
+        id: '00fd00b300053ace', height_m: 17, facade_receivers: 25,
+        most_exposed: exposedFacade(68.7, 39, 14), least_exposed: exposedFacade(47.5, 238, 22),
+      })
+      await expect(popup).not.toContainText('exposed')
+      await expect(page.getByRole('tooltip')).toHaveCount(0)
+      await page.screenshot({ path: info.outputPath(`facades-first-view-${device}.png`) })
+
+      await openDetail(level)
+      const tooltip = page.getByRole('tooltip')
+      await expect(tooltip).toContainText('Most exposed façade 68.7 dB · least 47.5 dB Lden')
+      const bounds = await tooltip.boundingBox()
+      const viewport = page.viewportSize()!
+      expect(bounds!.x).toBeGreaterThanOrEqual(0)
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width)
+      await page.screenshot({ path: info.outputPath(`facades-detail-${device}.png`) })
+    })
+
+    test('an answer without the façade extremes opens to no façade line', async ({ page }) => {
+      const { level } = await answerBuilding(page, { id: '00fd00b300053ace', height_m: 17, facade_receivers: 25 })
+      await openDetail(level)
+      const tooltip = page.getByRole('tooltip')
+      await expect(tooltip).toContainText('How loud the place sounds')
+      await expect(tooltip).not.toContainText('exposed')
+    })
+  })
+}

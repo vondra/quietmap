@@ -1,7 +1,7 @@
 // The click's level, source list and detailed calculation, redrawn on every streamed update.
 import { lazy, Suspense, useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { paletteHex } from '../lib/heatmap-palette'
-import { fmtSone, wholePercents } from '../utils/formatters'
+import { fmtDbValue, fmtSone, wholePercents } from '../utils/formatters'
 import { HoverText } from './ui/info-tip'
 import { restSources, shownRows, type HiddenRow } from './noise/rest'
 import { Chevron } from './noise/shared'
@@ -121,6 +121,12 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
   const headline = lden
     ? { value: data.total_lden, text: (db: number) => db.toFixed(1), unit: ' dB', name: ' Lden', tooltip: LDEN_SHARE_TOOLTIP }
     : { value: sone, text: fmtSone, unit: ' sone', name: ' Nden', tooltip: NDEN_SHARE_TOOLTIP }
+  // A building's level is its façades' mean; the END's most exposed façade and the quiet side are
+  // for those who look closer, so only the level's detail names them (in Lden, all the answer has).
+  const [most, least] = [data.building?.most_exposed, data.building?.least_exposed]
+  const facades = most && least
+    ? `\n\nMost exposed façade ${fmtDbValue(most.total_lden)} dB · least ${fmtDbValue(least.total_lden)} dB Lden`
+    : ''
 
   return (
     <div data-testid="detail-popup" role="dialog" className="px-2.5 pt-1 pb-2" onClick={(e) => e.stopPropagation()}>
@@ -131,7 +137,7 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
               <span className="inline-block size-2.5 rounded-full self-center" style={{ background: headline.value != null ? paletteHex(metric, headline.value) : 'transparent' }} aria-hidden="true" />
               {headline.value != null
                 ? (
-                  <HoverText title={headline.tooltip}>
+                  <HoverText title={headline.tooltip + facades}>
                     <span className="text-2xl font-bold">{headline.text(headline.value)}</span>
                     <span className="text-sm font-medium">{headline.unit}</span>
                     <span className="text-xs font-medium text-muted-foreground">{headline.name}</span>

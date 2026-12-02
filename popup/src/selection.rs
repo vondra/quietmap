@@ -193,6 +193,11 @@ impl LayerSelection {
     }
 }
 
+/// The answer of every layer of `selections` together, per period.
+pub fn total_energy(selections: &[LayerSelection]) -> [f64; PERIODS] {
+    std::array::from_fn(|p| selections.iter().map(|s| s.answer_energy()[p]).sum::<f64>())
+}
+
 /// Keeps the [`CONTRIBUTOR_PIECES`] loudest pieces, loudest first.
 pub fn loudest_pieces(pieces: &mut Vec<([[f64; 2]; 2], f64)>) {
     pieces.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0[0][0].total_cmp(&b.0[0][0])));

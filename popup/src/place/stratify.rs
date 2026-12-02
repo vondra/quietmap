@@ -2,6 +2,7 @@
 //! (`8 -> 16` complete walls via `place::stratify_plan`) and pilot-corrected building percentiles.
 
 use crate::aircraft::FlightPasses;
+use crate::building::loudest_and_quietest;
 use crate::candidates::{Attributes, DisplayRef};
 use crate::distribution::Distribution;
 use crate::evaluate::Receiver;
@@ -16,13 +17,15 @@ use crate::place::select::PlaceLayer;
 use crate::place::stratify_plan::{
     StratumPlan, build_row_map, needs_refinement, nested_systematic_plan,
 };
-use crate::place::walls::PreparedRetained;
+use crate::place::walls::{PilotRays, PreparedRetained};
+use crate::selection::total_energy;
 use physics::bands::PERIODS;
 use rayon::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Runs the `PILOT_RESOLUTION` pilot at all `M` walls plus nested `8 -> 16` length-systematic
-/// perimeter-stratified complete walls with paired-difference correction in deterministic order.
+/// perimeter-stratified complete walls with paired-difference correction in deterministic order,
+/// and completes the pilot's loudest and quietest walls for the building's façade extremes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn stratified_estimate(
     layers: &[PlaceLayer],
@@ -64,10 +67,26 @@ pub(crate) fn stratified_estimate(
         cache,
         &keep_rays,
     )?;
+    let complete_wall = |rx: usize, cached_rays: Option<&PilotRays>, parallel_rays: bool| {
+        complete_wall_selections(
+            layers,
+            prepared,
+            wall_active,
+            wall_primary,
+            place,
+            &receivers[rx],
+            rx,
+            flight_energy[rx],
+            attributes,
+            seed,
+            cached_rays,
+            parallel_rays,
+        )
+    };
     let mut completed: BTreeMap<usize, WallFinal> = BTreeMap::new();
     let mut evaluate_missing =
         |plan: &[StratumPlan], completed: &mut BTreeMap<usize, WallFinal>| -> Result<(), String> {
-            let todo: Vec<(usize, Option<crate::place::walls::PilotRays>)> = plan
+            let todo: Vec<(usize, Option<PilotRays>)> = plan
                 .iter()
                 .flat_map(|stratum| stratum.picks.iter().copied())
                 .filter(|rx| !completed.contains_key(rx))
@@ -82,20 +101,7 @@ pub(crate) fn stratified_estimate(
             let evaluated: Vec<WallFinal> = todo
                 .into_par_iter()
                 .map(|(rx, cached_rays)| -> Result<WallFinal, String> {
-                    let selections = complete_wall_selections(
-                        layers,
-                        prepared,
-                        wall_active,
-                        wall_primary,
-                        place,
-                        &receivers[rx],
-                        rx,
-                        flight_energy[rx],
-                        attributes,
-                        seed,
-                        cached_rays.as_ref(),
-                        parallel_rays,
-                    )?;
+                    let selections = complete_wall(rx, cached_rays.as_ref(), parallel_rays)?;
                     finish_wall(
                         rx,
                         selections,
@@ -121,6 +127,30 @@ pub(crate) fn stratified_estimate(
         }
     }
 
+    // The most and least exposed façades are read at complete walls: the pilot's loudest and
+    // quietest walls are completed too where the sample missed them, outside the estimate.
+    let mut complete_energies: BTreeMap<usize, [f64; PERIODS]> = completed
+        .values()
+        .map(|wall| (wall.rx, wall.energy))
+        .collect();
+    let pilot_levels = pilots.iter().map(|pilot| pilot.lden_energy).enumerate();
+    if let Some((loudest, quietest)) = loudest_and_quietest(pilot_levels) {
+        let todo: Vec<(usize, Option<PilotRays>)> = BTreeSet::from([loudest, quietest])
+            .into_iter()
+            .filter(|rx| !completed.contains_key(rx))
+            .map(|rx| (rx, pilot_rays[rx].take()))
+            .collect();
+        let parallel_rays = todo.len() < 4;
+        let extremes: Vec<(usize, [f64; PERIODS])> = todo
+            .into_par_iter()
+            .map(|(rx, cached_rays)| -> Result<_, String> {
+                let selections = complete_wall(rx, cached_rays.as_ref(), parallel_rays)?;
+                Ok((rx, total_energy(&selections)))
+            })
+            .collect::<Result<_, _>>()?;
+        complete_energies.extend(extremes);
+    }
+
     let layer_heard: [bool; 6] =
         std::array::from_fn(|layer_idx| layer_energies[layer_idx].iter().any(|&v| v > 0.0));
 
@@ -131,6 +161,7 @@ pub(crate) fn stratified_estimate(
         pilots,
         pilot_layer_curves,
         completed,
+        complete_energies,
     ))
 }
 
@@ -143,6 +174,7 @@ fn combine_stratified(
     pilots: Vec<WallPilot>,
     pilot_layer_curves: Vec<(tiles::sources::Layer, [crate::loudness::Curve; PERIODS])>,
     completed: BTreeMap<usize, WallFinal>,
+    complete_energies: BTreeMap<usize, [f64; PERIODS]>,
 ) -> ReducedBuilding {
     let mut nden_sone: f64 = weights
         .iter()
@@ -315,6 +347,7 @@ fn combine_stratified(
         pilot_contributors: pilot_contributors_map.into_values().collect(),
         wall_weights,
         energy_override: group_energy_map,
+        complete_energies,
     }
 }
 
