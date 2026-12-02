@@ -4,8 +4,10 @@
 // which the WAV states (wav.ts). Audio starts only in a tap, so the recording's context is made and
 // resumed in the tap that asks for it; a browser that still holds it back gets one more tap. A
 // microphone the phone still holds for a moment (an iPhone's camera, after a photo) is asked again for
-// about 3 s before the visitor is told. The length is the samples taken, never a timer, and the take
-// lasts while the page is seen: hidden, interrupted or without its microphone, it ends with what it has.
+// about 3 s before the visitor is told. The take's time is its first sound's, its length the samples
+// taken, never a timer, and it lasts while the page is seen: hidden, interrupted or without its
+// microphone, it ends with what it has. A take whose first seconds carry no sound at all (an input that
+// gives zeros, as a Bluetooth headset's may) ends with nothing, as a paused microphone's does.
 import workletUrl from './recorder-worklet.ts?worker&url'
 import { RECORDING_SAMPLES_MAX, pcm16, wavFile } from './wav.ts'
 
@@ -16,6 +18,13 @@ const MICROPHONE = { echoCancellation: false, noiseSuppression: false, autoGainC
  *  may use the microphone; asked again after these pauses, about 3 s in all, it comes. */
 const MICROPHONE_HELD = ['NotReadableError', 'AbortError', 'NotAllowedError']
 const MICROPHONE_ASKED_AGAIN_AFTER_MS = [500, 1000, 1500]
+/** A take whose first NO_SOUND_CHECKED_S are quieter than NO_SOUND_DBFS (their RMS against full scale)
+ *  holds no microphone's sound: a phone's microphone hisses at about -90 dBFS A-weighted, more
+ *  unweighted, while an input that gives nothing gives zeros or their rounding (a Bluetooth headset's on
+ *  a Pixel: -115 dBFS; 16-bit rounding alone, -101). */
+const NO_SOUND_DBFS = -100
+const NO_SOUND_CHECKED_S = 2
+const NO_SOUND = "No sound arrives from the microphone. Turn Bluetooth off, or choose the phone's own microphone, and record again."
 /** Raised when what a take keeps, or how, changes. */
 const RECORDER_VERSION = 1
 
@@ -27,6 +36,8 @@ type TakeEnd = 'stopped' | 'limit' | 'hidden' | 'interrupted' | 'microphone'
 export interface Take {
   wav: Blob
   durationS: number
+  /** When its first sound was taken (ms), not when it was asked for: a permission's dialog may take a minute. */
+  takenAt: number
   /** How it was recorded, for levels computed later: the browser, the screen, the microphone, the
    *  processing asked and the settings the browser reports (a missing one unknown), why it ended. */
   details: Record<string, unknown>
@@ -60,6 +71,9 @@ async function openMicrophone(ended: () => boolean, pauses = MICROPHONE_ASKED_AG
   }
 }
 
+/** The power of samples whose squares sum to `squares` over `count`, against full scale (dBFS). */
+const dbfs = (squares: number, count: number) => 10 * Math.log10(squares / count)
+
 /** The phone's model and system version where the browser tells them (Chrome on Android); an
  *  iPhone never does. */
 async function device(): Promise<Record<string, unknown> | null> {
@@ -67,10 +81,11 @@ async function device(): Promise<Record<string, unknown> | null> {
   return data ? data.getHighEntropyValues(['model', 'platformVersion']).catch(() => null) : null
 }
 
-/** Starts a recording, in the tap that asked for it. `onPhase` hears its phase and each second taken;
- *  `onEnd` gets the take, or null and what went wrong when nothing was taken. */
+/** Starts a recording, in the tap that asked for it. `onPhase` hears its phase, the seconds taken and the
+ *  level to show (dBFS, null before any sound came); `onEnd` gets the take, or null and what went wrong
+ *  when nothing was taken. */
 export function startRecording(
-  onPhase: (phase: RecordingPhase, seconds: number) => void,
+  onPhase: (phase: RecordingPhase, seconds: number, level: number | null) => void,
   onEnd: (take: Take | null, problem?: string) => void,
 ): Recorder {
   const context = new AudioContext()
@@ -78,6 +93,12 @@ export function startRecording(
   const rate = context.sampleRate
   const blocks: Int16Array<ArrayBuffer>[] = []
   let taken = 0
+  let takenAt: number | null = null
+  /** The levels of the last second's tenths, of which the loudest is shown: a single tenth flickers, and
+   *  a short sound between two would not show. */
+  const recentLevels: number[] = []
+  /** The squares of the samples of the first NO_SOUND_CHECKED_S, until they are judged. */
+  let squaresAtStart: number | null = 0
   let phase: RecordingPhase = 'asking'
   let stream: MediaStream | null = null
   // The graph's nodes, held here: a browser may collect a source no one holds, and its sound stops.
@@ -99,7 +120,7 @@ export function startRecording(
     if (ended) void lock.release()
     else wakeLock = lock
   }).catch(() => {})
-  const show = () => onPhase(phase, Math.floor(taken / rate))
+  const show = () => onPhase(phase, Math.floor(taken / rate), recentLevels.length ? Math.max(...recentLevels) : null)
 
   const hidden = () => {
     if (document.visibilityState === 'hidden') end('hidden')
@@ -119,7 +140,7 @@ export function startRecording(
     if (why === null || taken === 0) return onEnd(null, problem)
     const wav = wavFile(blocks, rate)
     blocks.length = 0
-    onEnd({ wav, durationS: taken / rate, details: { ...details, endedAt: new Date().toISOString(), ended: why } })
+    onEnd({ wav, durationS: taken / rate, takenAt: takenAt ?? Date.now(), details: { ...details, endedAt: new Date().toISOString(), ended: why } })
   }
 
   function begin() {
@@ -132,12 +153,22 @@ export function startRecording(
   // 48 kHz), and is kept then.
   function keep(samples: Float32Array) {
     if (ended) return
+    takenAt ??= Math.round(Date.now() - samples.length / rate * 1000)
     const kept = samples.subarray(0, RECORDING_SAMPLES_MAX - taken)
-    const second = Math.floor(taken / rate)
+    const squares = kept.reduce((sum, sample) => sum + sample * sample, 0)
+    recentLevels.push(dbfs(squares, kept.length))
+    if (recentLevels.length > 10) recentLevels.shift()
     blocks.push(pcm16(kept))
     taken += kept.length
+    if (squaresAtStart !== null) {
+      squaresAtStart += squares
+      if (taken >= NO_SOUND_CHECKED_S * rate) {
+        if (dbfs(squaresAtStart, taken) < NO_SOUND_DBFS) return end(null, NO_SOUND)
+        squaresAtStart = null
+      }
+    }
     if (taken >= RECORDING_SAMPLES_MAX) end('limit')
-    else if (Math.floor(taken / rate) !== second) show()
+    else show()
   }
 
   void (async () => {

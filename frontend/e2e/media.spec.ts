@@ -1,8 +1,9 @@
 // Recordings and photos of a place in a real browser with Chromium's fake microphone, the server
 // mocked: on a phone the open place's row under the search field carries the microphone, which says how
 // to record and starts at its OK, asking a microphone the camera still holds again until it comes, else
-// telling to try again in a moment; the take runs until Stop and goes to the account as the WAV the
-// server takes, under an id of its own, with the place and how it was recorded; one the server did not
+// telling to try again in a moment; the take shows its level, runs until Stop and goes to the account as
+// the WAV the server takes, under an id of its own, with the place, the time of its first sound and how
+// it was recorded, unless its first seconds carry no sound; one the server did not
 // keep waits in the browser, through a reload, plays from the page, and is sent again under the same id,
 // by itself or at a tap, then listed, and a tap plays it from the server. A photo is drawn again as a
 // JPEG at most 2048 pixels a side without the camera's EXIF and kept. Signed out, or on a desktop without touch, the place has no
@@ -66,6 +67,9 @@ test('a recording at the open place goes to the account as a WAV; one not kept w
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
   await media.getByRole('button', { name: 'OK, record' }).tap()
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+  // The fake microphone's beep shows on the level's bar.
+  await expect.poll(async () => Number(await media.getByRole('meter', { name: 'Sound level' }).getAttribute('aria-valuenow'))).toBeGreaterThan(-60)
+  await page.screenshot({ path: test.info().outputPath('recording-level.png') })
   // The page's clock held, so that the tap, not the pause, sends it again.
   await page.clock.pauseAt(Date.now() + 1000)
   await media.getByRole('button', { name: 'Stop' }).tap()
@@ -182,6 +186,48 @@ test('a photo is drawn again as a JPEG without the EXIF that held its position, 
   expect(photo.body.subarray(0, 2).toString('hex')).toBe('ffd8')
   expect(photo.body.indexOf('Exif')).toBe(-1)
   expect(photo.about.details).toMatchObject({ width: 16, height: 12 })
+})
+
+test('a microphone that gives no sound, a Bluetooth headset\'s, ends the take with what to do, and nothing is sent', async ({ page }) => {
+  // An input of zeros: an audio graph's output with nothing playing into it.
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream
+  })
+  const { sent } = await signedInMap(page)
+  const row = await openPoint(page)
+  const media = page.getByTestId('place-media')
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  await media.getByRole('button', { name: 'OK, record' }).tap()
+  await expect(media.getByRole('alert')).toHaveText("No sound arrives from the microphone. Turn Bluetooth off, or choose the phone's own microphone, and record again.")
+  await expect(media.getByTestId('recording-time')).toHaveCount(0)
+  await page.screenshot({ path: test.info().outputPath('no-sound.png') })
+  expect(sent).toHaveLength(0)
+})
+
+test('a take\'s time is its first sound\'s, not the tap before a minute of the permission\'s dialog', async ({ page }) => {
+  // The dialog that asks for the microphone, answered after 70 s of the page's clock.
+  await page.addInitScript(() => {
+    const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      await new Promise(resolve => setTimeout(resolve, 70_000))
+      return ask(constraints)
+    }
+  })
+  const { sent } = await signedInMap(page)
+  await page.clock.install()
+  const row = await openPoint(page)
+  const media = page.getByTestId('place-media')
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  const tapped = await page.evaluate(() => Date.now())
+  await media.getByRole('button', { name: 'OK, record' }).tap()
+  await page.clock.fastForward(70_000)
+  await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+  const stopped = await page.evaluate(() => Date.now())
+  await media.getByRole('button', { name: 'Stop' }).tap()
+  await expect(media.getByTestId('media-item')).toHaveCount(1)
+  // At least a second of sound was taken before the clock read 0:01.
+  expect(sent[0].about.takenAt).toBeGreaterThanOrEqual(tapped + 70_000)
+  expect(sent[0].about.takenAt).toBeLessThanOrEqual(stopped - 900)
 })
 
 test('a 12-megapixel phone photo is sent at most 2048 pixels a side', async ({ page }) => {

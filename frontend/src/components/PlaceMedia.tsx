@@ -2,7 +2,7 @@
 // the search field. On a touch screen, where a visitor stands at the place, the row carries a microphone
 // and a camera (MediaButtons; a desktop has neither). The microphone first says in two sentences how to
 // record, and its OK starts the take, which runs until Stop. Under the row (PlaceMedia): that, the take
-// while it runs, what is on its way, waits to be sent or was refused, and the place's items, each opened
+// while it runs with its level, what is on its way, waits to be sent or was refused, and the place's items, each opened
 // by a tap to play or look at, from the page until the account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Camera, CircleStop, Clock, Image as ImageIcon, LoaderCircle, Mic, Play, X } from 'lucide-react'
@@ -12,6 +12,10 @@ import { samePlace } from '../lib/place-rules'
 import { BUTTON, ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
 const CHIP = 'flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-sm hover:bg-accent'
+
+/** The live level's bar spans these dBFS: a phone's microphone hisses near the bottom, a loud street
+ *  fills it. */
+const LEVEL_SHOWN_DBFS = { from: -90, to: -20 }
 
 /** m:ss */
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`
@@ -45,6 +49,17 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
         }}
       />
     </div>
+  )
+}
+
+/** The take's level as a bar of fixed width, so that nothing moves as it changes. */
+function SoundLevel({ level }: { level: number | null }) {
+  const { from, to } = LEVEL_SHOWN_DBFS
+  const shown = Math.max(from, Math.min(to, level ?? from))
+  return (
+    <span role="meter" aria-label="Sound level" aria-valuemin={from} aria-valuemax={to} aria-valuenow={Math.round(shown)} className="h-1.5 w-16 overflow-hidden rounded-full bg-border">
+      <span className="block h-full bg-foreground" style={{ width: `${(shown - from) / (to - from) * 100}%` }} />
+    </span>
   )
 }
 
@@ -108,6 +123,7 @@ export default function PlaceMedia({ media }: { media: MediaKeeper }) {
             <span data-testid="recording-time" className="flex flex-1 items-center gap-2 font-medium text-foreground tabular-nums">
               <span className="size-2.5 animate-pulse rounded-full bg-red-600" aria-hidden="true" />
               {clock(recording.seconds)}
+              <SoundLevel level={recording.level} />
             </span>
           )}
           <button className={PRIMARY_BUTTON} onClick={media.stopRecording}>

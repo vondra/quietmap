@@ -38,7 +38,8 @@ export interface MediaShown {
   items: MediaItem[] | null
   /** Recordings and photos not yet kept, of every place and account. */
   pending: Pending[]
-  recording: { phase: RecordingPhase, seconds: number } | null
+  /** The take while it runs: its phase, seconds taken and the level shown (dBFS, recorder.ts). */
+  recording: { phase: RecordingPhase, seconds: number, level: number | null } | null
   /** What went wrong with the last recording or photo before it could be sent. */
   problem: string | null
   /** How to record is shown, its OK starting the take. */
@@ -157,12 +158,11 @@ export function createMediaKeeper(start: typeof startRecording) {
     record() {
       if (recorder || !shown.account || !shown.place) return
       const at = { account: shown.account, place: shown.place }
-      const takenAt = Date.now()
       show({ problem: null, asking: false })
-      recorder = start((phase, seconds) => show({ recording: { phase, seconds } }), (take: Take | null, problem?: string) => {
+      recorder = start((phase, seconds, level) => show({ recording: { phase, seconds, level } }), (take: Take | null, problem?: string) => {
         recorder = null
         show({ recording: null, problem: problem ?? null })
-        if (take) queueUpload(at, { kind: 'sound', takenAt, body: take.wav, durationS: take.durationS, details: take.details })
+        if (take) queueUpload(at, { kind: 'sound', takenAt: take.takenAt, body: take.wav, durationS: take.durationS, details: take.details })
       })
     },
     stopRecording: () => recorder?.stop(),
