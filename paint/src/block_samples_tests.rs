@@ -278,17 +278,56 @@ fn a_road_across_open_ground_is_blended_by_its_free_field() {
     assert!(off[0][2] <= 4 && off[1][2] <= 4, "{off:?}");
 }
 
-/// An open block's corner blend anchors stand on the block boundary (`[base, base + b]`), so its
-/// screening-edge check covers the half-pixel strip outside the outer pixel centres; a patch's
-/// anchors stand on its pixel centres (`[x0 + 0.5, x1 + 0.5]`), without the retired 1-pixel halo.
+/// A house in the half pixel between a block's corners and its outer pixels' centres, clear of
+/// the corners themselves: it stands between the corners and the block's pixels, so the block is
+/// not blended from its corners, though no edge of it lies among the block's pixel centres (a
+/// block checked only among them was blended across the house). The block beside it, whose
+/// corners the house is not within, stays free, as does the one the house would be in were
+/// columns taken for rows; a patch, whose lattice stands on pixel centres, is free of it too.
 #[test]
-fn block_and_patch_edge_rectangles_match_their_anchors() {
-    let (block_low, block_high) = block_edge_rect(32, 48, 16);
-    assert_eq!((block_low, block_high), ([32.0, 48.0], [48.0, 64.0]));
-    // Half-pixel strip beside the corner lies inside the block's check.
-    assert!(32.25 >= block_low[0] && 47.75 <= block_high[0]);
-    let (patch_low, patch_high) = patch_edge_rect(32, 48, [4, 4], [8, 8]);
-    assert_eq!((patch_low, patch_high), ([36.5, 52.5], [40.5, 56.5]));
-    // A wall just outside the patch's pixel centres (inside the retired 1-pixel halo) is excluded.
-    assert!(36.25 < patch_low[0] && 40.75 > patch_high[0]);
+fn a_wall_between_a_blocks_corners_and_its_pixels_keeps_the_block_from_its_corners_blend() {
+    use crate::square::Files;
+    use physics::weather::{COLUMNS, ROWS, WeatherNode, WeatherTable, encode as encode_weather};
+    use tiles::obstacles::{EnvelopeClass, Outline, OutlineKind, encode as encode_obstacles};
+
+    let tile = tiles::geo::TileId { x: 2212, y: 1387 };
+    let grid = Grid {
+        pixels: 64,
+        block: 8,
+        hum_spacing: 16,
+    };
+    // A pixel is 512 steps and the square's middle the corner of pixel 32, 32: the house lies a
+    // fifth to two fifths of a pixel east of the line between the blocks 27 and 28 (the fourth
+    // and fifth of the fourth row of eight), two to three pixels north of their southern corners.
+    let house = Outline {
+        footprint_id: 42,
+        kind: OutlineKind::Exterior,
+        envelope: EnvelopeClass::Residential,
+        height_m: 8.0,
+        // Tile steps count south from the middle.
+        vertices: vec![
+            [100, -1500],
+            [200, -1500],
+            [200, -1000],
+            [100, -1000],
+            [100, -1500],
+        ],
+    };
+    let root = tempfile::tempdir().unwrap();
+    let year = root.path().join("2026");
+    std::fs::create_dir(&year).unwrap();
+    let weather_bytes = encode_weather(&vec![WeatherNode::default(); ROWS * COLUMNS]);
+    std::fs::write(year.join("weather"), &weather_bytes).unwrap();
+    tiles::mark_year_complete(&year, br#"{"year":"2026","as_of":"2027-01-01"}"#, "test").unwrap();
+    let obstacles = encode_obstacles(std::slice::from_ref(&house));
+    tiles::square::write_tiles(&year, tiles::Kind::Obstacles, &[(tile, obstacles)]).unwrap();
+    let weather = WeatherTable::parse(&weather_bytes).unwrap();
+    let release = popup::release::Release::open(root.path(), "2026").unwrap();
+    let files = Files::read(&release, tile).unwrap();
+    let square = Square::new(&weather, tile, &files).unwrap();
+    let last = grid.block - 1;
+    assert!(patch_is_edge_free(&square, grid, 28, [0, 0], [last, last]));
+    assert!(!block_is_edge_free(&square, grid, 28));
+    assert!(block_is_edge_free(&square, grid, 27));
+    assert!(block_is_edge_free(&square, grid, 35));
 }

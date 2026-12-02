@@ -129,8 +129,9 @@ impl Reaching {
     /// trace is warranted: the pixel's overall transfer shift must exceed [`DEEPER_FROM`] of its
     /// post-transfer loud ground sound (at [`DEEPER_FLOOR`] or above), and each deepened layer must
     /// itself exceed [`DEEPER_FROM`] of that layer's own post-transfer sound and reach
-    /// [`DEEPER_FLOOR`] (so a shifted railway beside a dominant road is still deepened, while an
-    /// unshifted or inaudible layer is skipped).
+    /// [`DEEPER_FLOOR`]. Past the pixel's gate a railway shifted beside a louder road is deepened
+    /// by its own measure and an unshifted or inaudible layer skipped; beside a road loud enough
+    /// that the pixel's whole sound barely moved, the shifted railway is not deepened either.
     pub fn deeper_layers(&self, traced_by_layer: [f64; LAYERS]) -> u8 {
         let left_by_layer: [f64; LAYERS] = std::array::from_fn(|layer| {
             lden_energy(&self.energy[layer].map(|corners| corners.iter().sum()))

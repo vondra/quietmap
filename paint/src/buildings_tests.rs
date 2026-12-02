@@ -48,6 +48,48 @@ fn a_building_reads_the_mean_of_its_facades_by_wall_length() {
     assert_eq!(pixels, [None, Some(level), Some(level), None, None, None]);
 }
 
+/// A house of 28 by 38 m on the map: each 28 m wall's six receivers stay in pairs, three
+/// standing for them, and each 38 m wall's eight widen to groups of three, three and two.
+/// Groups of four alone left two on a 28 m wall, and of Bamako's small houses 93.0 % within
+/// 1 phon of the click against 96.3 %; pairs alone would keep four on a 38 m wall.
+#[test]
+fn a_houses_short_walls_keep_their_receivers_in_pairs_and_its_longer_walls_widen() {
+    use tiles::obstacles::{EnvelopeClass, Outline, OutlineKind, encode as encode_obstacles};
+
+    let tile = TileId { x: 2212, y: 1387 };
+    // A step is 0.19 m there.
+    let house = Outline {
+        footprint_id: 42,
+        kind: OutlineKind::Exterior,
+        envelope: EnvelopeClass::Residential,
+        height_m: 6.0,
+        vertices: vec![[-73, -100], [73, -100], [73, 100], [-73, 100], [-73, -100]],
+    };
+    let root = tempfile::tempdir().unwrap();
+    let year = root.path().join("2026");
+    std::fs::create_dir(&year).unwrap();
+    let weather_bytes = encode_weather(&vec![WeatherNode::default(); ROWS * COLUMNS]);
+    std::fs::write(year.join("weather"), &weather_bytes).unwrap();
+    tiles::mark_year_complete(&year, br#"{"year":"2026","as_of":"2027-01-01"}"#, "test").unwrap();
+    let obstacles = encode_obstacles(std::slice::from_ref(&house));
+    write_tiles(&year, Kind::Obstacles, &[(tile, obstacles)]).unwrap();
+    let weather = WeatherTable::parse(&weather_bytes).unwrap();
+    let files = Files::read(&Release::open(root.path(), "2026").unwrap(), tile).unwrap();
+    let square = Square::new(&weather, tile, &files).unwrap();
+    let footprint = (square.obstacles.enclosing_building([0.0, 0.0]).unwrap()).unwrap();
+    let of_the_click = square.obstacles.facade_receivers(&footprint).unwrap();
+    assert_eq!(of_the_click.len(), 6 + 8 + 6 + 8);
+    let building = BuildingPixels {
+        footprint,
+        pixels: Vec::new(),
+    };
+    let on_the_map = facade_points(&square, 64, &[building]).unwrap();
+    assert_eq!(on_the_map.len(), 3 + 3 + 3 + 3);
+    let wall_on_the_map: f64 = on_the_map.iter().map(|point| point.wall_m).sum();
+    let wall_of_the_click: f64 = of_the_click.iter().map(|receiver| receiver.segment_m).sum();
+    assert!((wall_on_the_map - wall_of_the_click).abs() < 1e-9);
+}
+
 /// Differential test: an elongated rural home with a strong own `residential_house` plant at its
 /// centroid and a road facing its short east wall paints identical building pixels (Lden and Nden)
 /// to the same square with the home's own source deleted, while outdoor pixels beside the house

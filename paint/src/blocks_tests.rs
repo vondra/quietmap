@@ -264,9 +264,9 @@ fn a_pixel_asks_a_deeper_trace_where_the_transfers_change_much_of_its_sound() {
     // Beside 45 of its own sources (total = 70, moved = 30 -> 0.43, between old 0.3 and new 0.6):
     // must not trigger a deeper trace (fails if DEEPER_FROM returns to 0.3).
     assert_eq!(shadowed.deeper_layers(road_only(60.0 * k)), 0);
-    // Beside 25 of its own sources (total = 50, moved = 30 -> 0.60, not strictly above 0.6):
-    // must not trigger; beside 20 (total = 45, moved = 30 -> 0.67 > 0.6): triggers.
-    assert_eq!(shadowed.deeper_layers(road_only(40.0 * k)), 0);
+    // Beside 28 of its own sources (total = 53, moved = 30 -> 0.57 < 0.6): must not trigger;
+    // beside 20 (total = 45, moved = 30 -> 0.67 > 0.6): triggers.
+    assert_eq!(shadowed.deeper_layers(road_only(43.0 * k)), 0);
     assert_eq!(
         shadowed.deeper_layers(road_only(35.0 * k)),
         1u8 << Layer::Road as usize

@@ -57,6 +57,25 @@ impl Spread {
             }
         }
     }
+
+    /// The energy factor of [`Spread::divergence_db`] without a logarithm: with a source's power
+    /// and the receiver's gain it bounds what the source delivers before any air absorption, which
+    /// lets the map's painter leave most sources of a point without computing their full bound.
+    #[inline]
+    pub fn divergence_energy(self, distance_m: f64) -> f64 {
+        match self {
+            Spread::Line { length_m } => {
+                let d = distance_m.max(LINE_PERPENDICULAR_FLOOR_M);
+                let infinite_line = std::f64::consts::PI / d;
+                let whole_power = length_m / (d * d);
+                infinite_line.min(whole_power) / POINT_DIVERGENCE_LINEAR
+            }
+            Spread::Point => {
+                let d = distance_m.max(POINT_DISTANCE_FLOOR_M);
+                1.0 / (d * d * POINT_DIVERGENCE_LINEAR)
+            }
+        }
+    }
 }
 
 /// A-weighted linear band energies of an emission (dB per band and period, `-inf` silent): what
@@ -180,6 +199,26 @@ mod tests {
             (far - (20.0 * 5_000f64.log10() + 11.0 - 10.0 * 40f64.log10())).abs() < 0.01,
             "{far}"
         );
+    }
+
+    /// The divergence's energy is its decibels', for a point and for a line seen as its infinite
+    /// line and as its power, from under both distance floors to the ground reach's end.
+    #[test]
+    fn the_divergence_in_energy_is_the_divergence_in_decibels() {
+        for spread in [
+            Spread::Point,
+            Spread::Line { length_m: 15.0 },
+            Spread::Line { length_m: 250.0 },
+        ] {
+            for distance_m in [0.2, 0.7, 1.0, 10.0, 100.0, 500.0, 12_000.0] {
+                let ratio = spread.divergence_energy(distance_m)
+                    / energy(-spread.divergence_db(distance_m));
+                assert!(
+                    (ratio - 1.0).abs() < 1e-12,
+                    "{spread:?} at {distance_m} m: {ratio}"
+                );
+            }
+        }
     }
 
     /// A night-only source keeps its night energy (a day-only gate would drop it).

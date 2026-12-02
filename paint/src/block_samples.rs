@@ -13,9 +13,10 @@ use crate::exact::{LAYERS, Point};
 use crate::free_field::OwnSources;
 use crate::lattice_blend::Anchor;
 use crate::levels::Painted;
-use crate::paint::{PASS_BLOCKS, metres_at, rectangle_at, runs_within};
+use crate::paint::{Grid, PASS_BLOCKS, metres_at, rectangle_at, runs_within};
 use crate::points::PointPainter;
 use crate::quiet_samples::{Lattice, QuietSamples, sample_positions};
+use crate::square::Square;
 use rayon::prelude::*;
 
 /// Each block's exact samples and checked patches; rejected patches retain their other pixels,
@@ -26,33 +27,40 @@ pub(crate) struct SampledBlocks {
     pub most_source_counts: Vec<(usize, usize)>,
 }
 
-/// Pixel-grid rectangle spanned by block `at`'s four corner anchors (`[base_x, base_x + b]`),
-/// covering the half-pixel strip between the corners and the outer pixel centres.
-pub(crate) fn block_edge_rect(base_x: usize, base_y: usize, b: usize) -> ([f64; 2], [f64; 2]) {
-    (
-        [base_x as f64, base_y as f64],
-        [(base_x + b) as f64, (base_y + b) as f64],
-    )
+/// Whether no screening edge crosses the rectangle between two places of the pixel grid.
+fn is_edge_free(square: &Square, pixels: usize, low: [f64; 2], high: [f64; 2]) -> bool {
+    let (low, high) = rectangle_at(square, pixels, low[0], low[1], high[0], high[1]);
+    square.obstacles.has_no_screening_edges(low, high)
 }
 
-/// Pixel-grid rectangle spanned by a patch's four pixel-centre lattice anchors (`[x0+0.5, x1+0.5]`),
-/// without the retired one-pixel façade-protection halo.
-pub(crate) fn patch_edge_rect(
-    base_x: usize,
-    base_y: usize,
+/// The first pixel of block `at`, along x and y.
+fn first_pixel(grid: Grid, at: usize) -> [usize; 2] {
+    let side = grid.pixels / grid.block;
+    [(at % side) * grid.block, (at / side) * grid.block]
+}
+
+/// Whether no screening edge crosses block `at` between its four corners. They stand on the
+/// block's boundary, half a pixel outside its outer pixels' centres, and their blend paints every
+/// pixel of the block: a wall in that half-pixel strip stands between a corner and the pixels.
+fn block_is_edge_free(square: &Square, grid: Grid, at: usize) -> bool {
+    let corner = first_pixel(grid, at).map(|pixel| pixel as f64);
+    let opposite = corner.map(|pixel| pixel + grid.block as f64);
+    is_edge_free(square, grid.pixels, corner, opposite)
+}
+
+/// Whether no screening edge crosses block `at` between the centres of its pixels `low` and
+/// `high`: a patch's lattice points stand on pixel centres, and a wall beyond them is not between
+/// them and the patch's pixels.
+fn patch_is_edge_free(
+    square: &Square,
+    grid: Grid,
+    at: usize,
     low: [usize; 2],
     high: [usize; 2],
-) -> ([f64; 2], [f64; 2]) {
-    (
-        [
-            (base_x + low[0]) as f64 + 0.5,
-            (base_y + low[1]) as f64 + 0.5,
-        ],
-        [
-            (base_x + high[0]) as f64 + 0.5,
-            (base_y + high[1]) as f64 + 0.5,
-        ],
-    )
+) -> bool {
+    let first = first_pixel(grid, at);
+    let centre = |pixel: [usize; 2]| [0, 1].map(|axis| (first[axis] + pixel[axis]) as f64 + 0.5);
+    is_edge_free(square, grid.pixels, centre(low), centre(high))
 }
 
 pub(crate) fn sample_block_pixels(
@@ -70,10 +78,6 @@ pub(crate) fn sample_block_pixels(
         .step_by(PASS_BLOCKS)
         .map(|start| start..(start + PASS_BLOCKS).min(block_ids.len()))
         .collect();
-    let edge_free_box = |low: [f64; 2], high: [f64; 2]| {
-        let (low, high) = rectangle_at(square, grid.pixels, low[0], low[1], high[0], high[1]);
-        square.obstacles.has_no_screening_edges(low, high)
-    };
     // The existing scheduler overlaps sample assembly and card work, retaining its bounded chunks.
     let sampled = painter.in_passes(passes, |range| {
         let chunk = &block_ids[range];
@@ -126,15 +130,10 @@ pub(crate) fn sample_block_pixels(
                 }
                 Ok(())
             };
-            // A block no screening edge crosses (across its corner-to-corner extent) may blend
-            // whole where each quadrant's probe agrees: first from its corners, then from the
-            // coarse lattice (its edges and middle).
+            // A block no screening edge crosses may blend whole where each quadrant's probe
+            // agrees: first from its corners, then from the coarse lattice (its edges and middle).
             let open: Vec<usize> = (0..ids.len())
-                .filter(|&slot| {
-                    let at = ids[slot];
-                    let (low, high) = block_edge_rect((at % side) * b, (at / side) * b, b);
-                    edge_free_box(low, high)
-                })
+                .filter(|&slot| block_is_edge_free(square, grid, ids[slot]))
                 .collect();
             sample(&mut samples, &open, &QUADRANT_PROBES)?;
             let corners: Vec<[Option<Anchor>; 4]> = (open.par_iter())
@@ -189,13 +188,8 @@ pub(crate) fn sample_block_pixels(
                     if finer.binary_search(&slot).is_ok() {
                         let patch_edge_free = |cell: usize| {
                             let (i, j) = (cell % 4, cell / 4);
-                            let (low, high) = patch_edge_rect(
-                                base_x,
-                                base_y,
-                                [axis[i], axis[j]],
-                                [axis[i + 1], axis[j + 1]],
-                            );
-                            edge_free_box(low, high)
+                            let (low, high) = ([axis[i], axis[j]], [axis[i + 1], axis[j + 1]]);
+                            patch_is_edge_free(square, grid, at, low, high)
                         };
                         QuietSamples::patched(b, &samples[slot], &patch_edge_free, &free)
                     } else if coarser.binary_search(&slot).is_ok() {

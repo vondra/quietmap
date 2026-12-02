@@ -9,10 +9,8 @@ use source_index::Index;
 
 use crate::exact::Point;
 use crate::inputs::{KINDS, Neighbourhood};
-use physics::bands::{BANDS, PERIODS};
-use physics::bound::{ReceiverBound, Spread, receiver_bound};
+use physics::bound::{ReceiverBound, Spread, received_energy_bound, receiver_bound};
 use physics::doc29::atmosphere::PlaceAtmosphere;
-use physics::line::{LINE_PERPENDICULAR_FLOOR_M, POINT_DIVERGENCE_LINEAR};
 use physics::weather::{PlaceWeather, WeatherTable};
 use popup::aircraft::rolls::{HeardPath, prepare as prepare_rolls};
 use popup::candidates::{Attributes, Candidate, GROUND_REACH_M, collect, loud};
@@ -351,14 +349,14 @@ impl<'a> Square<'a> {
         }
         let source = &self.attributes[candidate.attribute];
         let spread = self.spreads[index as usize];
-        let divergence = divergence_energy(spread, distance);
+        let divergence = spread.divergence_energy(distance);
         let no_air = std::array::from_fn(|period| {
             source.energy[period].iter().sum::<f64>() * divergence * receiver.gain[period]
         });
         if !loud(&no_air) {
             return false;
         }
-        loud(&painter_received_energy_bound(
+        loud(&received_energy_bound(
             &source.energy,
             spread,
             distance,
@@ -367,82 +365,7 @@ impl<'a> Square<'a> {
     }
 }
 
-/// Painter-only linear divergence factor (`energy(-spread.divergence_db(distance_m))`) without a
-/// `log10`/`powf` round-trip, leaving `physics::bound` bit-identical for the popup's click.
-#[inline]
-pub(crate) fn divergence_energy(spread: Spread, distance_m: f64) -> f64 {
-    match spread {
-        Spread::Line { length_m } => {
-            let d = distance_m.max(LINE_PERPENDICULAR_FLOOR_M);
-            let infinite_line = std::f64::consts::PI / d;
-            let whole_power = length_m / (d * d);
-            infinite_line.min(whole_power) / POINT_DIVERGENCE_LINEAR
-        }
-        Spread::Point => {
-            let d = distance_m.max(1.0);
-            1.0 / (d * d * POINT_DIVERGENCE_LINEAR)
-        }
-    }
-}
-
-/// Painter-only upper bound matching `physics::bound::received_energy_bound` within a few ulp
-/// without `powf(10.0, ...)` round-trips, keeping the popup's bound path unchanged.
-#[inline]
-pub(crate) fn painter_received_energy_bound(
-    emission_energy: &[[f64; BANDS]; PERIODS],
-    spread: Spread,
-    distance_m: f64,
-    receiver: &ReceiverBound,
-) -> [f64; PERIODS] {
-    const NEG_LN_10_PER_10K: f64 = -std::f64::consts::LN_10 / 10_000.0;
-    let divergence = divergence_energy(spread, distance_m);
-    let scale = distance_m * NEG_LN_10_PER_10K;
-    let air: [f64; BANDS] =
-        std::array::from_fn(|band| (receiver.alpha_db_per_km[band] * scale).exp());
-    std::array::from_fn(|period| {
-        let received: f64 = (0..BANDS)
-            .map(|band| emission_energy[period][band] * air[band])
-            .sum();
-        received * divergence * receiver.gain[period]
-    })
-}
-
 /// Whether `other` lies within `rings` of `tile` (its ground was read).
 fn ground_slot(tile: TileId, other: TileId, rings: u32) -> bool {
     other.ring_distance(tile) <= rings
-}
-
-#[cfg(test)]
-mod bound_tests {
-    use super::*;
-    use physics::bands::energy;
-    use physics::bound::received_energy_bound;
-
-    #[test]
-    fn painter_bound_matches_physics_bound_within_ulp_tolerance() {
-        let receiver = receiver_bound(
-            [0.5, 0.7, 0.9],
-            3.0,
-            [0.1, 0.4, 1.0, 2.0, 4.0, 10.0, 30.0, 100.0],
-        );
-        let emission = [[energy(72.0); BANDS]; PERIODS];
-        for spread in [
-            Spread::Point,
-            Spread::Line { length_m: 15.0 },
-            Spread::Line { length_m: 250.0 },
-        ] {
-            for distance_m in [0.2, 1.0, 10.0, 100.0, 500.0, 5_000.0] {
-                let fast = painter_received_energy_bound(&emission, spread, distance_m, &receiver);
-                let exact = received_energy_bound(&emission, spread, distance_m, &receiver);
-                for period in 0..PERIODS {
-                    assert!(
-                        (fast[period] / exact[period] - 1.0).abs() < 1e-12,
-                        "{spread:?} @ {distance_m} m p={period}: fast={} exact={}",
-                        fast[period],
-                        exact[period]
-                    );
-                }
-            }
-        }
-    }
 }
