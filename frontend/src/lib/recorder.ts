@@ -2,14 +2,20 @@
 // processing asked off (on an iPhone Safari then drops its gain control and noise suppression too;
 // Android keeps its gain control), the samples kept raw, 16-bit, at the rate the page's audio runs,
 // which the WAV states (wav.ts). Audio starts only in a tap, so the recording's context is made and
-// resumed in the tap that asks for it; a browser that still holds it back gets one more tap. The
-// length is the samples taken, never a timer, and the take lasts while the page is seen: hidden,
-// interrupted or without its microphone, it ends with what it has.
+// resumed in the tap that asks for it; a browser that still holds it back gets one more tap. A
+// microphone the phone still holds for a moment (an iPhone's camera, after a photo) is asked again for
+// about 3 s before the visitor is told. The length is the samples taken, never a timer, and the take
+// lasts while the page is seen: hidden, interrupted or without its microphone, it ends with what it has.
 import workletUrl from './recorder-worklet.ts?worker&url'
 import { RECORDING_SAMPLES_MAX, pcm16, wavFile } from './wav.ts'
 
 /** The voice processing asked off: requests, which a browser may not grant; what it did is kept. */
 const MICROPHONE = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+/** What a microphone the phone still holds refuses with: for a moment after a photo an iPhone's camera
+ *  keeps the audio session, and the browser answers any of these, NotAllowedError too though the map
+ *  may use the microphone; asked again after these pauses, about 3 s in all, it comes. */
+const MICROPHONE_HELD = ['NotReadableError', 'AbortError', 'NotAllowedError']
+const MICROPHONE_ASKED_AGAIN_AFTER_MS = [500, 1000, 1500]
 /** Raised when what a take keeps, or how, changes. */
 const RECORDER_VERSION = 1
 
@@ -35,10 +41,23 @@ export interface Recorder {
 /** What the visitor is told when the microphone did not start. */
 function problemOf(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ''
-  if (name === 'NotAllowedError') return "The microphone is not allowed for the map: allow it in the browser's settings."
+  if (name === 'NotAllowedError') return "The microphone is busy or not allowed for the map: try again in a moment, or allow it in the browser's settings."
   if (name === 'NotFoundError') return 'No microphone was found.'
-  if (name === 'NotReadableError') return 'The microphone is in use by another app.'
+  if (name === 'NotReadableError' || name === 'AbortError') return 'The microphone is busy, perhaps with the camera or another app: try again in a moment.'
   return 'This browser cannot record here.'
+}
+
+/** The microphone, asked again while the phone holds it (MICROPHONE_HELD); null when the take `ended`
+ *  meanwhile. */
+async function openMicrophone(ended: () => boolean, pauses = MICROPHONE_ASKED_AGAIN_AFTER_MS): Promise<MediaStream | null> {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
+  } catch (error) {
+    const [pause, ...later] = pauses
+    if (pause === undefined || !(error instanceof DOMException && MICROPHONE_HELD.includes(error.name))) throw error
+    await new Promise(resolve => setTimeout(resolve, pause))
+    return ended() ? null : openMicrophone(ended, later)
+  }
 }
 
 /** The phone's model and system version where the browser tells them (Chrome on Android); an
@@ -123,8 +142,8 @@ export function startRecording(
 
   void (async () => {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
-      if (ended) return stream.getTracks().forEach(track => track.stop())
+      stream = await openMicrophone(() => ended)
+      if (!stream || ended) return stream?.getTracks().forEach(track => track.stop())
       const [track] = stream.getAudioTracks()
       // The device's ids are random per site and say nothing of the sound.
       const settings: Record<string, unknown> = { ...track.getSettings() }

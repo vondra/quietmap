@@ -1,6 +1,7 @@
 // Recordings and photos of a place in a real browser with Chromium's fake microphone, the server
 // mocked: on a phone the open place's row under the search field carries the microphone, which says how
-// to record and starts at its OK; the take runs until Stop and goes to the account as the WAV the
+// to record and starts at its OK, asking a microphone the camera still holds again until it comes, else
+// telling to try again in a moment; the take runs until Stop and goes to the account as the WAV the
 // server takes, under an id of its own, with the place and how it was recorded; one the server did not
 // keep waits in the browser, through a reload, plays from the page, and is sent again under the same id,
 // by itself or at a tap, then listed, and a tap plays it from the server. A photo is drawn again as a
@@ -137,6 +138,38 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     expect(sent.length).toBeGreaterThanOrEqual(3)
     expect(sent.every(each => each.id === sent[0].id && each.body.equals(sent[0].body))).toBe(true)
   })
+})
+
+test('a microphone the camera still holds is asked again until it comes; held longer, the visitor is told to try again in a moment', async ({ page }) => {
+  // An iPhone's camera keeps the audio session a moment after a photo: the next asks for the microphone
+  // are refused, as many as `microphoneHeldFor`.
+  await page.addInitScript(() => {
+    const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+    const held = window as unknown as { microphoneHeldFor: number }
+    held.microphoneHeldFor = 1
+    navigator.mediaDevices.getUserMedia = constraints => held.microphoneHeldFor-- > 0
+      ? Promise.reject(new DOMException('The camera holds the audio session', 'NotReadableError'))
+      : ask(constraints)
+  })
+  await signedInMap(page)
+  // The pauses before it is asked again pass on the page's clock.
+  await page.clock.install()
+  const row = await openPoint(page)
+  const media = page.getByTestId('place-media')
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  await media.getByRole('button', { name: 'OK, record' }).tap()
+  await page.clock.fastForward(1000)
+  await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+  await media.getByRole('button', { name: 'Stop' }).tap()
+  await expect(media.getByTestId('media-item')).toHaveCount(1)
+
+  await page.evaluate(() => Object.assign(window, { microphoneHeldFor: Infinity }))
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  await media.getByRole('button', { name: 'OK, record' }).tap()
+  // Each pause passed once its timer is set, after the ask before it was refused.
+  for (let ask = 0; ask < 3; ask++) await page.clock.fastForward(1500)
+  await expect(media.getByRole('alert')).toHaveText('The microphone is busy, perhaps with the camera or another app: try again in a moment.')
+  await expect(media.getByTestId('recording-time')).toHaveCount(0)
 })
 
 test('a photo is drawn again as a JPEG without the EXIF that held its position, and kept at the place', async ({ page }) => {
