@@ -9,13 +9,13 @@ export const RECORD_HERE_ADDRESS = '/?record'
 /** The take the address makes, stopped by itself: long enough for a level, short enough to stand still
  *  for before the phone goes back into a pocket; a longer one is the place's own microphone's. */
 export const RECORD_HERE_S = 30
-/** How long the phone is given to find its position to within SAME_PLACE_M: a phone's GPS fixes
- *  outdoors within seconds once on, its first fixes from Wi-Fi or the cell coarser. */
+/** How long the phone is given, from its first answer, to find its position to within SAME_PLACE_M: a
+ *  phone's GPS fixes outdoors within seconds once on, its first fixes from Wi-Fi or the cell coarser. */
 const POSITION_WAIT_MS = 20_000
 
 /** Whether the page was opened to record here, read as it starts; the word then leaves the address,
  *  which a reload or a copied link would carry. */
-export const OPENED_TO_RECORD_HERE = (() => {
+const OPENED_TO_RECORD_HERE = (() => {
   const query = new URLSearchParams(window.location.search)
   if (!query.has('record')) return false
   query.delete('record')
@@ -25,29 +25,78 @@ export const OPENED_TO_RECORD_HERE = (() => {
 })()
 
 const OPEN_THE_PLACE = 'Open your place on the map and record with its microphone.'
+/** A position coarser than SAME_PLACE_M still tells where the visitor stands when it is within this:
+ *  indoors and between houses a phone fixes to 30 or 40 m and gets no better; beyond a street block the
+ *  place opened would be another street's. */
+const COARSE_POSITION_M = 100
 
-/** The phone's position to within SAME_PLACE_M, the distance within which the map keeps a place's
- *  recordings together, so that a take lands at the place it was made; else what to tell the visitor. */
-export function findPosition(): Promise<{ at: Position } | { problem: string }> {
+/** Where the visitor stands, with the phone's own accuracy (m), or what to tell them. */
+type Found = { at: Position, accuracyM: number } | { problem: string }
+
+/** The phone's position: at once when it is known to within SAME_PLACE_M, the distance within which the
+ *  map keeps a place's recordings together; else the best it gave in POSITION_WAIT_MS when that is within
+ *  COARSE_POSITION_M; else what to tell the visitor. The wait counts from the phone's first answer, a
+ *  position or that it has none yet: the browser's question whether the map may know the position takes
+ *  the visitor's own time, and some browsers count theirs through it. */
+function findPosition(): Promise<Found> {
   if (!('geolocation' in navigator)) return Promise.resolve({ problem: `This browser does not tell where you stand. ${OPEN_THE_PLACE}` })
   return new Promise(resolve => {
-    let closest: number | null = null
-    const finish = (answer: { at: Position } | { problem: string }) => {
+    let best: GeolocationCoordinates | null = null
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const finish = (answer: Found) => {
       navigator.geolocation.clearWatch(watch)
       clearTimeout(timer)
       resolve(answer)
     }
+    const taken = (coords: GeolocationCoordinates): Found => ({ at: { lat: coords.latitude, lng: coords.longitude }, accuracyM: coords.accuracy })
+    const answered = () => {
+      timer ??= setTimeout(() => finish(
+        best && best.accuracy <= COARSE_POSITION_M ? taken(best)
+          : best ? { problem: `Your position is known only to within ${Math.round(best.accuracy)} m. ${OPEN_THE_PLACE}` }
+            : { problem: `Where you stand could not be found. ${OPEN_THE_PLACE}` }), POSITION_WAIT_MS)
+    }
     const watch = navigator.geolocation.watchPosition(({ coords }) => {
-      if (coords.accuracy <= SAME_PLACE_M) finish({ at: { lat: coords.latitude, lng: coords.longitude } })
-      else closest = Math.min(closest ?? Infinity, coords.accuracy)
+      if (coords.accuracy <= SAME_PLACE_M) return finish(taken(coords))
+      if (!best || coords.accuracy < best.accuracy) best = coords
+      answered()
     }, error => {
-      // Unavailable or late, the watch goes on until the wait ends.
       if (error.code === error.PERMISSION_DENIED) finish({ problem: `The map may not know where you stand. ${OPEN_THE_PLACE}` })
-    }, { enableHighAccuracy: true, maximumAge: 0 })
-    const timer = setTimeout(() => finish({
-      problem: closest === null
-        ? `Where you stand could not be found. ${OPEN_THE_PLACE}`
-        : `Your position is known only to within ${Math.round(closest)} m. ${OPEN_THE_PLACE}`,
-    }), POSITION_WAIT_MS)
+      else answered()
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: POSITION_WAIT_MS })
   })
+}
+
+/** The wish to record here, kept outside the page's components, which the search field draws anew as a
+ *  place opens: found once a page, the position opens its place once, and a position found again a few
+ *  metres off would open another place and end the take that had begun. */
+interface RecordHereState {
+  /** Until a take records or the visitor closes what was told. */
+  wanted: boolean
+  found: Found | null
+}
+let state: RecordHereState = { wanted: OPENED_TO_RECORD_HERE && window.matchMedia('(pointer: coarse)').matches, found: null }
+let locating = false
+const listeners = new Set<() => void>()
+function change(fields: Partial<RecordHereState>) {
+  state = { ...state, ...fields }
+  listeners.forEach(listener => listener())
+}
+
+export const recordHere = {
+  state: () => state,
+  subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  },
+  /** Finds where the visitor stands and opens the place there with `open`, once however often asked. */
+  locate(open: (at: Position) => void) {
+    if (locating || !state.wanted) return
+    locating = true
+    void findPosition().then(found => {
+      change({ found })
+      // A visitor who began a take elsewhere meanwhile keeps their place.
+      if (state.wanted && 'at' in found) open(found.at)
+    })
+  },
+  close: () => change({ wanted: false }),
 }

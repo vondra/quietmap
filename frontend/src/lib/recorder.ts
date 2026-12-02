@@ -154,6 +154,8 @@ export function startRecording(
     void wakeLock?.release().catch(() => {})
     void context.close().catch(() => {})
     if (why === null || taken === 0) return onEnd(null, problem)
+    // Ended before its first seconds were judged, it is judged by what it has.
+    if (squaresAtStart !== null && dbfs(squaresAtStart, taken) < NO_SOUND_DBFS) return onEnd(null, NO_SOUND)
     const wav = wavFile(blocks, rate)
     blocks.length = 0
     onEnd({ wav, durationS: taken / rate, takenAt: takenAt ?? Date.now(), details: { ...details, endedAt: new Date().toISOString(), ended: why } })

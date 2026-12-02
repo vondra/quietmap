@@ -13,30 +13,85 @@ const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 test.describe('phone', () => {
   test.use({ ...PHONE, permissions: ['microphone', 'geolocation'], geolocation: STANDING })
 
-  test('signed in, one tap records 30 s where the phone stands and keeps it with the account', async ({ page }) => {
+  test('signed in, one tap records 30 s where the phone stands and keeps it with the account', async ({ page, context }) => {
     // The take lasts its 30 s of samples, which the page's clock cannot hasten.
-    test.setTimeout(90_000)
+    test.setTimeout(120_000)
+    // How often the page asks where the phone stands: once, whatever the page draws anew.
+    await page.addInitScript(() => {
+      const watch = navigator.geolocation.watchPosition.bind(navigator.geolocation)
+      const asked = window as unknown as { positionWatches: number }
+      asked.positionWatches = 0
+      navigator.geolocation.watchPosition = (...given) => {
+        asked.positionWatches++
+        return watch(...given)
+      }
+    })
     const { sent } = await signedInMap(page)
-    await page.goto('/?record')
-    const here = page.getByTestId('record-here')
-    await expect(here.getByRole('button', { name: 'Record here' })).toBeVisible()
-    await expect(here).toContainText('It records 30 seconds, voices nearby too.')
-    await expect(page.getByTestId('open-place')).toBeVisible()
-    // The word left the address: a reload or a copied link does not record again.
-    expect(new URL(page.url()).search).toBe('')
-    await page.screenshot(shot('record-here-phone'))
-    await here.getByRole('button', { name: 'Record here' }).tap()
-    const media = page.getByTestId('place-media')
-    await expect(media.getByTestId('recording-time')).toHaveText(/^0:[0-2]\d left$/)
-    await expect(here).toHaveCount(0)
-    await page.screenshot(shot('recording-here-phone'))
-    await expect(media.getByTestId('media-item')).toHaveCount(1, { timeout: 60_000 })
-    await page.screenshot(shot('kept-here-phone'))
+    // A phone's fixes wander: each a few metres from the last.
+    let fixes = 0
+    const wander = setInterval(() => {
+      fixes++
+      void context.setGeolocation({ ...STANDING, latitude: POINT.lat + 0.00004 * Math.sin(fixes), longitude: POINT.lng + 0.00006 * Math.cos(fixes) }).catch(() => {})
+    }, 300)
+    try {
+      await page.goto('/?record')
+      const here = page.getByTestId('record-here')
+      const button = here.getByRole('button', { name: 'Record here' })
+      await expect(button).toBeVisible()
+      await expect(here).toContainText('It records 30 seconds, voices nearby too.')
+      await expect(page.getByTestId('open-place')).toBeVisible()
+      // The word left the address: a reload or a copied link does not record again.
+      expect(new URL(page.url()).search).toBe('')
+      await page.screenshot(shot('record-here-phone'))
+      // The button stays, at the place first opened: found again whenever the field under the search
+      // was drawn anew (it is, for each place), the position opened another place a few metres off,
+      // which drew the field anew, and so on; a take that had begun ended with the place it began at.
+      const placeOpened = new URL(page.url()).hash
+      for (let look = 0; look < 16; look++) {
+        await page.waitForTimeout(250)
+        expect(await button.isVisible(), `the button at look ${look}`).toBe(true)
+      }
+      expect(new URL(page.url()).hash).toBe(placeOpened)
+      expect(await page.evaluate(() => (window as unknown as { positionWatches: number }).positionWatches)).toBe(1)
+      await button.tap()
+      const media = page.getByTestId('place-media')
+      await expect(media.getByTestId('recording-time')).toHaveText(/^0:[0-2]\d left$/)
+      await expect(here).toHaveCount(0)
+      await page.screenshot(shot('recording-here-phone'))
+      await expect(media.getByTestId('media-item')).toHaveCount(1, { timeout: 60_000 })
+      await page.screenshot(shot('kept-here-phone'))
+    } finally {
+      clearInterval(wander)
+    }
+    expect(sent).toHaveLength(1)
     const [take] = sent
-    expect(take.about.lat).toBeCloseTo(POINT.lat, 6)
-    expect(take.about.lng).toBeCloseTo(POINT.lng, 6)
+    expect(take.about.lat).toBeCloseTo(POINT.lat, 3)
+    expect(take.about.lng).toBeCloseTo(POINT.lng, 3)
     expect(take.body.readUInt32LE(40) / 2 / take.body.readUInt32LE(24)).toBe(30)
     expect(take.about.details).toMatchObject({ ended: 'limit' })
+  })
+
+  test('a microphone refused at the first tap leaves the button for the next', async ({ page }) => {
+    // The first ask is refused as a phone's own question still open refuses it; the next comes.
+    await page.addInitScript(() => {
+      const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      const refused = window as unknown as { microphoneRefusals: number }
+      refused.microphoneRefusals = 1
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        if (refused.microphoneRefusals-- <= 0) return ask(constraints)
+        await new Promise(resolve => setTimeout(resolve, 1500))
+        throw new DOMException('Permission denied', 'NotAllowedError')
+      }
+    })
+    await signedInMap(page)
+    await page.goto('/?record')
+    const button = page.getByTestId('record-here').getByRole('button', { name: 'Record here' })
+    await button.tap()
+    await expect(page.getByText('The microphone is not allowed for the map')).toBeVisible()
+    await expect(button).toBeVisible()
+    await button.tap()
+    await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:[0-2]\d left$/)
+    await expect(page.getByTestId('record-here')).toHaveCount(0)
   })
 
   test('signed out, it leads to the sign-in, whose link comes back to record here', async ({ page }) => {
@@ -82,9 +137,46 @@ test.describe('phone without its position', () => {
     await page.goto('/?record')
     const here = page.getByTestId('record-here')
     await expect(here).toHaveText('Finding where you stand…')
+    // The 20 s count from the phone's first answer.
+    await page.waitForTimeout(1500)
     await page.clock.fastForward(20_000)
     await expect(here).toHaveText('Your position is known only to within 500 m. Open your place on the map and record with its microphone.')
     await page.screenshot(shot('record-here-coarse-phone'))
+  })
+
+  test('a position that comes after the browser\'s own wait passed, the question still open, is taken', async ({ page }) => {
+    // The browser says after 20 s that it has none, as some do with their question unanswered; the
+    // visitor allows it and the phone answers at 25 s.
+    await page.addInitScript(([latitude, longitude]) => {
+      navigator.geolocation.watchPosition = (found, failed) => {
+        setTimeout(() => failed?.({ code: 3, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: 'late' }), 20_000)
+        setTimeout(() => found({ coords: { latitude, longitude, accuracy: 8 } } as GeolocationPosition), 25_000)
+        return 1
+      }
+    }, [POINT.lat, POINT.lng])
+    await signedInMap(page)
+    await page.clock.install()
+    await page.goto('/?record')
+    const here = page.getByTestId('record-here')
+    await expect(here).toHaveText('Finding where you stand…')
+    await page.clock.fastForward(20_000)
+    await expect(here).toHaveText('Finding where you stand…')
+    await page.clock.fastForward(5_000)
+    await expect(here.getByRole('button', { name: 'Record here' })).toBeVisible()
+  })
+
+  test('a position known to 35 m, as indoors, is taken after the 20 s and said with the button', async ({ page, context }) => {
+    await context.grantPermissions(['microphone', 'geolocation'])
+    await context.setGeolocation({ ...STANDING, accuracy: 35 })
+    await signedInMap(page)
+    await page.clock.install()
+    await page.goto('/?record')
+    const here = page.getByTestId('record-here')
+    await expect(here).toHaveText('Finding where you stand…')
+    await page.waitForTimeout(1500)
+    await page.clock.fastForward(20_000)
+    await expect(here.getByRole('button', { name: 'Record here' })).toBeVisible()
+    await expect(here).toContainText('Your position is known to within 35 m.')
   })
 })
 

@@ -191,6 +191,24 @@ test('a microphone that gives no sound, a Bluetooth headset\'s, ends the take wi
   expect(sent).toHaveLength(0)
 })
 
+test('a take of no sound stopped in its first second is told the same, and nothing is sent', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => new AudioContext().createMediaStreamDestination().stream
+  })
+  const { sent } = await signedInMap(page)
+  const row = await openPoint(page)
+  const media = page.getByTestId('place-media')
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  await media.getByRole('button', { name: 'OK, record' }).tap()
+  // Half a second of its zeros arrived: a take stopped before any sample is no take.
+  await expect(media.getByTestId('recording-time')).toBeVisible()
+  await page.waitForTimeout(500)
+  await media.getByRole('button', { name: 'Stop' }).tap()
+  await expect(media.getByRole('alert')).toHaveText("No sound arrives from the microphone. Turn Bluetooth off, or choose the phone's own microphone, and record again.")
+  await page.waitForTimeout(1000)
+  expect(sent).toHaveLength(0)
+})
+
 test('a take\'s time is its first sound\'s, not the tap before a minute of the permission\'s dialog', async ({ page }) => {
   // The dialog that asks for the microphone, answered after 70 s of the page's clock.
   await page.addInitScript(() => {
