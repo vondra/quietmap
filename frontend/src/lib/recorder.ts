@@ -13,11 +13,17 @@ import { RECORDING_SAMPLES_MAX, pcm16, wavFile } from './wav.ts'
 
 /** The voice processing asked off: requests, which a browser may not grant; what it did is kept. */
 const MICROPHONE = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
-/** What a microphone the phone still holds refuses with: for a moment after a photo an iPhone's camera
- *  keeps the audio session, and the browser answers any of these, NotAllowedError too though the map
- *  may use the microphone; asked again after these pauses, about 3 s in all, it comes. */
+/** What a microphone the phone still holds refuses with, at once: for a moment after a photo an
+ *  iPhone's camera keeps the audio session, and the browser answers any of these, NotAllowedError too
+ *  though the map may use the microphone; asked again after these pauses, about 3 s in all, it comes. */
 const MICROPHONE_HELD = ['NotReadableError', 'AbortError', 'NotAllowedError']
 const MICROPHONE_ASKED_AGAIN_AFTER_MS = [500, 1000, 1500]
+/** A NotAllowedError later than this is a person's answer to the browser's prompt, told at once: asked
+ *  again, an iPhone would prompt again. Seeing the prompt, reading it and pressing takes more than
+ *  half a second (a reaction to a seen signal alone about a quarter), while a held audio session
+ *  refuses within the call's own round trip. */
+const PROMPT_ANSWERED_AFTER_MS = 500
+const CANNOT_RECORD = 'This browser cannot record here.'
 /** A take whose first NO_SOUND_CHECKED_S are quieter than NO_SOUND_DBFS (their RMS against full scale)
  *  holds no microphone's sound: a phone's microphone hisses at about -90 dBFS A-weighted, more
  *  unweighted, while an input that gives nothing gives zeros or their rounding (a Bluetooth headset's on
@@ -49,23 +55,30 @@ export interface Recorder {
   resume(): void
 }
 
-/** What the visitor is told when the microphone did not start. */
-function problemOf(error: unknown): string {
-  const name = error instanceof DOMException ? error.name : ''
-  if (name === 'NotAllowedError') return "The microphone is busy or not allowed for the map: try again in a moment, or allow it in the browser's settings."
+/** What the visitor is told when the microphone did not start, refused as `name`, by the person when
+ *  `personRefused`. */
+function problemOf(name: string, personRefused: boolean): string {
+  if (name === 'NotAllowedError') {
+    return personRefused
+      ? "The microphone is not allowed for the map: allow it in the browser's settings."
+      : "The microphone is busy or not allowed for the map: try again in a moment, or allow it in the browser's settings."
+  }
   if (name === 'NotFoundError') return 'No microphone was found.'
   if (name === 'NotReadableError' || name === 'AbortError') return 'The microphone is busy, perhaps with the camera or another app: try again in a moment.'
-  return 'This browser cannot record here.'
+  return CANNOT_RECORD
 }
 
-/** The microphone, asked again while the phone holds it (MICROPHONE_HELD); null when the take `ended`
- *  meanwhile. */
-async function openMicrophone(ended: () => boolean, pauses = MICROPHONE_ASKED_AGAIN_AFTER_MS): Promise<MediaStream | null> {
+/** The microphone, asked again while the phone holds it (MICROPHONE_HELD), or what to tell the visitor
+ *  when it does not come; null when the take `ended` meanwhile. */
+async function openMicrophone(ended: () => boolean, pauses = MICROPHONE_ASKED_AGAIN_AFTER_MS): Promise<MediaStream | string | null> {
+  const asked = performance.now()
   try {
     return await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
   } catch (error) {
+    const name = error instanceof DOMException ? error.name : ''
+    const personRefused = name === 'NotAllowedError' && performance.now() - asked >= PROMPT_ANSWERED_AFTER_MS
     const [pause, ...later] = pauses
-    if (pause === undefined || !(error instanceof DOMException && MICROPHONE_HELD.includes(error.name))) throw error
+    if (pause === undefined || personRefused || !MICROPHONE_HELD.includes(name)) return problemOf(name, personRefused)
     await new Promise(resolve => setTimeout(resolve, pause))
     return ended() ? null : openMicrophone(ended, later)
   }
@@ -173,7 +186,9 @@ export function startRecording(
 
   void (async () => {
     try {
-      stream = await openMicrophone(() => ended)
+      const opened = await openMicrophone(() => ended)
+      if (typeof opened === 'string') return end(null, opened)
+      stream = opened
       if (!stream || ended) return stream?.getTracks().forEach(track => track.stop())
       const [track] = stream.getAudioTracks()
       // The device's ids are random per site and say nothing of the sound.
@@ -208,8 +223,8 @@ export function startRecording(
         phase = 'held'
         show()
       }
-    } catch (error) {
-      end(null, problemOf(error))
+    } catch {
+      end(null, CANNOT_RECORD)
     }
   })()
   show()

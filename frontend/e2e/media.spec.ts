@@ -1,13 +1,13 @@
 // Recordings and photos of a place in a real browser with Chromium's fake microphone, the server
 // mocked: on a phone the open place's row under the search field carries the microphone, which says how
 // to record and starts at its OK, asking a microphone the camera still holds again until it comes, else
-// telling to try again in a moment; the take shows its level, runs until Stop and goes to the account as
-// the WAV the server takes, under an id of its own, with the place, the time of its first sound and how
-// it was recorded, unless its first seconds carry no sound; one the server did not
-// keep waits in the browser, through a reload, plays from the page, and is sent again under the same id,
-// by itself or at a tap, then listed, and a tap plays it from the server. A photo is drawn again as a
-// JPEG at most 2048 pixels a side without the camera's EXIF and kept. Signed out, or on a desktop without touch, the place has no
-// such buttons.
+// telling to try again in a moment, and a person's no at once; the take shows its level, runs until
+// Stop and goes to the account as the WAV the server takes, under an id of its own, with the place, the
+// time of its first sound and how it was recorded, unless its first seconds carry no sound; one the
+// server did not keep waits in the browser, through a reload, plays from the page, and is sent again
+// under the same id, by itself or at a tap, then listed, and a tap plays it from the server. A photo is
+// drawn again as a JPEG at most 2048 pixels a side without the camera's EXIF and kept. Signed out, or
+// on a desktop without touch, the place has no such buttons.
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { PHONE, POINT, canvasCenter, installHermeticMap, mapUrl, openPoint } from './support'
@@ -174,6 +174,30 @@ test('a microphone the camera still holds is asked again until it comes; held lo
   for (let ask = 0; ask < 3; ask++) await page.clock.fastForward(1500)
   await expect(media.getByRole('alert')).toHaveText('The microphone is busy, perhaps with the camera or another app: try again in a moment.')
   await expect(media.getByTestId('recording-time')).toHaveCount(0)
+})
+
+test("a person's no to the browser's prompt for the microphone is told at once, without asking again", async ({ page }) => {
+  // Refused 2 s after the ask, as a person answers the prompt: asked again, an iPhone would prompt again.
+  await page.addInitScript(() => {
+    const asks = window as unknown as { microphoneAsks: number }
+    asks.microphoneAsks = 0
+    navigator.mediaDevices.getUserMedia = async () => {
+      asks.microphoneAsks++
+      await new Promise(resolve => setTimeout(resolve, 2000))
+      throw new DOMException('Permission denied', 'NotAllowedError')
+    }
+  })
+  await signedInMap(page)
+  await page.clock.install()
+  const row = await openPoint(page)
+  const media = page.getByTestId('place-media')
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  // The page's clock held: told at once is before any pause of asking again passes.
+  await page.clock.pauseAt(Date.now() + 1000)
+  await media.getByRole('button', { name: 'OK, record' }).tap()
+  await page.clock.runFor(2000)
+  await expect(media.getByRole('alert')).toHaveText("The microphone is not allowed for the map: allow it in the browser's settings.")
+  expect(await page.evaluate(() => (window as unknown as { microphoneAsks: number }).microphoneAsks)).toBe(1)
 })
 
 test('a photo is drawn again as a JPEG without the EXIF that held its position, and kept at the place', async ({ page }) => {
