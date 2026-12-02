@@ -52,6 +52,16 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
   )
 }
 
+/** How to hold the phone, said before a take, which lasts `length`. */
+export function HowToRecord({ length }: { length: string }) {
+  return (
+    <p className="text-foreground">
+      Stand still and hold the phone out, its bottom edge towards the noise and your fingers off the
+      microphone. {length}, voices nearby too.
+    </p>
+  )
+}
+
 /** The take's level as a bar of fixed width, so that nothing moves as it changes. */
 function SoundLevel({ level }: { level: number | null }) {
   const { from, to } = LEVEL_SHOWN_DBFS
@@ -103,10 +113,7 @@ export default function PlaceMedia({ media }: { media: MediaKeeper }) {
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
       {shown.asking && (
         <div className="flex flex-col gap-2">
-          <p className="text-foreground">
-            Stand still and hold the phone out, its bottom edge towards the noise and your fingers off the
-            microphone. It records until you press Stop, voices nearby too.
-          </p>
+          <HowToRecord length="It records until you press Stop" />
           <div className="flex justify-end gap-2">
             <button className={BUTTON} onClick={() => media.ask(false)}>Cancel</button>
             <button className={PRIMARY_BUTTON} onClick={() => media.record()}>OK, record</button>
@@ -122,7 +129,7 @@ export default function PlaceMedia({ media }: { media: MediaKeeper }) {
           {recording.phase === 'recording' && (
             <span data-testid="recording-time" className="flex flex-1 items-center gap-2 font-medium text-foreground tabular-nums">
               <span className="size-2.5 animate-pulse rounded-full bg-red-600" aria-hidden="true" />
-              {clock(recording.seconds)}
+              {recording.secondsMax === null ? clock(recording.seconds) : `${clock(recording.secondsMax - recording.seconds)} left`}
               <SoundLevel level={recording.level} />
             </span>
           )}

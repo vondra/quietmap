@@ -94,16 +94,19 @@ async function device(): Promise<Record<string, unknown> | null> {
   return data ? data.getHighEntropyValues(['model', 'platformVersion']).catch(() => null) : null
 }
 
-/** Starts a recording, in the tap that asked for it. `onPhase` hears its phase, the seconds taken and the
- *  level to show (dBFS, null before any sound came); `onEnd` gets the take, or null and what went wrong
- *  when nothing was taken. */
+/** Starts a recording, in the tap that asked for it, of at most `secondsMax`. `onPhase` hears its phase,
+ *  the seconds taken and the level to show (dBFS, null before any sound came); `onEnd` gets the take,
+ *  or null and what went wrong when nothing was taken. */
 export function startRecording(
   onPhase: (phase: RecordingPhase, seconds: number, level: number | null) => void,
   onEnd: (take: Take | null, problem?: string) => void,
+  secondsMax: number | null = null,
 ): Recorder {
   const context = new AudioContext()
   void context.resume()
   const rate = context.sampleRate
+  // At most what the server keeps: ten minutes at 48 kHz.
+  const samplesMax = Math.min(RECORDING_SAMPLES_MAX, secondsMax === null ? Infinity : Math.round(secondsMax * rate))
   const blocks: Int16Array<ArrayBuffer>[] = []
   let taken = 0
   let takenAt: number | null = null
@@ -162,12 +165,11 @@ export function startRecording(
     show()
   }
 
-  // A take runs until the visitor stops it, or until it holds what the server keeps (ten minutes at
-  // 48 kHz), and is kept then.
+  // A take runs until the visitor stops it, or until it holds its most samples, and is kept then.
   function keep(samples: Float32Array) {
     if (ended) return
     takenAt ??= Math.round(Date.now() - samples.length / rate * 1000)
-    const kept = samples.subarray(0, RECORDING_SAMPLES_MAX - taken)
+    const kept = samples.subarray(0, samplesMax - taken)
     const squares = kept.reduce((sum, sample) => sum + sample * sample, 0)
     recentLevels.push(dbfs(squares, kept.length))
     if (recentLevels.length > 10) recentLevels.shift()
@@ -180,7 +182,7 @@ export function startRecording(
         squaresAtStart = null
       }
     }
-    if (taken >= RECORDING_SAMPLES_MAX) end('limit')
+    if (taken >= samplesMax) end('limit')
     else show()
   }
 

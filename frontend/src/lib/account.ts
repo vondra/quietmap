@@ -14,6 +14,29 @@ export interface Account extends AccountPlaces {
   email: string
 }
 
+const SIGN_IN_RETURN_KEY = 'quietmap.sign-in-return'
+
+/** The sign-in about to be asked for opens `address` once it is done, within an hour: longer than a
+ *  mailed link works. */
+export function rememberSignInReturn(address: string) {
+  try {
+    localStorage.setItem(SIGN_IN_RETURN_KEY, JSON.stringify({ address, until: Date.now() + 3_600_000 }))
+  } catch {
+    // Without storage the sign-in opens the map.
+  }
+}
+
+/** The address a sign-in opens: the one remembered for it, once, else the map. */
+export function signInReturn(): string {
+  try {
+    const remembered = JSON.parse(localStorage.getItem(SIGN_IN_RETURN_KEY) ?? 'null') as { address: string, until: number } | null
+    localStorage.removeItem(SIGN_IN_RETURN_KEY)
+    return remembered && remembered.until > Date.now() ? remembered.address : '/'
+  } catch {
+    return '/'
+  }
+}
+
 /** A request to the sign-in's routes, for `account` when given; null when the map was not reached. */
 function send(method: 'POST' | 'PUT' | 'DELETE', url: string, { account, body }: { account?: string, body?: object } = {}): Promise<Response | null> {
   const headers: Record<string, string> = account ? { 'X-Quietmap-Account': account } : {}

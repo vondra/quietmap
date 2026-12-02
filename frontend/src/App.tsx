@@ -22,6 +22,7 @@ import { type BasemapId } from './utils/basemaps'
 import { setDocumentTitle } from './utils/page-title'
 import AccountButton from './components/AccountButton'
 import PlaceMedia, { MediaButtons } from './components/PlaceMedia'
+import RecordHere from './components/RecordHere'
 import { entryOpeningAt, historyPoint, levelsAt, nearestPlace, samePlace, titleAt } from './lib/place-rules'
 import { usePlaces } from './hooks/usePlaces'
 import { createMediaKeeper } from './lib/media-keeper'
@@ -184,6 +185,8 @@ export default function App() {
   // The signed-in visitor's recordings and photos of the open place.
   const [media] = useState(() => createMediaKeeper(startRecording))
   useEffect(() => media.open(isSignedIn(account) ? account.email : null, detailPosition), [media, account, detailPosition])
+  // The page opened to record where the visitor stands opens the place there as a search's result.
+  const openWhereStanding = useCallback((at: Position) => setSelectedLocation({ lat: at.lat, lon: at.lng, zoom: SEARCH_FLIGHT_ZOOM }), [])
 
   const detailTotalLden = noiseDetailData?.total_lden ?? null
   useEffect(() => {
@@ -330,6 +333,7 @@ export default function App() {
       >
         {isochronPanel}
         {detailPosition && <PlaceMedia key={`${isSignedIn(account) ? account.email : ''}@${detailPosition.lat},${detailPosition.lng}`} media={media} />}
+        <RecordHere account={account} media={media} onOpen={openWhereStanding} onSignIn={() => setAccountOpen(true)} />
       </SearchBar>
 
       {/* UI overlays */}
