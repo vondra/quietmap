@@ -401,25 +401,33 @@ fn estate_gate_blocks_single_heavy_points_while_allowing_light_clusters_operator
     classify(&mut sites, &[observation(2011)]);
     assert_eq!(sites[0].activity, 2011);
 
-    // 3. Unnamed generic zone boundary at 100 ha: > 100 ha without operator blocks single heavy
-    //    point; <= 100 ha, operator-tagged single plants, and national area concessions all pass.
+    // 3. An unnamed generic zone, however large, takes a single heavy point's sector: it is as
+    //    often one works drawn as one polygon (Nippon Steel's Nagoya works, 717 ha) as an estate.
     let mut unnamed_over = area(0.1, 0);
-    unnamed_over.area_m2 = Some(1_200_000.0);
+    unnamed_over.area_m2 = Some(7_170_000.0);
     let mut sites = vec![unnamed_over.clone()];
-    classify(&mut sites, &[observation(1920)]);
-    assert_eq!(sites[0].activity, 0);
-
-    let mut unnamed_under = area(0.1, 0);
-    unnamed_under.area_m2 = Some(900_000.0);
-    let mut sites = vec![unnamed_under];
-    classify(&mut sites, &[observation(1920)]);
-    assert_eq!(sites[0].activity, 1920);
-
-    let mut single_operator = unnamed_over.clone();
-    single_operator.osm_tags = r#"{"landuse":"industrial","operator":"Shell"}"#.into();
-    let mut sites = vec![single_operator];
-    classify(&mut sites, &[observation(1920)]);
-    assert_eq!(sites[0].activity, 1920);
+    classify(&mut sites, &[observation(2410)]);
+    assert_eq!(sites[0].activity, 2410);
+    //    Half of the zone's points is enough and less is not: beside one tenant of another
+    //    trade the steelworks still gives its sector, beside two the zone takes theirs. A power
+    //    station needs its cluster of three there as on a named estate: one unit is a tenant's.
+    let at = |activity: u16, k: u8| {
+        let mut o = observation(activity);
+        o.identity = format!("register/{activity}-{k}");
+        o.evidence_identity = o.identity.clone();
+        o.latitude = 0.01 * f64::from(k);
+        o
+    };
+    for (tenants, expected) in [
+        (vec![at(2410, 0), at(2562, 1)], 2410),
+        (vec![at(2410, 0), at(2562, 1), at(2562, 2)], 2562),
+        (vec![at(3511, 0)], 0),
+        (vec![at(3511, 0), at(3511, 1), at(3511, 2)], 3511),
+    ] {
+        let mut sites = vec![unnamed_over.clone()];
+        classify(&mut sites, &tenants);
+        assert_eq!(sites[0].activity, expected);
+    }
 
     let mut concession = area(0.2, 0);
     concession.role = REGISTRY_AREA;

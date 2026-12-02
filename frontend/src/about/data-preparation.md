@@ -641,11 +641,15 @@ is mapped there now keeps running, as a solar farm on a former landfill does.
 A registered plant gives its sector to the smallest mapped site that contains it. Three things
 keep one record from painting the wrong place:
 
-- An industrial estate with many tenants (named as one and 25 ha or more, or unnamed, over 100 ha
-  and without an `operator`) does not become a refinery or a steelworks because one stands in it.
-  It takes a heavy sector, power or sewage only when its name states it, or when at least three
-  separate plants of that sector are also at least half of all the plants registered in it, as
-  the chemical plants of Industriepark Höchst are.
+- An industrial estate with many tenants does not become a refinery or a steelworks because one
+  stands in it. Two kinds of generic site count as one: a site of 25 ha or more whose name says
+  estate and names no heavy industry, and an unnamed site over 100 ha without an `operator`. On
+  either, a heavy sector, power or sewage needs at least three separate plants of that sector
+  that are also at least half of all the plants registered there, as the chemical plants of
+  Industriepark Höchst are. One case needs only the half: a heavy sector on the unnamed site,
+  which is as often one works drawn as a single outline as it is an estate. A steelworks or a
+  mine that is its site's only record gives the site its sector; a smelter among several other
+  trades does not.
 - A power plant's record applies to a site mapped or named as a power plant, or to an unnamed
   site of up to 100 ha (larger with an `operator`), never to a named factory, warehouse, port or
   data centre. On an unnamed site its units must also be large enough to be the site: together

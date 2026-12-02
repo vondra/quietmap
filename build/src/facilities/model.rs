@@ -236,23 +236,31 @@ impl Model {
                 && rule.keywords.iter().any(|kw| contains_phrase(&lower, kw))
         })
     }
-    pub fn is_multi_tenant_estate(&self, site: &Facility) -> bool {
-        if site.source_type != 0 || site.site_subtype != 0 {
-            return false;
-        }
-        let area = f64::from(site.area_m2.unwrap_or(0.0));
+    /// A zone of many tenants by its own name: a generic site of estate size whose name says
+    /// estate and names no heavy industry.
+    fn is_named_estate(&self, site: &Facility) -> bool {
         let lower = site.name.as_deref().unwrap_or("").trim().to_lowercase();
-        if lower.is_empty() {
-            // An unnamed generic industrial zone over estate_unnamed_area_m2 with no operator tag
-            // is treated as a multi-tenant zone rather than a single heavy plant.
-            return area > self.estate_unnamed_area_m2 && !site.osm_tags.contains("\"operator\":");
-        }
-        area >= self.estate_min_area_m2
+        site.source_type == 0
+            && site.site_subtype == 0
+            && !lower.is_empty()
+            && f64::from(site.area_m2.unwrap_or(0.0)) >= self.estate_min_area_m2
             && !self.matches_name_division(site, physics::emission::industrial::is_heavy_division)
             && self
                 .estate_keywords
                 .iter()
                 .any(|kw| contains_phrase(&lower, kw))
+    }
+    /// An unnamed generic zone over `estate_unnamed_area_m2` without an operator: one works drawn
+    /// as one polygon as often as an estate, which only its register points can tell.
+    fn is_large_unnamed_zone(&self, site: &Facility) -> bool {
+        site.source_type == 0
+            && site.site_subtype == 0
+            && site
+                .name
+                .as_deref()
+                .is_none_or(|name| name.trim().is_empty())
+            && f64::from(site.area_m2.unwrap_or(0.0)) > self.estate_unnamed_area_m2
+            && !site.osm_tags.contains("\"operator\":")
     }
     /// Point-observation admission gate (never applied to national concession areas): enforces
     /// subtype/source rules, confines power points (including solar) to power sites or unnamed
@@ -279,12 +287,21 @@ impl Model {
                 return false;
             }
         }
-        if is_estate_blocked_activity(activity)
-            && self.is_multi_tenant_estate(site)
-            && (same_division_points < self.estate_cluster_min_points
-                || 2 * same_division_points < all_points)
-        {
-            return false;
+        // On an estate by its name or a large unnamed zone, a heavy sector, power or sewage
+        // needs a cluster of its points that is half of all the site's. A heavy sector on the
+        // unnamed zone needs only the half: a lone steelworks or mine is its zone's one point
+        // (Nippon Steel's Nagoya works, Tavan Tolgoi's coal). Asking the cluster there took the
+        // sector from 286 such sites of the 2026 world.
+        if is_estate_blocked_activity(activity) {
+            let large_unnamed = self.is_large_unnamed_zone(site);
+            let lone_works =
+                large_unnamed && physics::emission::industrial::is_heavy_division(activity / 100);
+            if (large_unnamed || self.is_named_estate(site))
+                && (2 * same_division_points < all_points
+                    || (!lone_works && same_division_points < self.estate_cluster_min_points))
+            {
+                return false;
+            }
         }
         true
     }
@@ -315,7 +332,7 @@ impl Model {
     /// prevents a single retired tenant from silencing a multi-tenant estate. Power closures are
     /// already restricted to power sites or unnamed generic polygons by `accepts_point`.
     pub fn accepts_inactive(&self, site: &Facility, activity: u16) -> bool {
-        if self.is_multi_tenant_estate(site) {
+        if self.is_named_estate(site) || self.is_large_unnamed_zone(site) {
             return false;
         }
         if matches!(activity / 100, 5..=8) {
