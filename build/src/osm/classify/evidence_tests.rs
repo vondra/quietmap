@@ -392,6 +392,7 @@ fn industrial_extraction_keeps_site_rule_tags_and_silences_only_matching_lifecyc
         ],
         vec![("landuse", "quarry"), ("was:landuse", "quarry")],
         vec![("industrial", "depot"), ("was:landuse", "industrial")],
+        vec![("landuse", "quarry"), ("was:power", "plant")],
         vec![
             ("landuse", "industrial"),
             ("industrial", "brickyard"),

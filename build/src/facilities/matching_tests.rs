@@ -352,6 +352,20 @@ fn estate_gate_blocks_single_heavy_points_while_allowing_light_clusters_operator
     let mut sites = vec![mixed.clone()];
     classify(&mut sites, &tenants);
     assert_eq!(sites[0].activity, 2800);
+    // Tenants whose sector the tables do not map count too: three chemical plants among four
+    // unmapped permits are not the estate's sector.
+    let mut tenants = chem_points.clone();
+    for k in 0..4 {
+        let mut o = observation(0);
+        o.identity = format!("register/unmapped-{k}");
+        o.evidence_identity = o.identity.clone();
+        o.latitude = 0.05 - 0.01 * f64::from(k);
+        o.longitude = -0.05;
+        tenants.push(o);
+    }
+    let mut sites = vec![mixed.clone()];
+    classify(&mut sites, &tenants);
+    assert_eq!(sites[0].activity, 0);
     // Half is enough and less is not: three chemical plants among six tenants, then among seven,
     // the light tenants standing at the chemical plants' own addresses.
     for (light, expected) in [(3, 2011), (4, 2800)] {

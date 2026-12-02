@@ -159,8 +159,9 @@ fn is_cjk(c: char) -> bool {
 
 /// A keyword of four letters or fewer, or a phrase of several words, must start a word: "huta"
 /// never matches "Chutana" nor "port of" "Airport of", while "mine" still matches "Minera" and
-/// "Mines". A longer single word also matches inside a compound ("kraftwerk" in "Heizkraftwerk"),
-/// and CJK names have no word boundaries. A keyword's own spaces are part of it.
+/// "Mines". A keyword written with a space at its end must also end its word ("mina " matches
+/// "La Mina" and "Mina Sur", never "Minas Gerais"). A longer single word also matches inside a
+/// compound ("kraftwerk" in "Heizkraftwerk"), and CJK names have no word boundaries.
 fn contains_phrase(haystack: &str, phrase: &str) -> bool {
     let word = phrase.trim();
     if word.is_empty() {
@@ -168,14 +169,13 @@ fn contains_phrase(haystack: &str, phrase: &str) -> bool {
     }
     let starts_a_word =
         !word.chars().any(is_cjk) && (word.chars().count() <= 4 || word.contains(' '));
+    let ends_a_word = phrase.ends_with(' ');
+    let boundary = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
     let mut start = 0;
-    while let Some(offset) = haystack[start..].find(phrase) {
+    while let Some(offset) = haystack[start..].find(word) {
         let at = start + offset;
-        if !starts_a_word
-            || haystack[..at]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !c.is_alphanumeric())
+        if (!starts_a_word || boundary(haystack[..at].chars().next_back()))
+            && (!ends_a_word || boundary(haystack[at + word.len()..].chars().next()))
         {
             return true;
         }

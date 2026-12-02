@@ -353,6 +353,7 @@ fn silences_industrial_site(tags: &Tags, key: &str, value: &str) -> bool {
     let gone = current_state
         || (tag(feature).is_none()
             && tag("industrial").is_none()
+            && tag("landuse").is_none_or(|land| land == "industrial")
             && !tag("power").is_some_and(is_inactive_power_value)
             && !tag("man_made").is_some_and(is_inactive_man_made_value));
     match feature {
