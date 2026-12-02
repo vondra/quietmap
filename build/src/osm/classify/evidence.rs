@@ -346,19 +346,17 @@ fn silences_industrial_site(tags: &Tags, key: &str, value: &str) -> bool {
     if !current_state && !past_state {
         return false;
     }
+    // What a place was says nothing of a plant mapped there now: a solar farm on a former
+    // landfill and a works on a former power station run. Bare industrial land that was a power
+    // station is its closed site (21 of 24 such sites in the 2024 planet).
+    let gone = current_state
+        || (tag(feature).is_none()
+            && !matches!(tag("power"), Some("plant" | "generator"))
+            && !tag("man_made").is_some_and(is_inactive_man_made_value));
     match feature {
-        "power" => {
-            is_inactive_power_value(value)
-                && (current_state || tag("power").is_none_or(|cur| cur == value))
-        }
-        "landuse" => {
-            is_inactive_landuse_value(value)
-                && (current_state || tag("landuse").is_none_or(|cur| cur == value))
-        }
-        "man_made" => {
-            is_inactive_man_made_value(value)
-                && (current_state || tag("man_made").is_none_or(|cur| cur == value))
-        }
+        "power" => gone && is_inactive_power_value(value),
+        "landuse" => gone && is_inactive_landuse_value(value),
+        "man_made" => gone && is_inactive_man_made_value(value),
         "industrial" => {
             current_state
                 && tag("industrial").is_none()

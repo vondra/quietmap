@@ -381,6 +381,18 @@ fn industrial_extraction_keeps_site_rule_tags_and_silences_only_matching_lifecyc
         vec![("landuse", "quarry"), ("disused:mine", "shaft")],
         vec![
             ("landuse", "industrial"),
+            ("man_made", "works"),
+            ("was:power", "plant"),
+        ],
+        vec![
+            ("landuse", "industrial"),
+            ("power", "plant"),
+            ("plant:source", "waste"),
+            ("was:man_made", "works"),
+        ],
+        vec![("landuse", "quarry"), ("was:landuse", "quarry")],
+        vec![
+            ("landuse", "industrial"),
             ("industrial", "brickyard"),
             ("historic", "kiln"),
         ],
@@ -402,4 +414,13 @@ fn industrial_extraction_keeps_site_rule_tags_and_silences_only_matching_lifecyc
             "{pairs:?} must stay emitting"
         );
     }
+    // A solar farm on a former landfill is a solar farm.
+    assert_eq!(
+        industrial_class(&tags(&[
+            ("power", "plant"),
+            ("plant:source", "solar"),
+            ("was:landuse", "landfill"),
+        ])),
+        Some(physics::emission::industrial::SOURCE_SOLAR_FARM)
+    );
 }

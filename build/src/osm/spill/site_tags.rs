@@ -20,16 +20,6 @@ pub(super) fn site_type_from_tags(tags: &Tags) -> u8 {
 /// 4 chemical (90) · 5 cement (100) · 6 metal (100) · 7 food (88) · 8 wood (90) ·
 /// 9 waste (93) · 10 farm (70) · 11 office (60) · 12 port (92) · 13 power (register-gated).
 pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
-    // Explicit power-generation sites take SUBTYPE_POWER before man_made=works or product=* so
-    // power plants tagged with both power=plant and man_made=works stay open to power registers.
-    if matches!(
-        tags.get("power").map(String::as_str),
-        Some("plant" | "generator")
-    ) || tags.contains_key("plant:source")
-        || tags.contains_key("generator:source")
-    {
-        return physics::emission::industrial::SUBTYPE_POWER;
-    }
     // Check industrial=* tag (most specific)
     if let Some(ind) = tags.get("industrial") {
         match ind.as_str() {
@@ -53,6 +43,17 @@ pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
             }
             _ => {}
         }
+    }
+    // A power plant or generator site takes SUBTYPE_POWER before product=* and man_made=works, so
+    // it stays open to power registers; a site whose industrial=* names its sector keeps that
+    // sector, as a steelworks with its own generator is still a steelworks.
+    if matches!(
+        tags.get("power").map(String::as_str),
+        Some("plant" | "generator")
+    ) || tags.contains_key("plant:source")
+        || tags.contains_key("generator:source")
+    {
+        return physics::emission::industrial::SUBTYPE_POWER;
     }
     // Check product=* tag
     if let Some(prod) = tags.get("product") {
@@ -117,7 +118,6 @@ pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
         match lu.as_str() {
             "farmyard" | "farmland" => return 10,
             "quarry" => return 3,
-            "landfill" => return 9,
             _ => {}
         }
     }
@@ -171,7 +171,7 @@ mod tests {
     use crate::osm::classify::{FeatureType, extract_tags};
 
     #[test]
-    fn extracted_tags_assign_power_landfill_and_office_subtypes_without_overbroad_matches() {
+    fn extracted_tags_assign_power_and_office_subtypes_without_overbroad_matches() {
         for extra in [
             ("office", "company"),
             ("amenity", "research_institute"),
@@ -221,11 +221,23 @@ mod tests {
                 "{pairs:?}"
             );
         }
+        // A sector named by industrial=* outlives a generator tag on the same site.
+        let steelworks_with_generator = extract_tags(
+            [
+                ("landuse", "industrial"),
+                ("industrial", "steelworks"),
+                ("generator:source", "gas"),
+            ]
+            .into_iter(),
+            &FeatureType::Industrial,
+        );
+        assert_eq!(site_subtype_from_tags(&steelworks_with_generator), 6);
+        // A landfill keeps the generic site's quiet night: nothing measured says it works then.
         let landfill = extract_tags(
             [("landuse", "landfill")].into_iter(),
             &FeatureType::Industrial,
         );
-        assert_eq!(site_subtype_from_tags(&landfill), 9);
+        assert_eq!(site_subtype_from_tags(&landfill), 0);
         let steelworks = extract_tags(
             [("landuse", "industrial"), ("industrial", "steelworks")].into_iter(),
             &FeatureType::Industrial,
