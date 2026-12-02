@@ -123,7 +123,7 @@ pub struct NameRule {
     pub excluded_countries: Vec<u16>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Model {
     pub inputs: Vec<InputSpec>,
@@ -134,6 +134,54 @@ pub struct Model {
     pub source_divisions: BTreeMap<u8, Vec<u16>>,
     pub overlap_minimum_m2: f64,
     pub overlap_area_ratio: f64,
+    pub estate_min_area_m2: f64,
+    pub estate_unnamed_area_m2: f64,
+    pub estate_cluster_min_points: usize,
+    pub estate_keywords: Vec<String>,
+}
+
+/// Heavy 300 ha divisions (owned by `physics`) plus power (35) and sewage (37): one point must not
+/// stamp these across a multi-tenant estate.
+fn is_estate_blocked_activity(activity: u16) -> bool {
+    let division = activity / 100;
+    physics::emission::industrial::is_heavy_division(division) || matches!(division, 35 | 37)
+}
+
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c,
+        '\u{3040}'..='\u{30FF}'
+            | '\u{3400}'..='\u{9FFF}'
+            | '\u{AC00}'..='\u{D7AF}'
+            | '\u{F900}'..='\u{FAFF}'
+    )
+}
+
+/// A keyword of four letters or fewer, or a phrase of several words, must start a word: "huta"
+/// never matches "Chutana" nor "port of" "Airport of", while "mine" still matches "Minera" and
+/// "Mines". A keyword written with a space at its end must also end its word ("mina " matches
+/// "La Mina" and "Mina Sur", never "Minas Gerais"). A longer single word also matches inside a
+/// compound ("kraftwerk" in "Heizkraftwerk"), and CJK names have no word boundaries.
+fn contains_phrase(haystack: &str, phrase: &str) -> bool {
+    let word = phrase.trim();
+    if word.is_empty() {
+        return false;
+    }
+    let starts_a_word =
+        !word.chars().any(is_cjk) && (word.chars().count() <= 4 || word.contains(' '));
+    let ends_a_word = phrase.ends_with(' ');
+    let boundary = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    let mut start = 0;
+    while let Some(offset) = haystack[start..].find(word) {
+        let at = start + offset;
+        if (!starts_a_word || boundary(haystack[..at].chars().next_back()))
+            && (!ends_a_word || boundary(haystack[at + word.len()..].chars().next()))
+        {
+            return true;
+        }
+        start = at + haystack[at..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
 }
 
 impl Model {
@@ -142,6 +190,12 @@ impl Model {
         ensure!(
             model.overlap_minimum_m2 > 0.0 && model.overlap_area_ratio >= 1.0,
             "invalid facility overlap model"
+        );
+        ensure!(
+            model.estate_min_area_m2 > 0.0
+                && model.estate_unnamed_area_m2 >= model.estate_min_area_m2
+                && model.estate_cluster_min_points >= 1,
+            "invalid facility estate model"
         );
         let mut inputs = std::collections::BTreeSet::new();
         for spec in &model.inputs {
@@ -164,11 +218,116 @@ impl Model {
             .flatten()
             .all(|divisions| divisions.contains(&(activity / 100)))
     }
+    fn matches_name_division(&self, site: &Facility, predicate: impl Fn(u16) -> bool) -> bool {
+        let lower = site.name.as_deref().unwrap_or("").trim().to_lowercase();
+        if lower.is_empty() {
+            return false;
+        }
+        self.names.iter().any(|rule| {
+            rule.activity > 0
+                && predicate(rule.activity / 100)
+                && !rule.bbox.is_some_and(|b| {
+                    site.latitude < b[0]
+                        || site.longitude < b[1]
+                        || site.latitude > b[2]
+                        || site.longitude > b[3]
+                })
+                && !rule.excluded_countries.contains(&site.country)
+                && rule.keywords.iter().any(|kw| contains_phrase(&lower, kw))
+        })
+    }
+    pub fn is_multi_tenant_estate(&self, site: &Facility) -> bool {
+        if site.source_type != 0 || site.site_subtype != 0 {
+            return false;
+        }
+        let area = f64::from(site.area_m2.unwrap_or(0.0));
+        let lower = site.name.as_deref().unwrap_or("").trim().to_lowercase();
+        if lower.is_empty() {
+            // An unnamed generic industrial zone over estate_unnamed_area_m2 with no operator tag
+            // is treated as a multi-tenant zone rather than a single heavy plant.
+            return area > self.estate_unnamed_area_m2 && !site.osm_tags.contains("\"operator\":");
+        }
+        area >= self.estate_min_area_m2
+            && !self.matches_name_division(site, physics::emission::industrial::is_heavy_division)
+            && self
+                .estate_keywords
+                .iter()
+                .any(|kw| contains_phrase(&lower, kw))
+    }
+    /// Point-observation admission gate (never applied to national concession areas): enforces
+    /// subtype/source rules, confines power points (including solar) to power sites or unnamed
+    /// generic polygons, and blocks heavy/power/sewage spread over multi-tenant estates unless
+    /// the sector is the estate's own: a cluster of its points that is also at least half of all
+    /// the estate's register points (a dense register puts three foundries in any large zone).
+    pub fn accepts_point(
+        &self,
+        site: &Facility,
+        activity: u16,
+        same_division_points: usize,
+        all_points: usize,
+    ) -> bool {
+        if !self.accepts(site, activity) {
+            return false;
+        }
+        let subtype = site.site_subtype;
+        if activity / 100 == 35 && subtype != physics::emission::industrial::SUBTYPE_POWER {
+            if subtype != 0 || site.osm_tags.contains("\"telecom\":") {
+                return false;
+            }
+            let has_name = site.name.as_deref().is_some_and(|s| !s.trim().is_empty());
+            if has_name && !self.matches_name_division(site, |div| div == 35) {
+                return false;
+            }
+        }
+        if is_estate_blocked_activity(activity)
+            && self.is_multi_tenant_estate(site)
+            && (same_division_points < self.estate_cluster_min_points
+                || 2 * same_division_points < all_points)
+        {
+            return false;
+        }
+        true
+    }
+    /// A power register's units make an unnamed generic site a power plant or a solar farm only
+    /// when together they would fill half of it at the median density of mapped plants of their
+    /// kind; smaller ones are a tenant's: a sugar mill's boiler house, a landfill's gas engines, a
+    /// roof of panels. Measured on the 2024 world by the units' names, this is right at about
+    /// three of four such thermal sites, against two of five when every unit classified its site.
+    /// Hydro power is left as it was (its mapped plants are powerhouses), and so is a register
+    /// without capacities (most of E-PRTR's combustion plants are heating plants on their own site).
+    pub fn is_a_tenants_unit(&self, site: &Facility, activity: u16, units_kw: f64) -> bool {
+        use physics::emission::industrial::{
+            SOLAR_MW_PER_HA_UNTAGGED, SOLAR_NACE, THERMAL_MW_PER_HA_MAPPED,
+        };
+        let median_mw_per_ha = match activity {
+            SOLAR_NACE => SOLAR_MW_PER_HA_UNTAGGED,
+            3511 => THERMAL_MW_PER_HA_MAPPED,
+            _ => return false,
+        };
+        let unnamed = site.name.as_deref().is_none_or(|s| s.trim().is_empty());
+        let hectares = f64::from(site.area_m2.unwrap_or(0.0)) / 10_000.0;
+        unnamed
+            && site.site_subtype == 0
+            && units_kw > 0.0
+            && units_kw / 1_000.0 < hectares * median_mw_per_ha / 2.0
+    }
+    /// Restricts extractive closures (mining, oil/gas wells, quarries) to mines/quarries and
+    /// prevents a single retired tenant from silencing a multi-tenant estate. Power closures are
+    /// already restricted to power sites or unnamed generic polygons by `accepts_point`.
+    pub fn accepts_inactive(&self, site: &Facility, activity: u16) -> bool {
+        if self.is_multi_tenant_estate(site) {
+            return false;
+        }
+        if matches!(activity / 100, 5..=8) {
+            return site.source_type == physics::emission::industrial::SOURCE_QUARRY
+                || site.site_subtype == 3
+                || self.matches_name_division(site, |div| matches!(div, 5..=8));
+        }
+        true
+    }
     pub fn beats(&self, a: &Facility, b: &Facility) -> bool {
         let coal = |f: &Facility| self.coal_sources.contains(&f.source_id) && f.activity / 100 == 5;
-        let mining = |f: &Facility| {
-            !self.coal_sources.contains(&f.source_id) && matches!(f.activity / 100, 7 | 8)
-        };
+        let mining = |f: &Facility| matches!(f.activity / 100, 7 | 8);
         if coal(a) && mining(b) {
             return true;
         }
@@ -196,7 +355,7 @@ impl Model {
             if site.role != INDUSTRY || site.source_type >= 10 || site.classification == 1 {
                 continue;
             }
-            let lower = site.name.as_deref().unwrap_or("").to_lowercase();
+            let lower = site.name.as_deref().unwrap_or("").trim().to_lowercase();
             for rule in &self.names {
                 if rule.bbox.is_some_and(|b| {
                     site.latitude < b[0]
@@ -207,7 +366,11 @@ impl Model {
                 {
                     continue;
                 }
-                if !rule.keywords.iter().any(|word| lower.contains(word)) {
+                if !rule
+                    .keywords
+                    .iter()
+                    .any(|word| contains_phrase(&lower, word))
+                {
                     continue;
                 }
                 if rule.activity > 0 && self.accepts(site, rule.activity) {

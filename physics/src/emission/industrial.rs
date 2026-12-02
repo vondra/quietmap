@@ -51,6 +51,10 @@ pub const SOURCE_SUBSTATION: u8 = 14;
 pub const SOURCE_TRANSFORMER: u8 = 15;
 pub const SOURCE_MILITARY_RANGE: u8 = 16;
 
+/// OSM power plant/generator site subtype (no area-law override of its own; restricts registry
+/// matching to division 35).
+pub const SUBTYPE_POWER: u8 = 13;
+
 /// The coarsest profile, by OSM source type: generic site, quarry, farmyard, works, wastewater.
 pub fn source_type_profile(source_type: u8) -> IndustrialProfile {
     match source_type {
@@ -130,9 +134,12 @@ pub const INDUSTRIAL_AREA_CAP_HEAVY_M2: f64 = 3_000_000.0;
 /// The area law's smallest effective area.
 const INDUSTRIAL_AREA_FLOOR_M2: f64 = 100.0;
 
+pub fn is_heavy_division(division: u16) -> bool {
+    matches!(division, 5 | 7 | 8 | 19 | 20 | 23 | 24)
+}
+
 pub fn sector_area_cap_m2(nace: Option<u16>, subtype: u8) -> f64 {
-    let heavy_division =
-        nace.is_some_and(|code| matches!(code / 100, 5 | 7 | 8 | 19 | 20 | 23 | 24));
+    let heavy_division = nace.is_some_and(|code| is_heavy_division(code / 100));
     if heavy_division || matches!(subtype, 3..=6) {
         INDUSTRIAL_AREA_CAP_HEAVY_M2
     } else {
@@ -155,6 +162,10 @@ pub fn area_law_sound_power(profile: &IndustrialProfile, area_m2: f64, cap_m2: f
 
 /// Median capacity density of the 15,234 OSM solar farms tagging `plant:output:electricity`.
 pub const SOLAR_MW_PER_HA_UNTAGGED: f64 = 0.55;
+/// Median capacity density of the 3,726 mapped thermal power plants (OSM `power=plant` sites) that
+/// hold operating units of a power register on the 2024 map; quartiles 12 and 51 MW/ha. Hydro
+/// plants are mapped as their powerhouse (median 174 MW/ha) and say nothing of a site's size.
+pub const THERMAL_MW_PER_HA_MAPPED: f64 = 24.8;
 /// Full-power-equivalent inverter hours over the 12 h day, Central-European annual mean (an
 /// assumption, not a measurement).
 const SOLAR_DAY_DUTY_DB: f64 = -5.0;

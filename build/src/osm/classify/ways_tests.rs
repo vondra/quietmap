@@ -101,4 +101,47 @@ fn road_keep_list_carries_old_ref_for_the_fallback() {
     assert!(!keep_road_tag("tiger:reviewed"));
 }
 
+#[test]
+fn past_industrial_lifecycle_never_claims_homes_retail_or_disused_halls() {
+    use crate::osm::classify::{FeatureType, feature_types, is_power_or_inactive_industry};
+    // Brownfield housing, retail and parks keep their active lane; never routed Industrial.
+    for non_industrial in [
+        vec![("landuse", "residential"), ("was:landuse", "industrial")],
+        vec![("landuse", "retail"), ("former:landuse", "industrial")],
+        vec![("landuse", "commercial"), ("was:landuse", "industrial")],
+        vec![("leisure", "park"), ("was:landuse", "landfill")],
+        vec![("landuse", "residential"), ("was:power", "plant")],
+    ] {
+        assert!(
+            !is_power_or_inactive_industry(tag_of(&non_industrial)),
+            "{non_industrial:?} must not route Industrial"
+        );
+    }
+    assert!(is_functional_area(tag_of(&[
+        ("landuse", "retail"),
+        ("former:landuse", "industrial")
+    ])));
+    // A disused hall inside a working plant stays a Building only so it never steals the
+    // enclosing works' register point as a tiny inactive industrial polygon.
+    let disused_hall = [("building", "industrial"), ("disused:industrial", "yes")];
+    assert_eq!(
+        feature_types(FeatureType::Building, tag_of(&disused_hall)),
+        vec![FeatureType::Building]
+    );
+    let disused_works_hall = [("building", "industrial"), ("disused:man_made", "works")];
+    assert_eq!(
+        feature_types(FeatureType::Building, tag_of(&disused_works_hall)),
+        vec![FeatureType::Building]
+    );
+    // Standalone non-building disused/former industrial polygons still route Industrial.
+    assert!(is_power_or_inactive_industry(tag_of(&[(
+        "was:landuse",
+        "industrial"
+    )])));
+    assert!(is_power_or_inactive_industry(tag_of(&[(
+        "disused:man_made",
+        "works"
+    )])));
+}
+
 use crate::osm::classify::tags::keep_road_tag;

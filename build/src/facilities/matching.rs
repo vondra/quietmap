@@ -106,15 +106,22 @@ pub fn classify(
     let mut winners: HashMap<usize, &Facility> = HashMap::new();
     let mut operating_winners: HashMap<usize, OperatingEvidence> = HashMap::new();
     let mut area_winners: HashMap<usize, &Facility> = HashMap::new();
+    let mut point_matches: Vec<(usize, &Facility, OperatingEvidence, bool)> = Vec::new();
+    // Each site's classifiable observations as (division, ~100 m cell), so one multi-unit plant at
+    // one coordinate cannot self-confirm a multi-tenant heavy cluster while two tenants at one
+    // address still count as two; and each site's capacity of each power kind by register, as
+    // the same plant stands in several registers.
+    let mut tenants: HashMap<usize, std::collections::HashSet<(u16, i32, i32)>> = HashMap::new();
+    let mut units_kw: HashMap<(usize, u16, u16), f64> = HashMap::new();
     for observation in observations {
         let spec = recipes
             .get(observation.source.as_str())
             .ok_or_else(|| anyhow::anyhow!("unrecognized facility observation source"))?;
-        if observation.activity == 0
-            || super::temporal::opens_after(observation.operating_from.as_deref(), cutoff)?
-        {
+        if super::temporal::opens_after(observation.operating_from.as_deref(), cutoff)? {
             continue;
         }
+        // A record whose sector the tables do not map classifies nothing, yet it is a tenant.
+        let unmapped = observation.activity == 0;
         let operating = OperatingEvidence::new(observation, cutoff)?;
         // Separate sector classification from operating confirmation: a site retired after the
         // cutoff was operating at the cutoff (even when the later snapshot excluded retired rows),
@@ -128,7 +135,7 @@ pub fn classify(
         }
         if observation.role == REGISTRY_AREA {
             // A concession's status describes the licensed area, not every tenant inside it.
-            if !classifiable {
+            if !classifiable || unmapped {
                 continue;
             }
             let parts = geometry::rings(
@@ -205,19 +212,57 @@ pub fn classify(
             }
         }
         if let Some(best) = best
-            && model.accepts(&sites[best], observation.activity)
+            && (unmapped || model.accepts(&sites[best], observation.activity))
+        {
+            if classifiable {
+                tenants.entry(best).or_default().insert((
+                    observation.activity / 100,
+                    (observation.latitude * 1_000.0).round() as i32,
+                    (observation.longitude * 1_000.0).round() as i32,
+                ));
+                if observation.activity / 100 == 35 {
+                    *units_kw
+                        .entry((best, observation.activity, observation.source_id))
+                        .or_default() += observation.capacity.unwrap_or(0.0);
+                }
+            }
+            if !unmapped {
+                point_matches.push((best, observation, operating, classifiable));
+            }
+        }
+    }
+    for (best, observation, operating, classifiable) in point_matches {
+        let division = observation.activity / 100;
+        let (same_division, all) = tenants.get(&best).map_or((0, 0), |cells| {
+            (
+                cells.iter().filter(|c| c.0 == division).count(),
+                cells.len(),
+            )
+        });
+        let largest_register_kw = units_kw
+            .iter()
+            .filter(|(key, _)| (key.0, key.1) == (best, observation.activity))
+            .map(|(_, kw)| *kw)
+            .fold(0.0, f64::max);
+        if !model.accepts_point(&sites[best], observation.activity, same_division, all)
+            || model.is_a_tenants_unit(&sites[best], observation.activity, largest_register_kw)
+        {
+            continue;
+        }
+        if operating.operation != Operation::Inactive
+            || model.accepts_inactive(&sites[best], observation.activity)
         {
             operating_winners
                 .entry(best)
                 .and_modify(|old| old.merge(operating))
                 .or_insert(operating);
-            if classifiable
-                && winners
-                    .get(&best)
-                    .is_none_or(|old| model.beats(observation, old))
-            {
-                winners.insert(best, observation);
-            }
+        }
+        if classifiable
+            && winners
+                .get(&best)
+                .is_none_or(|old| model.beats(observation, old))
+        {
+            winners.insert(best, observation);
         }
     }
     for (i, evidence) in operating_winners {

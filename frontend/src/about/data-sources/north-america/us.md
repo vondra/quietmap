@@ -27,11 +27,9 @@ Level-crossing horns use the same FRA inventory: public at-grade crossings with 
 
 ## Industry
 
-Wind turbines: [US Wind Turbine Database](https://energy.usgs.gov/uswtdb/) from USGS, LBNL and DOE (public domain). Each database turbine is paired with one OSM turbine within 500 m, nearest pairs first, and gives it the database's rated power and hub height.
+Wind turbines: [US Wind Turbine Database](https://energy.usgs.gov/uswtdb/) from USGS, LBNL and DOE (public domain). Each database turbine is paired with one OSM turbine within 500 m, nearest pairs first, and gives it the database's rated power and hub height. The register adds 1,610 turbines OpenStreetMap lacks on the 2026 map (1,533 from the v7.2 archive on the 2024 map, excluding turbines commissioned from 2025 onward).
 
-Power plants: WRI Global Power Plant Database. Steel plants, cement plants and coal mines: Global Energy Monitor. Other factories are OSM industrial areas with an inferred type. The EPA Toxics Release Inventory is not used.
-
-The register adds 1,610 turbines OpenStreetMap lacks on the 2026 map (1,533 from the v7.2 archive on the 2024 map, excluding turbines commissioned from 2025 onward).
+Power plants: [EIA Form 860](https://www.eia.gov/electricity/data/eia860/) (Final 2025, public domain; utility and independent power producer units with operating and retirement years, excluding wind, storage, landfill gas, standby and commercial or industrial CHP units), alongside Global Energy Monitor and the WRI Global Power Plant Database. Mines and quarries: [MSHA Mines](https://arlweb.msha.gov/OpenGovernmentData/MSHA_Open_Data.asp) (public domain; stationary sites with dated abandonment, excluding portable operations and whole-minute coordinate stubs) and Global Energy Monitor for coal mines. Factories: [EPA ECHO](https://echo.epa.gov/tools/data-downloads) (public domain; active AIR, TRI, GHG and major facilities located within 500 m, classified by NAICS; inactive permit records are excluded because they do not reliably mark closed plants), alongside Global Energy Monitor for steel and cement plants. Sites outside those registers use OpenStreetMap tags and names.
 
 ## Ships
 

@@ -628,16 +628,44 @@ while boats without AIS are missing.
 A factory, a quarry or a power plant is as loud as its sector and its size. Its sound power is
 spread over the site, a point every 75 m. A point inside one of the site's buildings emits from
 that building, which does not screen it. A building on the site known to the data only as a building
-or a block of flats is the site's, not a home. A registered plant's sector covers the whole mapped
-site it lies in, which can be an industrial estate: such estates read 66 to 70 dB Lden inside. Wind
-turbines, solar farms and substations each have a model of their own.
+or a block of flats is the site's, not a home. Wind turbines, solar farms and substations each have
+a model of their own.
 
-Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. Four sources add the
-sector:
+Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. A site mapped as an
+office, a research institute, a hospital, a school or barracks takes the office level, 60 dB(A) a
+hectare, unless a register or a more specific tag says otherwise. A site whose industrial or power
+use is mapped as disused, abandoned, ruined, razed, demolished, under construction or proposed
+emits nothing, and neither does bare industrial land that was a power station or a works; whatever
+is mapped there now keeps running, as a solar farm on a former landfill does.
+
+A registered plant gives its sector to the smallest mapped site that contains it. Three things
+keep one record from painting the wrong place:
+
+- An industrial estate with many tenants (named as one and 25 ha or more, or unnamed, over 100 ha
+  and without an `operator`) does not become a refinery or a steelworks because one stands in it.
+  It takes a heavy sector, power or sewage only when its name states it, or when at least three
+  separate plants of that sector are also at least half of all the plants registered in it, as
+  the chemical plants of Industriepark Höchst are.
+- A power plant's record applies to a site mapped or named as a power plant, or to an unnamed
+  site of up to 100 ha (larger with an `operator`), never to a named factory, warehouse, port or
+  data centre. On an unnamed site its units must also be large enough to be the site: together
+  at least half of what the site would hold at the usual density of mapped plants, 0.55 MW a
+  hectare for solar panels and 25 MW a hectare for thermal plants (the median of 3,726 mapped
+  ones). A megawatt on a 50 ha distribution centre is its roof, and 30 MW on a 96 ha sugar
+  factory are its boiler house. Hydro plants and registers without capacities are taken as they
+  are.
+- A closed mine or well silences only a mine or a quarry, and a closed tenant never silences an
+  estate.
+
+Four groups of registers add the sector:
 [<abbr title="European Pollutant Release and Transfer Register">E-PRTR</abbr>](https://industry.eea.europa.eu)
 in Europe, the [Global Power Plant Database](https://datasets.wri.org/dataset/globalpowerplantdatabase),
 [Global Energy Monitor](https://globalenergymonitor.org)'s trackers (power, steel, cement, coal)
-and national registers. The levels per sector and area are calibrated on the Czech strategic noise
+and national registers (in the United States EPA ECHO's active permits located on their site,
+MSHA's stationary mines and EIA-860's utility and independent power units). An office's, a
+laboratory's, a school's, a hospital's or a public body's permit code does not say what a site does
+and classifies nothing; a waste code beside it does (a town's landfill), except on a research,
+school or hospital campus. The levels per sector and area are calibrated on the Czech strategic noise
 maps of 2022.
 
 A dated operating interval or an earlier observed status determines a site's operating state. A

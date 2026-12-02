@@ -83,6 +83,9 @@ fn lifecycle_key(key: &str) -> bool {
         "demolished",
         "construction",
         "proposed",
+        "was",
+        "former",
+        "ruins",
     ]
     .iter()
     .any(|prefix| key == *prefix || key.strip_prefix(prefix).is_some_and(|s| s.starts_with(':')))
@@ -231,25 +234,49 @@ pub fn is_railway_yard<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
     tag("railway") == Some("yard")
 }
 
-pub fn is_power_or_inactive_industry<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
-    matches!(
-        tag("power"),
-        Some("plant" | "substation" | "generator" | "transformer")
-    ) || [
-        "disused:power",
-        "abandoned:power",
-        "razed:power",
-        "demolished:power",
-        "construction:power",
-        "proposed:power",
-    ]
-    .iter()
-    .any(|key| {
-        matches!(
-            tag(key),
-            Some("plant" | "substation" | "generator" | "transformer")
+fn is_inactive_power_value(value: &str) -> bool {
+    matches!(value, "plant" | "substation" | "generator" | "transformer")
+}
+
+fn is_inactive_landuse_value(value: &str) -> bool {
+    matches!(value, "quarry" | "industrial" | "landfill")
+}
+
+fn is_inactive_man_made_value(value: &str) -> bool {
+    matches!(value, "works" | "wastewater_plant")
+}
+
+/// True when an active primary tag names a non-industrial use (such as housing, retail or a park),
+/// so a `was:`/`former:`/`historic:` industrial tag cannot turn it into an inactive industrial site.
+fn has_contradicting_active_use<'a>(tag: &impl Fn(&str) -> Option<&'a str>) -> bool {
+    tag("landuse").is_some_and(|lu| {
+        !matches!(
+            lu,
+            "industrial" | "quarry" | "farmyard" | "landfill" | "port" | "harbour"
         )
-    }) || [
+    }) || tag("leisure").is_some()
+        || super::is_functional_area(tag)
+}
+
+pub fn is_power_or_inactive_industry<'a>(tag: impl Fn(&str) -> Option<&'a str>) -> bool {
+    if tag("power").is_some_and(is_inactive_power_value)
+        || [
+            "disused:power",
+            "abandoned:power",
+            "razed:power",
+            "demolished:power",
+            "construction:power",
+            "proposed:power",
+        ]
+        .iter()
+        .any(|key| tag(key).is_some_and(is_inactive_power_value))
+    {
+        return true;
+    }
+    if has_contradicting_active_use(&tag) {
+        return false;
+    }
+    if [
         "disused:landuse",
         "abandoned:landuse",
         "historic:landuse",
@@ -259,21 +286,97 @@ pub fn is_power_or_inactive_industry<'a>(tag: impl Fn(&str) -> Option<&'a str>) 
         "proposed:landuse",
     ]
     .iter()
-    .any(|key| matches!(tag(key), Some("quarry" | "industrial")))
+    .any(|key| tag(key).is_some_and(is_inactive_landuse_value))
+    {
+        return true;
+    }
+    // Buildings inside an active plant must not become tiny inactive industrial polygons that
+    // intercept the enclosing site's register point.
+    if super::has_a_building(&tag) {
+        return false;
+    }
+    ["was:power", "former:power"]
+        .iter()
+        .any(|key| tag(key).is_some_and(is_inactive_power_value))
+        || ["was:landuse", "former:landuse"]
+            .iter()
+            .any(|key| tag(key).is_some_and(is_inactive_landuse_value))
+        || [
+            "disused:man_made",
+            "abandoned:man_made",
+            "razed:man_made",
+            "demolished:man_made",
+        ]
+        .iter()
+        .any(|key| tag(key).is_some_and(is_inactive_man_made_value))
+        || [
+            "disused:industrial",
+            "abandoned:industrial",
+            "razed:industrial",
+            "demolished:industrial",
+        ]
+        .iter()
+        .any(|key| tag(key).is_some_and(truthy_tag))
+}
+
+fn silences_industrial_site(tags: &Tags, key: &str, value: &str) -> bool {
+    if !truthy_tag(value) {
+        return false;
+    }
+    let tag = |k: &str| tags.get(k).map(String::as_str);
+    let Some((prefix, feature)) = key.split_once(':') else {
+        // Bare current-state lifecycle keys silence; bare `former`/`was` carry old names and bare
+        // `historic` marks heritage-listed operating works (quarries keep historic=yes as inactive).
+        return matches!(
+            key,
+            "disused"
+                | "abandoned"
+                | "razed"
+                | "demolished"
+                | "construction"
+                | "proposed"
+                | "ruins"
+        ) || (key == "historic" && tag("landuse") == Some("quarry"));
+    };
+    let current_state = matches!(
+        prefix,
+        "disused" | "abandoned" | "razed" | "demolished" | "construction" | "proposed"
+    );
+    let past_state = matches!(prefix, "was" | "former" | "historic" | "ruins");
+    if !current_state && !past_state {
+        return false;
+    }
+    // What a place was says nothing of what is mapped there now: a solar farm on a former
+    // landfill, a works on a former power station and a depot on former industrial land run.
+    // Bare industrial land that was a power station is its closed site (21 of 24 such sites in
+    // the 2024 planet).
+    let gone = current_state
+        || (tag(feature).is_none()
+            && tag("industrial").is_none()
+            && tag("landuse").is_none_or(|land| land == "industrial")
+            && !tag("power").is_some_and(is_inactive_power_value)
+            && !tag("man_made").is_some_and(is_inactive_man_made_value));
+    match feature {
+        "power" => gone && is_inactive_power_value(value),
+        "landuse" => gone && is_inactive_landuse_value(value),
+        "man_made" => gone && is_inactive_man_made_value(value),
+        "industrial" => {
+            current_state
+                && tag("industrial").is_none()
+                && tag("man_made") != Some("works")
+                && tag("power") != Some("plant")
+        }
+        "quarry" => current_state,
+        _ => false,
+    }
 }
 
 pub fn industrial_class(tags: &Tags) -> Option<u8> {
     let tag = |key: &str| tags.get(key).map(String::as_str);
-    if tags.iter().any(|(key, value)| {
-        (lifecycle_key(key)
-            && key.split_once(':').is_none_or(|(_, feature)| {
-                matches!(feature, "power" | "landuse" | "quarry" | "man_made")
-            })
-            && (!key.starts_with("historic")
-                || tag("landuse") == Some("quarry")
-                || key == "historic:landuse"))
-            && !matches!(value.as_str(), "no" | "false" | "0" | "")
-    }) {
+    if tags
+        .iter()
+        .any(|(key, value)| silences_industrial_site(tags, key, value))
+    {
         return Some(12); // inactive facility, retained for audit, no emission
     }
     match tag("power") {

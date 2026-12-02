@@ -1,7 +1,7 @@
 //! Multi-pass OSM extraction, original transport topology and country joins from admitted inputs.
 
 pub(crate) mod classify;
-mod contracts;
+pub(crate) mod contracts;
 mod finalize;
 pub(crate) mod geography;
 mod geography_output;

@@ -62,6 +62,190 @@ fn gem_fuel(value: &str, explicit: bool) -> u16 {
     }
 }
 
+fn eia_technology(value: &str) -> u16 {
+    let value = value.to_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|n| value.contains(n));
+    if value.is_empty() || value == "all other" || has(&["wind", "batter", "flywheel", "landfill"])
+    {
+        0
+    } else if has(&["solar thermal"]) {
+        // Concentrated solar power drives steam turbines and cooling towers rather than PV inverters.
+        3511
+    } else if has(&["hydro", "pumped", "geothermal"]) {
+        3512
+    } else if has(&["solar", "photovolt"]) {
+        3599
+    } else if has(&[
+        "coal",
+        "nuclear",
+        "gas",
+        "petroleum",
+        "oil",
+        "biomass",
+        "wood",
+        "solid waste",
+        "steam",
+        "combustion",
+        "combined cycle",
+    ]) {
+        3511
+    } else {
+        0
+    }
+}
+
+fn naics_one(code: &str) -> u16 {
+    let digits: String = code.chars().take_while(char::is_ascii_digit).collect();
+    let d = digits.as_str();
+    if d.len() < 2 {
+        return 0;
+    }
+    // Power (2211) and mining (212) are dropped or stripped by fetch/us_facilities.py so EIA-860
+    // and MSHA own them. Printing (323 -> 1700), furniture (337 -> 1600), electronics (334 -> 2700)
+    // and miscellaneous/medical manufacturing (339 -> 2800) map to the nearest profiled division.
+    // Services, education, health and public administration (54, 61, 62, 92) stay unmapped: such
+    // a permit says who holds it, not what the site does, and the 60 dB(A) office class it would
+    // give made a foundry, a landfill and whole business parks 34 to 46 dB quieter. A public
+    // body's landfill still reads as one by its waste code.
+    let prefixes: &[(&str, u16)] = &[
+        ("324191", 1920), // petroleum lubricating oil and grease
+        ("324199", 1910), // coke and other petroleum/coal products
+        ("32411", 1920),  // petroleum refineries
+        ("32412", 2399),  // asphalt paving, roofing and saturated materials
+        ("3251", 2011),
+        ("3252", 2016),
+        ("3253", 2015),
+        ("32731", 2351),
+        ("3274", 2352),
+        ("3271", 2332),
+        ("3272", 2311),
+        ("3311", 2410),
+        ("3312", 2410),
+        ("3313", 2442),
+        ("3314", 2444),
+        ("3315", 2451),
+        ("3361", 2910),
+        ("3362", 2910),
+        ("3363", 2910),
+        ("3366", 3011),
+        ("56292", 3832),
+        ("5622", 3821),
+        ("5621", 3811),
+        ("2111", 610),
+        ("22132", 3700), // sewage treatment only; excludes 22131 water supply and 22133 steam/AC
+        ("3121", 1100),
+        ("311", 1000),
+        ("313", 1300),
+        ("314", 1300),
+        ("315", 1400),
+        ("316", 1500),
+        ("321", 1600),
+        ("322", 1700),
+        ("323", 1700),
+        ("325", 2000),
+        ("326", 2200),
+        ("327", 2300),
+        ("331", 2400),
+        ("332", 2500),
+        ("333", 2800),
+        ("334", 2700),
+        ("335", 2700),
+        ("336", 3000),
+        ("337", 1600),
+        ("339", 2800),
+        ("423", 4600),
+        ("424", 4600),
+        ("484", 5220),
+        ("488", 5220),
+        ("493", 5210),
+        ("111", 100),
+        ("112", 100),
+        ("113", 200),
+        ("114", 300),
+    ];
+    prefixes
+        .iter()
+        .filter(|(prefix, _)| d.starts_with(prefix))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map_or(0, |(_, code)| *code)
+}
+
+fn naics(value: &str) -> u16 {
+    // ECHO lists NAICS codes alphabetically rather than primary-first:
+    // 1. Core industrial processes (manufacturing 31-33, oil/gas 2111, sewage 22132) win first.
+    // 2. Otherwise an institutional campus (R&D 5417, education 611, healthcare 621/622,
+    //    veterinary 54194) stays unclassified, so its ancillary medical or hazardous-waste permit
+    //    (5622) never turns a hospital, university or national laboratory into a waste plant.
+    // 3. Otherwise take the loudest remaining mapped code.
+    let tokens: Vec<String> = value
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | ';'))
+        .map(|t| {
+            t.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+        })
+        .filter(|d| d.len() >= 2)
+        .collect();
+    let pick_loudest = |iter: &mut dyn Iterator<Item = u16>| {
+        iter.filter(|&code| code > 0).max_by(|&a, &b| {
+            let level = |code: u16| {
+                physics::emission::industrial::nace_profile(code).map_or(0.0, |p| p.base_lw_dba)
+            };
+            level(a).total_cmp(&level(b)).then_with(|| a.cmp(&b))
+        })
+    };
+    let mut core = tokens
+        .iter()
+        .filter(|d| {
+            d.starts_with("31")
+                || d.starts_with("32")
+                || d.starts_with("33")
+                || d.starts_with("2111")
+                || d.starts_with("22132")
+        })
+        .map(|d| naics_one(d));
+    if let Some(code) = pick_loudest(&mut core) {
+        return code;
+    }
+    if tokens.iter().any(|d| {
+        d.starts_with("5417")
+            || d.starts_with("611")
+            || d.starts_with("621")
+            || d.starts_with("622")
+            || d.starts_with("54194")
+    }) {
+        return 0;
+    }
+    let mut rest = tokens.iter().map(|d| naics_one(d));
+    pick_loudest(&mut rest).unwrap_or(0)
+}
+
+fn msha_sic(p: &Value) -> u16 {
+    let ind = field(p, &["COAL_METAL_IND"]).trim().to_uppercase();
+    let sic = field(p, &["PRIMARY_SIC_CD"]).trim().to_owned();
+    if ind == "C" || sic.starts_with("12") {
+        510
+    } else if sic.starts_with("10") {
+        700
+    } else if sic.starts_with("14") {
+        810
+    } else if sic.starts_with("3241") {
+        2351
+    } else if sic.starts_with("3274") {
+        2352
+    } else if sic.starts_with("32") {
+        2300
+    } else if sic.starts_with("13") {
+        600
+    } else if sic.starts_with("28") {
+        2013
+    } else if ind == "M" {
+        800
+    } else {
+        0
+    }
+}
+
 fn annex(value: &str) -> u16 {
     let compact: String = value.chars().filter(|c| !c.is_whitespace()).collect();
     let entries = [
@@ -137,6 +321,9 @@ pub fn activity(parser: &str, p: &Value, constant: u16) -> anyhow::Result<u16> {
             _ => 0,
         },
         "annex" => annex(&field(p, &["EPRTRAnnexIMainActivity"])),
+        "naics" => naics(&field(p, &["NAICS", "FAC_NAICS_CODES"])),
+        "msha-sic" => msha_sic(p),
+        "eia-technology" => eia_technology(&field(p, &["Technology"])),
         "gem-fuel" => gem_fuel(&fuel, false),
         "explicit-fuel" => gem_fuel(&fuel, true),
         "generation-type" => match field(p, &["Tipo"]).to_uppercase().as_str() {
