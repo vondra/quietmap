@@ -5,7 +5,7 @@
 // server takes, under an id of its own, with the place and how it was recorded; one the server did not
 // keep waits in the browser, through a reload, plays from the page, and is sent again under the same id,
 // by itself or at a tap, then listed, and a tap plays it from the server. A photo is drawn again as a
-// JPEG without the camera's EXIF and kept. Signed out, or on a desktop without touch, the place has no
+// JPEG at most 2048 pixels a side without the camera's EXIF and kept. Signed out, or on a desktop without touch, the place has no
 // such buttons.
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page, type Route } from '@playwright/test'
@@ -182,6 +182,30 @@ test('a photo is drawn again as a JPEG without the EXIF that held its position, 
   expect(photo.body.subarray(0, 2).toString('hex')).toBe('ffd8')
   expect(photo.body.indexOf('Exif')).toBe(-1)
   expect(photo.about.details).toMatchObject({ width: 16, height: 12 })
+})
+
+test('a 12-megapixel phone photo is sent at most 2048 pixels a side', async ({ page }) => {
+  const { sent } = await signedInMap(page)
+  const row = await openPoint(page)
+  // A phone camera's 4032 by 3024 pixels, made in the page: shades that a JPEG keeps small.
+  const camera = Buffer.from(await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 4032, height: 3024 })
+    const context = canvas.getContext('2d')!
+    const shades = context.createLinearGradient(0, 0, 4032, 3024)
+    shades.addColorStop(0, '#2f6b3a')
+    shades.addColorStop(1, '#a7c4e0')
+    context.fillStyle = shades
+    context.fillRect(0, 0, 4032, 3024)
+    const jpeg = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/jpeg', 0.9))
+    return Array.from(new Uint8Array(await jpeg.arrayBuffer()))
+  }))
+  await row.getByTestId('photo-input').setInputFiles({ name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: camera })
+  await expect(page.getByTestId('place-media').getByTestId('media-item')).toHaveCount(1)
+  const [photo] = sent
+  // The JPEG's own frame header (SOF0): its height, then its width.
+  const frame = photo.body.indexOf(Buffer.from([0xff, 0xc0]))
+  expect([photo.body.readUInt16BE(frame + 7), photo.body.readUInt16BE(frame + 5)]).toEqual([2048, 1536])
+  expect(photo.about.details).toMatchObject({ width: 2048, height: 1536, file: { bytes: camera.length } })
 })
 
 test('signed out, a place has no recording or photo buttons', async ({ page }) => {

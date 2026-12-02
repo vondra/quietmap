@@ -16,7 +16,8 @@ const ID = /^[0-9a-f]{32}$/
 /** An upload's point, time and details: URI-encoded JSON, as a header carries Latin-1 only. */
 const ABOUT_HEADER = 'x-quietmap-media'
 const DETAILS_MAX = 4096
-/** A photo, which the phone draws at most 4096 pixels a side, takes a few MB. */
+/** A photo, which the page draws at most 2048 pixels a side (frontend/src/lib/photo.ts), takes about
+ *  1 MB and at most 3 (a square of noise); the room above takes those pages drew at 4096 pixels before. */
 const PHOTO_BYTES_MAX = 16 * 1024 ** 2
 const UPLOADS_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 60, timeWindow: HOUR_MS } } }
 const DAY_MS = 86_400_000
