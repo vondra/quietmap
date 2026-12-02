@@ -391,6 +391,7 @@ fn industrial_extraction_keeps_site_rule_tags_and_silences_only_matching_lifecyc
             ("was:man_made", "works"),
         ],
         vec![("landuse", "quarry"), ("was:landuse", "quarry")],
+        vec![("industrial", "depot"), ("was:landuse", "industrial")],
         vec![
             ("landuse", "industrial"),
             ("industrial", "brickyard"),
@@ -414,6 +415,14 @@ fn industrial_extraction_keeps_site_rule_tags_and_silences_only_matching_lifecyc
             "{pairs:?} must stay emitting"
         );
     }
+    // A substation on former industrial land hums on.
+    assert_eq!(
+        industrial_class(&tags(&[
+            ("power", "substation"),
+            ("was:landuse", "industrial")
+        ])),
+        Some(physics::emission::industrial::SOURCE_SUBSTATION)
+    );
     // A solar farm on a former landfill is a solar farm.
     assert_eq!(
         industrial_class(&tags(&[
