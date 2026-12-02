@@ -124,4 +124,39 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     await expect(list).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('selected-place.png') })
   })
+
+  test('a name typed a key every 160 ms is searched at most 5 times a second, the whole name last', async ({ page }) => {
+    await installHermeticMap(page, POINT)
+    await page.route('**/api/search?**', route => route.fulfill({ json: [
+      { display_name: 'Mitte', secondary: 'Dresden, Germany', lat: POINT.lat, lon: POINT.lng },
+    ] }))
+    // The searches timed on the page's own paused clock: on a loaded machine the keys arrive late and hide the pace.
+    await page.addInitScript(() => {
+      const searched: { at: number; query: string | null }[] = []
+      Object.assign(window, { searched })
+      const fetchBeforeRecording = window.fetch.bind(window)
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), location.href)
+        if (url.pathname === '/api/search') searched.push({ at: Date.now(), query: url.searchParams.get('q') })
+        return fetchBeforeRecording(input, init)
+      }
+    })
+    await page.clock.install()
+    await page.goto(mapUrl(POINT))
+    await page.getByRole('combobox').click()
+    await page.clock.pauseAt(Date.now() + 1000)
+    const name = 'Dresden Mitte'
+    for (const key of name) {
+      await page.keyboard.type(key)
+      await page.clock.runFor(160)
+    }
+    await page.clock.runFor(1000)
+    await expect(page.getByRole('option')).toContainText('Dresden, Germany')
+    const searched = await page.evaluate(() => (window as unknown as { searched: { at: number; query: string | null }[] }).searched)
+    // The server answers a client's 6th search within a second with 429, which the list showed as no suggestion.
+    const times = searched.map(request => request.at)
+    const busiestSecond = Math.max(...times.map(start => times.filter(at => at >= start && at < start + 1000).length))
+    expect(busiestSecond).toBeLessThanOrEqual(5)
+    expect(searched.at(-1)?.query).toBe(name)
+  })
 })

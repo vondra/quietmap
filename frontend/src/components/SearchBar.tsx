@@ -19,6 +19,8 @@ type Point = { lat: number; lng: number }
 const NAMED_MAX = 3
 /** About six rows of the list in sight (px), the rest scrolled within it. */
 const LIST_MAX_PX = 336
+/** The pause after a key before the geocoder is asked (ms): at most 4 searches a second, under the server's limit of 5 a second per client. */
+const SEARCH_DEBOUNCE_MS = 250
 
 interface SearchBarProps {
   onSelect: (at: Point, name: string | null) => void
@@ -107,7 +109,7 @@ export default function SearchBar({ onSelect, getMapView, history, titles, metri
         if (res.ok) results = await res.json() as SearchResult[]
       } catch { /* The geocoder could not answer this query. */ }
       if (!controller.signal.aborted) setSuggestions({ query: asked, results })
-    }, 150)
+    }, SEARCH_DEBOUNCE_MS)
     return () => {
       clearTimeout(timer)
       controller.abort()
