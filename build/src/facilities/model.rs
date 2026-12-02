@@ -147,25 +147,6 @@ fn is_estate_blocked_activity(activity: u16) -> bool {
     physics::emission::industrial::is_heavy_division(division) || matches!(division, 35 | 37)
 }
 
-fn has_explicit_power_tag(osm_tags: &str) -> bool {
-    osm_tags.contains("\"power\":\"plant\"")
-        || osm_tags.contains("\"power\":\"generator\"")
-        || osm_tags.contains("\"plant:source\":")
-        || osm_tags.contains("\"generator:source\":")
-}
-
-/// Effective site subtype: uses OSM's `site_subtype`, and recognizes `power=plant|generator` tags
-/// on already-extracted OSM trees that predate `SUBTYPE_POWER`.
-fn effective_subtype(site: &Facility) -> u8 {
-    if site.site_subtype == physics::emission::industrial::SUBTYPE_POWER
-        || (matches!(site.site_subtype, 0 | 2) && has_explicit_power_tag(&site.osm_tags))
-    {
-        physics::emission::industrial::SUBTYPE_POWER
-    } else {
-        site.site_subtype
-    }
-}
-
 fn is_cjk(c: char) -> bool {
     matches!(
         c,
@@ -230,7 +211,7 @@ impl Model {
     pub fn accepts(&self, site: &Facility, activity: u16) -> bool {
         site.source_type < 10
             && [
-                self.subtype_divisions.get(&effective_subtype(site)),
+                self.subtype_divisions.get(&site.site_subtype),
                 self.source_divisions.get(&site.source_type),
             ]
             .into_iter()
@@ -256,7 +237,7 @@ impl Model {
         })
     }
     pub fn is_multi_tenant_estate(&self, site: &Facility) -> bool {
-        if site.source_type != 0 || effective_subtype(site) != 0 {
+        if site.source_type != 0 || site.site_subtype != 0 {
             return false;
         }
         let area = f64::from(site.area_m2.unwrap_or(0.0));
@@ -288,7 +269,7 @@ impl Model {
         if !self.accepts(site, activity) {
             return false;
         }
-        let subtype = effective_subtype(site);
+        let subtype = site.site_subtype;
         if activity / 100 == 35 && subtype != physics::emission::industrial::SUBTYPE_POWER {
             if subtype != 0 || site.osm_tags.contains("\"telecom\":") {
                 return false;
@@ -314,7 +295,7 @@ impl Model {
         let unnamed = site.name.as_deref().is_none_or(|s| s.trim().is_empty());
         let farm_mw = f64::from(site.area_m2.unwrap_or(0.0)) / 10_000.0
             * physics::emission::industrial::SOLAR_MW_PER_HA_UNTAGGED;
-        unnamed && effective_subtype(site) == 0 && solar_kw / 1_000.0 < farm_mw / 2.0
+        unnamed && site.site_subtype == 0 && solar_kw / 1_000.0 < farm_mw / 2.0
     }
     /// Restricts extractive closures (mining, oil/gas wells, quarries) to mines/quarries and
     /// prevents a single retired tenant from silencing a multi-tenant estate. Power closures are
@@ -325,7 +306,7 @@ impl Model {
         }
         if matches!(activity / 100, 5..=8) {
             return site.source_type == physics::emission::industrial::SOURCE_QUARRY
-                || effective_subtype(site) == 3
+                || site.site_subtype == 3
                 || self.matches_name_division(site, |div| matches!(div, 5..=8));
         }
         true
