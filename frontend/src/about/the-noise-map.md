@@ -120,8 +120,8 @@ The map's target is to stay within 1 phon of the popup, about 7 % of loudness, a
 points where the popup gives at least 1 sone, and within 3 phon at 99.5 %. Buildings, individual
 noise layers and points quieter than the map's first colour can differ more.
 
-On 26 November 2026, newly calculated tiles were within 1 phon at 97.68 % of sampled points where
-the popup gave at least 1 sone, and within 3 phon at 99.97 %, across 54 squares around the world.
+On 2 December 2026, newly calculated tiles were within 1 phon at 97.29 % of sampled points where
+the popup gave at least 1 sone, and within 3 phon at 99.98 %, across 54 squares around the world.
 These checks compare computations; [Validation](/about/validation) compares the model with
 microphone measurements.
 
@@ -139,26 +139,27 @@ its own source selection, façade choice and finer loudness calculation. The sam
 continents except Antarctica, but its percentages are not a population-weighted global error rate.
 Existing tiles can predate the computation tested here.
 
-On 26 November 2026, of 16,200 sampled points, 5,959 have a stored popup total of at least 1 sone.
-At those points, 97.68 % lie within 1 phon (138 differ by more than 1 phon), 99.97 % lie within
-3 phon (two differ by more than 3 phon) and none by more than 6 phon. The mean signed difference
-is +0.24 phon. There are 78 crossings of the 1-sone boundary beyond its half-phon rounding band,
-and no sampled point is missing from the map. By layer:
+On 2 December 2026, of 16,200 sampled points, 5,902 have a stored popup total of at least 1 sone.
+At those points, 97.29 % lie within 1 phon (160 differ by more than 1 phon), 99.98 % lie within
+3 phon (one differs by more than 3 phon, worst 4.5 phon) and none by more than 6 phon. The mean
+signed difference is +0.24 phon. There are 85 crossings of the 1-sone boundary beyond its half-phon
+rounding band, and no sampled point is missing from the map. By layer:
 
 | Layer | Popup points ≥ 1 sone | More than 1 phon apart |
 |---|---:|---:|
-| Roads | 5,203 | 3.23 % |
-| Railways | 830 | 1.45 % |
-| Industry | 904 | 3.21 % |
-| Buildings | 492 | 7.52 % |
-| Ships | 114 | 1.75 % |
-| Aircraft | 371 | 0.81 % |
-| Total | 5,959 | 2.32 % |
+| Roads | 5,168 | 4.30 % |
+| Railways | 818 | 0.86 % |
+| Industry | 911 | 3.95 % |
+| Buildings | 477 | 5.24 % |
+| Ships | 123 | 3.25 % |
+| Aircraft | 359 | 0.56 % |
+| Total | 5,902 | 2.71 % |
 
-Total Lden lies within 1 dB at 99.86 % of the 5,915 points where the popup gives at least 35 dB
-(eight differ by more than 1 dB, one by more than 3 dB, worst 4.0 dB, mean -0.00 dB, one boundary
-crossing). For comparison, the earlier painter checked on 18 November 2026 was within 1 phon at
-98.19 % and within 3 phon at 99.97 % on the same 5,959 points (mean +0.24 phon).
+Total Lden lies within 1 dB at 99.78 % of the 5,835 points where the popup gives at least 35 dB
+(13 differ by more than 1 dB, none by more than 3 dB, worst 2.0 dB, mean -0.01 dB, four boundary
+crossings). For comparison, the earlier painter checked on 26 November 2026 was within 1 phon at
+97.68 % and within 3 phon at 99.97 % (mean +0.24 phon), and the 18 November 2026 painter was within
+1 phon at 98.19 % and within 3 phon at 99.97 %.
 
 The target follows what the map shows (12 November 2026). Where the popup gives at least 1 sone,
 the total must lie within 1 phon at 95 % of the points and within 3 phon at 99.5 %, with a mean
@@ -359,9 +360,9 @@ building, so its two halves agree to within a step of the map's scale (each squa
 receivers in its own frame and brings its own hum). Separate
 buildings listed together in the source map each take their own mean.
 At 300 buildings in each of nine squares (Prague's centre, the surroundings of Heathrow, a
-Czech town, New York, Colombo and Bamako) the map lies within 1 phon of the click at 96 to 99 % of
-the buildings a square and within 1 dB at 99 to 100 %; the aircraft layer alone within 1 dB at 98
-to 100 % of the buildings in Prague and beside Heathrow. Existing squares keep each
+Czech town, New York, Colombo and Bamako) the map lies within 1 phon of the click at 96.3 to
+99.7 % of the buildings a square and within 1 dB at 98.9 to 100 %; the aircraft layer alone within
+1 dB at 98.0 to 100 % of the buildings in Prague and beside Heathrow. Existing squares keep each
 building's loudest façade until they are repainted.
 
 A pixel's loudness is computed as the popup computes it, at a coarser grain: the levels over time
