@@ -152,6 +152,8 @@ pub(super) fn parse_height(val: &str) -> Option<f32> {
     val.strip_suffix('m').unwrap_or(val).trim_end().parse().ok()
 }
 
+/// A generator's rated kW from `generator:output:electricity`; 0 when unknown, as is a number
+/// without a unit (2 on one wind turbine is megawatts, 2000 on the next kilowatts).
 pub(super) fn parse_power_kw(val: Option<&str>) -> f32 {
     let v = val.unwrap_or("0");
     if let Some(mw) = v.strip_suffix(" MW").or_else(|| v.strip_suffix("MW")) {
@@ -161,7 +163,7 @@ pub(super) fn parse_power_kw(val: Option<&str>) -> f32 {
     } else if let Some(w) = v.strip_suffix(" W").or_else(|| v.strip_suffix("W")) {
         w.parse::<f32>().unwrap_or(0.0) / 1000.0
     } else {
-        v.parse::<f32>().unwrap_or(0.0)
+        0.0
     }
 }
 
@@ -238,6 +240,10 @@ mod tests {
             &FeatureType::Industrial,
         );
         assert_eq!(site_subtype_from_tags(&landfill), 0);
+        assert_eq!(
+            ["2 MW", "2000 kW", "2000000 W", "2", "2000", "yes"].map(|v| parse_power_kw(Some(v))),
+            [2000.0, 2000.0, 2000.0, 0.0, 0.0, 0.0]
+        );
         let steelworks = extract_tags(
             [("landuse", "industrial"), ("industrial", "steelworks")].into_iter(),
             &FeatureType::Industrial,

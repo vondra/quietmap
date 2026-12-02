@@ -21,10 +21,13 @@ fn power_values_parse_units_lists_and_bare_numbers() {
         (Some(1200.0), Some(5.0), Some(2.5))
     );
     assert_eq!(
-        (output("4"), output("4 MW;4000 kW"), output("2 MW;900 kW")),
-        (Some(4.0), Some(4.0), Some(2.0))
+        (output("4 MW;4000 kW"), output("2 MW;900 kW")),
+        (Some(4.0), Some(2.0))
     );
-    for unknown in ["", "yes", "unknown", "4 TW", "4MMW", "-3 MW", "nan MW"] {
+    // A number without a unit is 4 MW to one mapper and 3,750,000 W to another: unknown.
+    for unknown in [
+        "", "yes", "unknown", "4 TW", "4MMW", "-3 MW", "nan MW", "4", "3750000",
+    ] {
         assert_eq!(output(unknown), None, "{unknown:?}");
     }
     let rating = |value: &str| transformer_rating_mva(&tags(&[("rating", value)]));

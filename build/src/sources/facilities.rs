@@ -74,16 +74,13 @@ const POWER_UNITS: &[(&str, f64)] = &[
     ("gva", 1e3),
 ];
 
-/// Plant nameplate MW of `plant:output:electricity` (a bare number is MW, OSM wiki); a list
-/// takes its largest value, never the sum.
+/// Plant nameplate MW of `plant:output:electricity`; a list takes its largest value, never the
+/// sum. A bare number is unknown: the OSM wiki gives the key no default unit and every example of
+/// it carries one, and the 180 bare values among the 137,713 tagged plants of 2026 run from 0.4
+/// to 3,750,000 (megawatts in one mapper's hand, watts in another's).
 pub fn plant_output_mw(tags: &Tags) -> Option<f64> {
     let text = tags.get("plant:output:electricity")?;
-    largest_listed(
-        text,
-        |part| scaled_value(part, Some(1.0), POWER_UNITS),
-        false,
-    )
-    .filter(|mw| *mw > 0.0)
+    largest_listed(text, |part| scaled_value(part, None, POWER_UNITS), false).filter(|mw| *mw > 0.0)
 }
 
 /// Transformer nameplate MVA of `rating`; a bare number has no documented unit and is unknown.
