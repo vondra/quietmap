@@ -56,8 +56,8 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
 export function HowToRecord({ length }: { length: string }) {
   return (
     <p className="text-foreground">
-      Stand still and hold the phone out, its bottom edge towards the noise and your fingers off the
-      microphone. {length}, voices nearby too.
+      Stand still and hold the phone as you read it, at arm&apos;s length, your fingers on its sides and off
+      its bottom edge, where the microphone is. {length}, voices nearby too.
     </p>
   )
 }
