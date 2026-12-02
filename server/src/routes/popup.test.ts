@@ -5,8 +5,10 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { request as httpRequest, type IncomingMessage } from 'node:http'
+import { createGunzip } from 'node:zlib'
 import test, { after } from 'node:test'
 import { buildApp, type AppConfig } from '../app.ts'
+import { acceptsGzip } from './popup.ts'
 
 const FAKE_POPUP = join(import.meta.dirname, '..', 'test-fixtures', 'fake-qm-popup.ts')
 const PREPARED = '/prepared-release'
@@ -37,11 +39,12 @@ async function listen(t: test.TestContext, overrides: Partial<AppConfig> = {}, p
   const app = await buildApp(config(overrides), { popupTimeoutMs })
   t.after(() => app.close())
   const address = await app.listen({ port: 0, host: '127.0.0.1' })
-  return (query: string, signal?: AbortSignal) => new Promise<IncomingMessage>((resolve, reject) => {
+  return (query: string, signal?: AbortSignal, acceptEncoding: string | null = 'gzip, br') => new Promise<IncomingMessage>((resolve, reject) => {
+    const headers: Record<string, string> = acceptEncoding === null ? {} : { 'accept-encoding': acceptEncoding }
     const request = httpRequest(`${address}/api/popup?${query}`, {
       agent: false,
       signal,
-      headers: { 'accept-encoding': 'gzip, br' },
+      headers,
     }, resolve)
     request.on('error', reject)
     request.end()
@@ -49,6 +52,10 @@ async function listen(t: test.TestContext, overrides: Partial<AppConfig> = {}, p
 }
 
 type Line = { at: number; value: Record<string, unknown> }
+
+function decoded(response: IncomingMessage): NodeJS.ReadableStream {
+  return response.headers['content-encoding'] === 'gzip' ? response.pipe(createGunzip()) : response
+}
 
 /** Reads the streamed lines, each with its arrival time. With `stopAfter` it returns once that
  *  many arrived and leaves the connection open (the click keeps computing). */
@@ -63,8 +70,9 @@ function lines(response: IncomingMessage, stopAfter = Infinity): Promise<Line[]>
       if (error) reject(error)
       else resolve(read)
     }
-    response.setEncoding('utf8')
-    response.on('data', (chunk: string) => {
+    const source = decoded(response)
+    source.setEncoding('utf8')
+    source.on('data', (chunk: string) => {
       pending += chunk
       for (let newline = pending.indexOf('\n'); newline >= 0; newline = pending.indexOf('\n')) {
         read.push({ at: performance.now(), value: JSON.parse(pending.slice(0, newline)) })
@@ -72,15 +80,17 @@ function lines(response: IncomingMessage, stopAfter = Infinity): Promise<Line[]>
       }
       if (read.length >= stopAfter) settle()
     })
-    response.on('end', () => settle(pending === '' ? undefined : new Error('the stream ended inside a line')))
-    response.on('error', (error) => settle(error))
+    source.on('end', () => settle(pending === '' ? undefined : new Error('the stream ended inside a line')))
+    source.on('error', (error) => settle(error))
+    if (source !== response) response.on('error', (error) => settle(error))
   })
 }
 
 async function text(response: IncomingMessage): Promise<string> {
-  response.setEncoding('utf8')
+  const source = decoded(response)
+  source.setEncoding('utf8')
   let body = ''
-  for await (const chunk of response) body += chunk
+  for await (const chunk of source) body += chunk
   return body
 }
 
@@ -101,20 +111,48 @@ async function eventually(condition: () => boolean, what: string): Promise<void>
   }
 }
 
-test('each update is its own line, flushed the moment the child writes it, never compressed', async (t) => {
+test('acceptsGzip parses Accept-Encoding tokens and q-values strictly', () => {
+  assert.equal(acceptsGzip(undefined), false)
+  assert.equal(acceptsGzip(''), false)
+  assert.equal(acceptsGzip('identity'), false)
+  assert.equal(acceptsGzip('br, deflate'), false)
+  assert.equal(acceptsGzip('notgzip'), false)
+  assert.equal(acceptsGzip('gzip;q=0'), false)
+  assert.equal(acceptsGzip('br, gzip; q=0.0'), false)
+  assert.equal(acceptsGzip('gzip;q=abc'), false)
+  assert.equal(acceptsGzip('gzip, br'), true)
+  assert.equal(acceptsGzip('br, GZIP;q=0.5'), true)
+})
+
+test('each update is its own line, gzipped per line and flushed the moment the child writes it', async (t) => {
   const popup = await listen(t)
   const response = await popup('lat=1.5&lon=14.25')
   assert.equal(response.statusCode, 200)
   assert.equal(response.headers['content-type'], 'application/x-ndjson; charset=utf-8')
   assert.equal(response.headers['cache-control'], 'no-store, no-transform')
   assert.equal(response.headers['x-accel-buffering'], 'no')
-  assert.equal(response.headers['content-encoding'], undefined)
+  assert.equal(response.headers['vary'], 'Accept-Encoding')
+  assert.equal(response.headers['content-encoding'], 'gzip')
   const [first, last, ...rest] = await lines(response)
   assert.deepEqual(rest, [])
   assert.deepEqual([first.value.seq, first.value.partial, last.value.seq, last.value.partial], [1, true, 2, false])
-  // The child writes the final line 300 ms after the first: the first must not wait for it.
+  // The child writes the final line 300 ms after the first: Z_SYNC_FLUSH must deliver line 1 immediately.
   assert.ok(last.at - first.at > 200, `the first line waited ${Math.round(last.at - first.at)} ms short of the last`)
   assert.deepEqual(first.value.argv, ['--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25'])
+})
+
+test('clients that do not accept gzip receive plain uncompressed NDJSON flushed per line', async (t) => {
+  const popup = await listen(t)
+  for (const encoding of [null, 'gzip;q=0', 'identity']) {
+    const response = await popup('lat=1.5&lon=14.25', undefined, encoding)
+    assert.equal(response.statusCode, 200)
+    assert.equal(response.headers['content-encoding'], undefined, String(encoding))
+    assert.equal(response.headers['vary'], 'Accept-Encoding', String(encoding))
+    const [first, last, ...rest] = await lines(response)
+    assert.deepEqual(rest, [])
+    assert.deepEqual([first.value.seq, last.value.seq], [1, 2])
+    assert.ok(last.at - first.at > 200)
+  }
 })
 
 test('a click may name a configured year; longitude wraps into -180..180', async (t) => {

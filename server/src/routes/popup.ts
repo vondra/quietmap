@@ -5,7 +5,8 @@
 // computation ends the stream with one line `{"error": "..."}`; the updates before it are
 // incomplete and must not be shown as the level.
 import { join } from 'node:path'
-import { PassThrough } from 'node:stream'
+import { PassThrough, type Transform } from 'node:stream'
+import { constants, createGzip } from 'node:zlib'
 import type { FastifyInstance } from 'fastify'
 import { EXPENSIVE_ROUTE_RATE_LIMIT } from '../rate-limit.ts'
 import type { PopupRequest, PopupRunner, SurroundingsArchives } from '../popup-runner.ts'
@@ -87,12 +88,31 @@ async function resolveSurroundings(
   }
 }
 
+/** Whether an HTTP `Accept-Encoding` header explicitly accepts `gzip` with a positive q-value. */
+export function acceptsGzip(header: string | undefined): boolean {
+  if (!header) return false
+  for (const item of header.split(',')) {
+    const [token, ...params] = item.trim().toLowerCase().split(';')
+    if (token.trim() !== 'gzip') continue
+    for (const param of params) {
+      const match = /^q\s*=\s*(.*)$/.exec(param.trim())
+      if (match) {
+        const q = Number(match[1])
+        return Number.isFinite(q) && q > 0 && q <= 1
+      }
+    }
+    return true
+  }
+  return false
+}
+
 export async function popupRoutes(
   app: FastifyInstance,
   { runner, years, tilesDir }: { runner: PopupRunner; years: readonly string[]; tilesDir?: string },
 ): Promise<void> {
   app.get<{ Querystring: { lat?: string; lon?: string; year?: string; source?: string; piece?: string } }>('/api/popup', {
-    // Never compressed: a compressor holds lines back until its buffer fills.
+    // Skip @fastify/compress (it buffers until its window fills): we gzip per line with
+    // Z_SYNC_FLUSH when the client accepts gzip so partial updates still flush at once.
     compress: false,
     // A HEAD request would compute a click nobody reads.
     exposeHeadRoute: false,
@@ -103,7 +123,9 @@ export async function popupRoutes(
     const surroundings = parsed.source ? undefined : await resolveSurroundings(tilesDir, parsed.year, request.log)
     const popupRequest: PopupRequest = surroundings ? { ...parsed, surroundings } : parsed
 
-    const stream = new PassThrough()
+    const gzip = acceptsGzip(request.headers['accept-encoding'])
+    // Z_SYNC_FLUSH on every write emits each NDJSON update immediately rather than filling a zlib window.
+    const stream: Transform = gzip ? createGzip({ flush: constants.Z_SYNC_FLUSH }) : new PassThrough()
     const cancel = runner.submit(popupRequest, {
       onLine: (line) => {
         if (!stream.destroyed) stream.write(`${line}\n`)
@@ -122,17 +144,20 @@ export async function popupRoutes(
       },
     })
     if (!cancel) {
+      stream.destroy()
       return reply.code(503).header('Retry-After', '1')
         .send({ error: 'The noise service is busy. Try again in a moment.' })
     }
     // The stream closes when it ended or when the client disconnected (Fastify destroys it);
     // cancelling a finished run does nothing.
     stream.on('close', cancel)
-    return reply
+    reply
       .type('application/x-ndjson; charset=utf-8')
       // No cache and no proxy may keep or re-encode the stream; nginx-style proxies must not buffer it.
       .header('Cache-Control', 'no-store, no-transform')
       .header('X-Accel-Buffering', 'no')
-      .send(stream)
+      .header('Vary', 'Accept-Encoding')
+    if (gzip) reply.header('Content-Encoding', 'gzip')
+    return reply.send(stream)
   })
 }
