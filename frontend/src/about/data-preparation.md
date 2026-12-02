@@ -628,31 +628,40 @@ while boats without AIS are missing.
 A factory, a quarry or a power plant is as loud as its sector and its size. Its sound power is
 spread over the site, a point every 75 m. A point inside one of the site's buildings emits from
 that building, which does not screen it. A building on the site known to the data only as a building
-or a block of flats is the site's, not a home. A registered plant's sector applies to the smallest
-mapped site containing it, with three guards: heavy and continuous sectors (mining, refining,
-chemicals, minerals, metals, power and sewage) from a point register do not spread across a
-named multi-tenant estate of 25 ha or more (or an unnamed generic industrial zone over 100 ha
-without an `operator` tag), unless the estate's name states a heavy sector or at least three
-spatially separate points of the same division sit inside it (preserving chemical parks such as
-Industriepark Höchst; lighter sectors and national concession areas still apply); power points
-(NACE 35) apply only to power sites or unnamed generic polygons up to 100 ha, never overwriting
-named factories, warehouses, ports, estates or data centres; and retired extractive records silence
-only mines and quarries, while single retired tenants never silence multi-tenant estates. Wind
-turbines, solar farms and substations each have a model of their own.
+or a block of flats is the site's, not a home. Wind turbines, solar farms and substations each have
+a model of their own.
 
-Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. Industrial sites tagged
-as offices, research institutes, hospitals, schools or barracks take the 60 dB(A)/ha office profile
-when no register or more specific industrial tag overrides them; power plants and generators carry a
-power subtype, landfills take the waste subtype, and sites whose industrial or power use is marked
-disused, abandoned, razed, demolished or former emit nothing (without pulling active housing, retail
-or parks into the industrial layer, and without silencing an active works for a disused part or hall).
+Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. A site mapped as an
+office, a research institute, a hospital, a school or barracks takes the office level, 60 dB(A) a
+hectare, unless a register or a more specific tag says otherwise. A site whose industrial or power
+use is mapped as disused, abandoned, razed or demolished emits nothing, and neither does bare
+industrial land that was a power station or a works; a plant mapped there now keeps running, as a
+solar farm on a former landfill does.
+
+A registered plant gives its sector to the smallest mapped site that contains it. Three things
+keep one record from painting the wrong place:
+
+- An industrial estate with many tenants (named as one and 25 ha or more, or unnamed, over 100 ha
+  and without an `operator`) does not become a refinery or a steelworks because one stands in it.
+  It takes a heavy sector, power or sewage only when its name states it, or when at least three
+  separate plants of that sector are also at least half of all the plants registered in it, as
+  the chemical plants of Industriepark Höchst are.
+- A power plant's record applies to a site mapped or named as a power plant, or to an unnamed
+  site of up to 100 ha (larger with an `operator`), never to a named factory, warehouse, port or
+  data centre. Solar panels make an unnamed site a solar farm only when they would cover half of
+  it at the usual 0.55 MW a hectare: a megawatt on a 50 ha distribution centre is its roof.
+- A closed mine or well silences only a mine or a quarry, and a closed tenant never silences an
+  estate.
+
 Four groups of registers add the sector:
 [<abbr title="European Pollutant Release and Transfer Register">E-PRTR</abbr>](https://industry.eea.europa.eu)
 in Europe, the [Global Power Plant Database](https://datasets.wri.org/dataset/globalpowerplantdatabase),
 [Global Energy Monitor](https://globalenergymonitor.org)'s trackers (power, steel, cement, coal)
-and national registers (including EPA ECHO active site-geocoded permits, MSHA stationary mines
-and EIA-860 utility and independent power units in the United States). The levels per sector and
-area are calibrated on the Czech strategic noise maps of 2022.
+and national registers (in the United States EPA ECHO's active permits located on their site,
+MSHA's stationary mines and EIA-860's utility and independent power units). A permit held by an
+office, a laboratory, a school, a hospital or a public body does not say what a site does and
+classifies nothing. The levels per sector and area are calibrated on the Czech strategic noise
+maps of 2022.
 
 A dated operating interval or an earlier observed status determines a site's operating state. A
 facility that opens on or after the map cutoff is skipped before matching so it neither classifies

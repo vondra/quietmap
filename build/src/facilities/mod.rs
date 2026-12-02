@@ -17,6 +17,9 @@ pub use dataset::Dataset;
 mod matching_tests;
 
 #[cfg(test)]
+mod model_tests;
+
+#[cfg(test)]
 mod fixture_tests;
 
 #[cfg(test)]

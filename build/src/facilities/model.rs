@@ -176,32 +176,26 @@ fn is_cjk(c: char) -> bool {
     )
 }
 
-/// Match multi-word phrases at their left word boundary (so "port of" never matches "airport of"
-/// while stem prefixes like "heavy industr" still match) and short non-CJK tokens at both word
-/// boundaries (so "huta" never matches "Chutana" while CJK "发电厂" still matches unspaced names).
+/// A keyword of four letters or fewer, or a phrase of several words, must start a word: "huta"
+/// never matches "Chutana" nor "port of" "Airport of", while "mine" still matches "Minera" and
+/// "Mines". A longer single word also matches inside a compound ("kraftwerk" in "Heizkraftwerk"),
+/// and CJK names have no word boundaries. A keyword's own spaces are part of it.
 fn contains_phrase(haystack: &str, phrase: &str) -> bool {
-    let phrase = phrase.trim();
-    if phrase.is_empty() {
+    let word = phrase.trim();
+    if word.is_empty() {
         return false;
     }
-    let cjk = phrase.chars().any(is_cjk);
-    let short_word = !cjk && phrase.chars().count() <= 4;
-    let check_left = short_word || (!cjk && phrase.contains(' '));
+    let starts_a_word =
+        !word.chars().any(is_cjk) && (word.chars().count() <= 4 || word.contains(' '));
     let mut start = 0;
     while let Some(offset) = haystack[start..].find(phrase) {
         let at = start + offset;
-        let end = at + phrase.len();
-        let left_ok = !check_left
+        if !starts_a_word
             || haystack[..at]
                 .chars()
                 .next_back()
-                .is_none_or(|c| !c.is_alphanumeric());
-        let right_ok = !short_word
-            || haystack[end..]
-                .chars()
-                .next()
-                .is_none_or(|c| !c.is_alphanumeric());
-        if left_ok && right_ok {
+                .is_none_or(|c| !c.is_alphanumeric())
+        {
             return true;
         }
         start = at + haystack[at..].chars().next().map_or(1, char::len_utf8);
@@ -258,10 +252,7 @@ impl Model {
                         || site.longitude > b[3]
                 })
                 && !rule.excluded_countries.contains(&site.country)
-                && rule
-                    .keywords
-                    .iter()
-                    .any(|kw| contains_phrase(&lower, kw.trim()))
+                && rule.keywords.iter().any(|kw| contains_phrase(&lower, kw))
         })
     }
     pub fn is_multi_tenant_estate(&self, site: &Facility) -> bool {
@@ -284,13 +275,15 @@ impl Model {
     }
     /// Point-observation admission gate (never applied to national concession areas): enforces
     /// subtype/source rules, confines power points (including solar) to power sites or unnamed
-    /// generic polygons, and blocks single-point heavy/power/sewage spread over multi-tenant
-    /// estates unless a same-division cluster confirms the sector.
+    /// generic polygons, and blocks heavy/power/sewage spread over multi-tenant estates unless
+    /// the sector is the estate's own: a cluster of its points that is also at least half of all
+    /// the estate's register points (a dense register puts three foundries in any large zone).
     pub fn accepts_point(
         &self,
         site: &Facility,
         activity: u16,
         same_division_points: usize,
+        all_points: usize,
     ) -> bool {
         if !self.accepts(site, activity) {
             return false;
@@ -307,11 +300,21 @@ impl Model {
         }
         if is_estate_blocked_activity(activity)
             && self.is_multi_tenant_estate(site)
-            && same_division_points < self.estate_cluster_min_points
+            && (same_division_points < self.estate_cluster_min_points
+                || 2 * same_division_points < all_points)
         {
             return false;
         }
         true
+    }
+    /// A solar register's units make an unnamed generic site a solar farm only when together they
+    /// would cover half of it at the median density of mapped solar farms; a smaller array is a
+    /// roof on a working warehouse or factory.
+    pub fn is_rooftop_solar(&self, site: &Facility, solar_kw: f64) -> bool {
+        let unnamed = site.name.as_deref().is_none_or(|s| s.trim().is_empty());
+        let farm_mw = f64::from(site.area_m2.unwrap_or(0.0)) / 10_000.0
+            * physics::emission::industrial::SOLAR_MW_PER_HA_UNTAGGED;
+        unnamed && effective_subtype(site) == 0 && solar_kw / 1_000.0 < farm_mw / 2.0
     }
     /// Restricts extractive closures (mining, oil/gas wells, quarries) to mines/quarries and
     /// prevents a single retired tenant from silencing a multi-tenant estate. Power closures are

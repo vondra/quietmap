@@ -49,6 +49,8 @@ fn stamp_classification(site: &mut Facility, evidence: &Facility) {
     site.suppressed = 0;
 }
 
+type Cells = std::collections::HashSet<(i32, i32)>;
+
 pub fn classify(
     sites: &mut [Facility],
     observations: &[Facility],
@@ -107,10 +109,11 @@ pub fn classify(
     let mut operating_winners: HashMap<usize, OperatingEvidence> = HashMap::new();
     let mut area_winners: HashMap<usize, &Facility> = HashMap::new();
     let mut point_matches: Vec<(usize, &Facility, OperatingEvidence, bool)> = Vec::new();
-    // Count spatially distinct (~100 m) classifiable observations per (site, division) so one
-    // multi-unit plant at one coordinate cannot self-confirm a multi-tenant heavy cluster.
-    let mut cluster_cells: HashMap<(usize, u16), std::collections::HashSet<(i32, i32)>> =
-        HashMap::new();
+    // Count spatially distinct (~100 m) classifiable observations per site, of each division
+    // (key Some) and of all (key None), so one multi-unit plant at one coordinate cannot
+    // self-confirm a multi-tenant heavy cluster; and sum each site's solar capacity.
+    let mut cluster_cells: HashMap<(usize, Option<u16>), Cells> = HashMap::new();
+    let mut solar_kw: HashMap<usize, f64> = HashMap::new();
     for observation in observations {
         let spec = recipes
             .get(observation.source.as_str())
@@ -213,22 +216,33 @@ pub fn classify(
             && model.accepts(&sites[best], observation.activity)
         {
             if classifiable {
-                cluster_cells
-                    .entry((best, observation.activity / 100))
-                    .or_default()
-                    .insert((
-                        (observation.latitude * 1_000.0).round() as i32,
-                        (observation.longitude * 1_000.0).round() as i32,
-                    ));
+                let cell = (
+                    (observation.latitude * 1_000.0).round() as i32,
+                    (observation.longitude * 1_000.0).round() as i32,
+                );
+                for division in [Some(observation.activity / 100), None] {
+                    cluster_cells
+                        .entry((best, division))
+                        .or_default()
+                        .insert(cell);
+                }
+                if observation.activity == physics::emission::industrial::SOLAR_NACE {
+                    *solar_kw.entry(best).or_default() += observation.capacity.unwrap_or(0.0);
+                }
             }
             point_matches.push((best, observation, operating, classifiable));
         }
     }
     for (best, observation, operating, classifiable) in point_matches {
-        let count = cluster_cells
-            .get(&(best, observation.activity / 100))
-            .map_or(0, std::collections::HashSet::len);
-        if !model.accepts_point(&sites[best], observation.activity, count) {
+        let cells = |division| cluster_cells.get(&(best, division)).map_or(0, Cells::len);
+        if !model.accepts_point(
+            &sites[best],
+            observation.activity,
+            cells(Some(observation.activity / 100)),
+            cells(None),
+        ) || (observation.activity == physics::emission::industrial::SOLAR_NACE
+            && model.is_rooftop_solar(&sites[best], solar_kw.get(&best).copied().unwrap_or(0.0)))
+        {
             continue;
         }
         if operating.operation != Operation::Inactive

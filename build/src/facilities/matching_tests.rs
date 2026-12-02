@@ -336,6 +336,23 @@ fn estate_gate_blocks_single_heavy_points_while_allowing_light_clusters_operator
     classify(&mut sites, &chem_points);
     assert_eq!(sites[0].activity, 2011);
 
+    // Three chemical plants among seven other tenants are tenants, not the estate's sector.
+    let mut mixed = area(0.1, 0);
+    mixed.name = Some("Example Industrial Park".into());
+    mixed.area_m2 = Some(2_208_000.0);
+    let mut tenants = chem_points.clone();
+    for k in 0..7 {
+        let mut o = observation(2800);
+        o.identity = format!("register/light-{k}");
+        o.evidence_identity = o.identity.clone();
+        o.latitude = 0.05 - 0.01 * f64::from(k);
+        o.longitude = -0.05;
+        tenants.push(o);
+    }
+    let mut sites = vec![mixed];
+    classify(&mut sites, &tenants);
+    assert_eq!(sites[0].activity, 2800);
+
     let mut stahlwerk = area(0.1, 0);
     stahlwerk.name = Some("Industriepark Stahlwerk".into());
     stahlwerk.area_m2 = Some(1_500_000.0);
@@ -470,6 +487,15 @@ fn power_isolation_office_override_coal_precedence_and_scoped_closures() {
         assert_eq!(sites[0].activity, expected, "solar 3599 on {site_name}");
     }
 
+    // A megawatt of solar panels on an unnamed 25 ha site is a roof, not a solar farm; ten are one.
+    for (kilowatts, expected) in [(1_000.0, 0), (10_000.0, 3599)] {
+        let mut array = observation(3599);
+        array.capacity = Some(kilowatts);
+        let mut sites = vec![area(0.05, 0)];
+        classify(&mut sites, &[array]);
+        assert_eq!(sites[0].activity, expected, "{kilowatts} kW of solar");
+    }
+
     // An abandoned mine or extraction well silences a quarry, never a non-mine facility or estate,
     // and a single closed tenant never silences a multi-tenant estate.
     let mut retired_mine = observation(810);
@@ -487,9 +513,8 @@ fn power_isolation_office_override_coal_precedence_and_scoped_closures() {
     let mut retired_well = observation(600);
     retired_well.operating_state = 2;
     retired_well.operating_until = Some("2001-06-01".into());
-    let mut unnamed_large = area(0.1, 0);
-    unnamed_large.area_m2 = Some(1_600_000.0);
-    let mut sites = vec![unnamed_large];
+    // 25 ha and unnamed: no estate, so only the extractive scope keeps the factory emitting.
+    let mut sites = vec![area(0.05, 0)];
     classify(&mut sites, &[retired_well]);
     assert_eq!(sites[0].operating_state, 0);
 
