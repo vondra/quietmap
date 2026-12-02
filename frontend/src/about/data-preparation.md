@@ -648,8 +648,12 @@ keep one record from painting the wrong place:
   the chemical plants of Industriepark Höchst are.
 - A power plant's record applies to a site mapped or named as a power plant, or to an unnamed
   site of up to 100 ha (larger with an `operator`), never to a named factory, warehouse, port or
-  data centre. Solar panels make an unnamed site a solar farm only when they would cover half of
-  it at the usual 0.55 MW a hectare: a megawatt on a 50 ha distribution centre is its roof.
+  data centre. On an unnamed site its units must also be large enough to be the site: together
+  at least half of what the site would hold at the usual density of mapped plants, 0.55 MW a
+  hectare for solar panels and 25 MW a hectare for thermal plants (the median of 3,726 mapped
+  ones). A megawatt on a 50 ha distribution centre is its roof, and 30 MW on a 96 ha sugar
+  factory are its boiler house. Hydro plants and registers without capacities are taken as they
+  are.
 - A closed mine or well silences only a mine or a quarry, and a closed tenant never silences an
   estate.
 

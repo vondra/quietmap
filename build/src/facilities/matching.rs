@@ -111,9 +111,9 @@ pub fn classify(
     let mut point_matches: Vec<(usize, &Facility, OperatingEvidence, bool)> = Vec::new();
     // Count spatially distinct (~100 m) classifiable observations per site, of each division
     // (key Some) and of all (key None), so one multi-unit plant at one coordinate cannot
-    // self-confirm a multi-tenant heavy cluster; and sum each site's solar capacity.
+    // self-confirm a multi-tenant heavy cluster; and sum each site's capacity of each power kind.
     let mut cluster_cells: HashMap<(usize, Option<u16>), Cells> = HashMap::new();
-    let mut solar_kw: HashMap<usize, f64> = HashMap::new();
+    let mut units_kw: HashMap<(usize, u16), f64> = HashMap::new();
     for observation in observations {
         let spec = recipes
             .get(observation.source.as_str())
@@ -226,8 +226,9 @@ pub fn classify(
                         .or_default()
                         .insert(cell);
                 }
-                if observation.activity == physics::emission::industrial::SOLAR_NACE {
-                    *solar_kw.entry(best).or_default() += observation.capacity.unwrap_or(0.0);
+                if observation.activity / 100 == 35 {
+                    *units_kw.entry((best, observation.activity)).or_default() +=
+                        observation.capacity.unwrap_or(0.0);
                 }
             }
             point_matches.push((best, observation, operating, classifiable));
@@ -240,9 +241,14 @@ pub fn classify(
             observation.activity,
             cells(Some(observation.activity / 100)),
             cells(None),
-        ) || (observation.activity == physics::emission::industrial::SOLAR_NACE
-            && model.is_rooftop_solar(&sites[best], solar_kw.get(&best).copied().unwrap_or(0.0)))
-        {
+        ) || model.is_a_tenants_unit(
+            &sites[best],
+            observation.activity,
+            units_kw
+                .get(&(best, observation.activity))
+                .copied()
+                .unwrap_or(0.0),
+        ) {
             continue;
         }
         if operating.operation != Operation::Inactive

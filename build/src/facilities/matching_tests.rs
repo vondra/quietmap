@@ -487,13 +487,25 @@ fn power_isolation_office_override_coal_precedence_and_scoped_closures() {
         assert_eq!(sites[0].activity, expected, "solar 3599 on {site_name}");
     }
 
-    // A megawatt of solar panels on an unnamed 25 ha site is a roof, not a solar farm; ten are one.
-    for (kilowatts, expected) in [(1_000.0, 0), (10_000.0, 3599)] {
-        let mut array = observation(3599);
-        array.capacity = Some(kilowatts);
+    // On an unnamed 25 ha site a megawatt of solar panels is a roof and ten are a solar farm; a
+    // 20 MW boiler house is a mill's and 400 MW are a power station; a small hydro plant and a
+    // unit whose register gives no capacity classify as before.
+    for (activity, kilowatts, expected) in [
+        (3599, Some(1_000.0), 0),
+        (3599, Some(10_000.0), 3599),
+        (3511, Some(20_000.0), 0),
+        (3511, Some(400_000.0), 3511),
+        (3512, Some(4_000.0), 3512),
+        (3511, None, 3511),
+    ] {
+        let mut unit = observation(activity);
+        unit.capacity = kilowatts;
         let mut sites = vec![area(0.05, 0)];
-        classify(&mut sites, &[array]);
-        assert_eq!(sites[0].activity, expected, "{kilowatts} kW of solar");
+        classify(&mut sites, &[unit]);
+        assert_eq!(
+            sites[0].activity, expected,
+            "{activity} at {kilowatts:?} kW"
+        );
     }
 
     // An abandoned mine or extraction well silences a quarry, never a non-mine facility or estate,

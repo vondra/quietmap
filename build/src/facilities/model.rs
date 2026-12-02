@@ -288,14 +288,28 @@ impl Model {
         }
         true
     }
-    /// A solar register's units make an unnamed generic site a solar farm only when together they
-    /// would cover half of it at the median density of mapped solar farms; a smaller array is a
-    /// roof on a working warehouse or factory.
-    pub fn is_rooftop_solar(&self, site: &Facility, solar_kw: f64) -> bool {
+    /// A power register's units make an unnamed generic site a power plant or a solar farm only
+    /// when together they would fill half of it at the median density of mapped plants of their
+    /// kind; smaller ones are a tenant's: a sugar mill's boiler house, a landfill's gas engines, a
+    /// roof of panels. Measured on the 2024 world by the units' names, this is right at about
+    /// three of four such thermal sites, against two of five when every unit classified its site.
+    /// Hydro power is left as it was (its mapped plants are powerhouses), and so is a register
+    /// without capacities (most of E-PRTR's combustion plants are heating plants on their own site).
+    pub fn is_a_tenants_unit(&self, site: &Facility, activity: u16, units_kw: f64) -> bool {
+        use physics::emission::industrial::{
+            SOLAR_MW_PER_HA_UNTAGGED, SOLAR_NACE, THERMAL_MW_PER_HA_MAPPED,
+        };
+        let median_mw_per_ha = match activity {
+            SOLAR_NACE => SOLAR_MW_PER_HA_UNTAGGED,
+            3511 => THERMAL_MW_PER_HA_MAPPED,
+            _ => return false,
+        };
         let unnamed = site.name.as_deref().is_none_or(|s| s.trim().is_empty());
-        let farm_mw = f64::from(site.area_m2.unwrap_or(0.0)) / 10_000.0
-            * physics::emission::industrial::SOLAR_MW_PER_HA_UNTAGGED;
-        unnamed && site.site_subtype == 0 && solar_kw / 1_000.0 < farm_mw / 2.0
+        let hectares = f64::from(site.area_m2.unwrap_or(0.0)) / 10_000.0;
+        unnamed
+            && site.site_subtype == 0
+            && units_kw > 0.0
+            && units_kw / 1_000.0 < hectares * median_mw_per_ha / 2.0
     }
     /// Restricts extractive closures (mining, oil/gas wells, quarries) to mines/quarries and
     /// prevents a single retired tenant from silencing a multi-tenant estate. Power closures are

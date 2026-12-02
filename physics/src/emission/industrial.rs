@@ -162,6 +162,10 @@ pub fn area_law_sound_power(profile: &IndustrialProfile, area_m2: f64, cap_m2: f
 
 /// Median capacity density of the 15,234 OSM solar farms tagging `plant:output:electricity`.
 pub const SOLAR_MW_PER_HA_UNTAGGED: f64 = 0.55;
+/// Median capacity density of the 3,726 mapped thermal power plants (OSM `power=plant` sites) that
+/// hold operating units of a power register on the 2024 map; quartiles 12 and 51 MW/ha. Hydro
+/// plants are mapped as their powerhouse (median 174 MW/ha) and say nothing of a site's size.
+pub const THERMAL_MW_PER_HA_MAPPED: f64 = 24.8;
 /// Full-power-equivalent inverter hours over the 12 h day, Central-European annual mean (an
 /// assumption, not a measurement).
 const SOLAR_DAY_DUTY_DB: f64 = -5.0;
