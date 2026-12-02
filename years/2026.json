@@ -365,6 +365,22 @@
       "description": "Noise screens from BDOT10k."
     },
     {
+      "id": "barriers-fr",
+      "kind": "barriers",
+      "region": "FR",
+      "publisher": "IGN",
+      "url": "https://geoservices.ign.fr/bdtopo",
+      "observed": {
+        "start": "2026-12-02",
+        "end": "2026-12-02"
+      },
+      "published": null,
+      "licence": "Licence Ouverte 2.0",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Noise walls in service from BD TOPO (linear constructions of nature Mur anti-bruit); the class records no height."
+    },
+    {
       "id": "segments",
       "kind": "segments",
       "region": "world",

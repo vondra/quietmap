@@ -22,7 +22,7 @@ The Paris metro and city trams are not covered: no RATP feed is loaded. Their su
 
 ## Buildings and terrain
 
-Terrain from IGN's [RGE ALTI](https://geoservices.ign.fr/rgealti) (© IGN, Licence Ouverte 2.0).
+Terrain from IGN's [RGE ALTI](https://geoservices.ign.fr/rgealti) (© IGN, Licence Ouverte 2.0). Noise walls from OpenStreetMap and IGN's [BD TOPO](https://geoservices.ign.fr/bdtopo) (© IGN, Licence Ouverte 2.0): its 1,815 walls in service, 530 km, of which OpenStreetMap maps 96 km. A wall of BD TOPO whose middle lies within 5 m of a mapped wall is that wall. BD TOPO records no height, so its walls stand 4 m.
 
 ## Homes and places
 
