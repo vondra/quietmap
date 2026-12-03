@@ -42,9 +42,7 @@ the night 10 dB louder. A short loud event weighs more in it than in sone: a few
 Lden far more than they raise how loud the place sounds over the day. The same colours stand at decibels the EU's noise maps and the
 WHO use: clear under 35 dB, yellow from 45 (the WHO's guideline for aircraft), orange from 55 (the
 lowest band the EU's maps report; the WHO's guideline for roads is 53), red from 65, purple from 70
-and dark purple from 75 dB, the EU's top band. The map holds Lden only where it was painted with it,
-since 30 October 2026; elsewhere the Lden map is clear until those squares are painted again. The
-popup gives Lden everywhere.
+and dark purple from 75 dB, the EU's top band. The map and the popup give Lden everywhere.
 
 <details>
 <summary>Why these colours</summary>
@@ -124,10 +122,6 @@ On 2 December 2026, newly calculated tiles were within 1 phon at 97.29 % of samp
 the popup gave at least 1 sone, and within 3 phon at 99.98 %, across 54 squares around the world.
 These checks compare computations; [Validation](/about/validation) compares the model with
 microphone measurements.
-
-Until the whole map is painted again, squares painted before 13 November 2026 hear the flights
-the old way: under loud flight paths such a square reads up to about 5 phon louder than a newer
-neighbour, and the map steps at their shared edge.
 
 <details>
 <summary>The limits and the last check</summary>
@@ -403,7 +397,7 @@ geometry, sector bearing and pass-class boundary geometry, run in double; each f
 Rust) or
 on the cores. The runway rolls, the flight spectra and the façade receivers' flights by direction
 stay on the cores. A square's samples, then its pixels, then its
-façades run in passes, four at once, at most two launching their pairs on the card while the
+façades run in passes, eight at once, at most two launching their pairs on the card while the
 others list and sound their pixels on the cores beside them; a pass gathers its next launch's pairs while the card evaluates the
 one before. Each launch of source pairs or pixel sounds copies its own inputs and clears its
 temporary working sums in a pooled queue on the card; aircraft uploads stay on the default stream.

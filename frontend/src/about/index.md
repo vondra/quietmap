@@ -17,7 +17,7 @@ What gets measured gets managed. Mapping noise is the first step toward a quiete
 
 Human-made noise is not the same as natural sound. A forest at 50 dB with birdsong feels quiet. A road at 50 dB with traffic feels loud. quietmap.org models environmental noise from human sources — transport, industry, and urban activity — not nature.
 
-→ [What's new](/about/news) — recent improvements and what we are working on.
+→ [What's new](/about/news) — what changed, month by month, and what comes next.
 
 ## How the map works
 
@@ -71,7 +71,7 @@ As an average of 30 years. Wind towards you and the cold air of clear nights and
 The aircraft layer sees what volunteer <abbr title="Automatic Dependent Surveillance–Broadcast, the position signal aircraft send">ADS-B</abbr> receivers see. Where no feeder is nearby, flights aren't received and the layer reads too quiet or empty: near Lagos and Cairo airports 5–20 dB low, over parts of Siberia and the Amazon with no aircraft at all — a limit of the data source, not the model. Hosting a receiver in a blank spot fixes it for everyone.
 
 **Why is the map clear in places?**
-By design: under 1 sone, about as loud as a quiet room, the map has no colour. A blank area can also mean missing source data, or a square the map has not painted yet: in Lden, any painted before 30 October 2026. The popup still gives the level there, however low.
+By design: under 1 sone, about as loud as a quiet room, the map has no colour. A blank area can also mean missing source data. The popup still gives the level there, however low.
 
 **Can I use screenshots or embed the map?**
 Yes, free, with visible "quietmap.org" attribution — details in the [terms of use](/about/terms).
