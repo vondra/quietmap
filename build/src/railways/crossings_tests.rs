@@ -164,6 +164,8 @@ fn timetable_iv(way: i64, segment: i16, extent: [f64; 2], source_id: u16, pax: f
 
 fn claim_freight(iv: &Interval) -> f64 {
     iv.resolved_section
+        .as_deref()
+        .copied()
         .expect("expected resolved_section")
         .freight
         .periods
@@ -173,6 +175,8 @@ fn claim_freight(iv: &Interval) -> f64 {
 
 fn claim_passenger(iv: &Interval) -> f64 {
     iv.resolved_section
+        .as_deref()
+        .copied()
         .expect("expected resolved_section")
         .passenger
         .periods
@@ -196,7 +200,7 @@ fn expanded_row_named(
     let length_m = crate::railways::network::distance(p0, p1) as f32;
     let (traffic, foreign) = row_evidence(model, intervals, extent[0], extent[1], 0, country);
     let resolved_section = crate::railways::merge::overlapping(intervals, extent[0], extent[1])
-        .find_map(|iv| iv.resolved_section);
+        .find_map(|iv| iv.resolved_section.as_deref().copied());
     Expanded {
         parent: 0,
         child: ChildRow {
@@ -729,7 +733,7 @@ fn raritan_valley_square_cut_keeps_timetable_and_freight_constant_across_boundar
         .map(|(_, iv)| ((iv.osm_id, iv.segment_idx), iv))
         .collect();
     for key in [(202665789, 9), (202665789, 10), (241859599, 0)] {
-        let rt = by_key[&key].resolved_section.unwrap();
+        let rt = by_key[&key].resolved_section.as_deref().copied().unwrap();
         assert_eq!(rt.passenger.source_id, 2079, "key {key:?}");
         assert_eq!(rt.freight.source_id, 111, "key {key:?}");
         let pax: f64 = rt.passenger.periods.iter().sum();
@@ -782,7 +786,7 @@ fn below_prior_timetable_outranks_inventory_passenger_split() {
     );
     assert_eq!(claims.len(), 2);
     for (_, iv) in &claims {
-        let rt = iv.resolved_section.unwrap();
+        let rt = iv.resolved_section.as_deref().copied().unwrap();
         assert_eq!(rt.passenger.source_id, 100);
         assert_eq!(rt.freight.source_id, 111);
         assert!((claim_passenger(iv) - 3.0).abs() < 1e-6);
@@ -848,7 +852,13 @@ fn measured_sibling_keeps_daylight_shape_when_shared_with_weekly_sibling() {
         .iter()
         .map(|(_, iv)| ((iv.osm_id, iv.segment_idx), iv))
         .collect();
-    let p = by_key[&(1, 1)].resolved_section.unwrap().freight.periods;
+    let p = by_key[&(1, 1)]
+        .resolved_section
+        .as_deref()
+        .copied()
+        .unwrap()
+        .freight
+        .periods;
     // Per track on the 2-track overlap: daylight = 6 + (1/14)*0.4, evening = (1/14)*0.2, night = (1/14)*0.4.
     assert!((p[0] - (6.0 + 0.4 / 14.0)).abs() < 1e-6, "day={}", p[0]);
     assert!((p[1] - (0.2 / 14.0)).abs() < 1e-6, "eve={}", p[1]);
@@ -1237,7 +1247,14 @@ fn period_subtraction_and_unsplit_weekly_preserve_expected_period_shares() {
         &HashSet::from([sq]),
         &existing,
     );
-    let mf = measured[0].1.resolved_section.unwrap().freight.periods;
+    let mf = measured[0]
+        .1
+        .resolved_section
+        .as_deref()
+        .copied()
+        .unwrap()
+        .freight
+        .periods;
     assert!((mf[0] - 3.6).abs() < 1e-6);
     assert!((mf[1] - 1.6).abs() < 1e-6);
     assert!((mf[2] - 6.8).abs() < 1e-6);
@@ -1260,7 +1277,14 @@ fn period_subtraction_and_unsplit_weekly_preserve_expected_period_shares() {
         &HashSet::from([sq]),
         &existing,
     );
-    let wf = weekly[0].1.resolved_section.unwrap().freight.periods;
+    let wf = weekly[0]
+        .1
+        .resolved_section
+        .as_deref()
+        .copied()
+        .unwrap()
+        .freight
+        .periods;
     assert!((wf[0] - 4.0).abs() < 1e-6);
     assert!((wf[1] - 2.0).abs() < 1e-6);
     assert!((wf[2] - 4.0).abs() < 1e-6);
@@ -1301,7 +1325,7 @@ fn ranking_commuter_cap_ambiguous_fallback_canada_isolation_and_newly_stamped_ya
         &squares,
         &gtfs_claims,
     );
-    let rt = commuter[0].1.resolved_section.unwrap();
+    let rt = commuter[0].1.resolved_section.as_deref().copied().unwrap();
     assert_eq!(rt.passenger.source_id, 100);
     assert!((claim_passenger(&commuter[0].1) - 41.0).abs() < 1e-6);
     assert_eq!(rt.freight.periods, [0.0; 3]);
@@ -1348,7 +1372,7 @@ fn ranking_commuter_cap_ambiguous_fallback_canada_isolation_and_newly_stamped_ya
         &high_frt_with(50.0),
     );
     assert_eq!(ranked.len(), 1);
-    let ranked_rt = ranked[0].1.resolved_section.unwrap();
+    let ranked_rt = ranked[0].1.resolved_section.as_deref().copied().unwrap();
     assert_eq!(
         ranked_rt.freight.source_id, 2079,
         "higher-rank freight is preserved"
@@ -1551,7 +1575,7 @@ fn lirr_close_twins_and_lehigh_ref_name_match_pair_cleanly() {
     );
     assert_eq!(lirr_claims.len(), 2);
     for (_, iv) in &lirr_claims {
-        let rt = iv.resolved_section.unwrap();
+        let rt = iv.resolved_section.as_deref().copied().unwrap();
         assert_eq!(rt.passenger.source_id, 2079);
         assert!((claim_passenger(iv) - 47.5625).abs() < 1e-6);
         assert_eq!(claim_freight(iv), 0.0);
@@ -2432,7 +2456,17 @@ fn final_review_allocator_and_corridor_regressions() {
     );
     let leg2_tt = obl_claims
         .iter()
-        .find(|(_, iv)| iv.osm_id == 2 && iv.resolved_section.unwrap().passenger.source_id == 2079)
+        .find(|(_, iv)| {
+            iv.osm_id == 2
+                && iv
+                    .resolved_section
+                    .as_deref()
+                    .copied()
+                    .unwrap()
+                    .passenger
+                    .source_id
+                    == 2079
+        })
         .expect("leg 2 timetable interval");
     assert!(
         (leg2_tt.1.to_m - 100.0).abs() < 1e-4,
@@ -2903,7 +2937,14 @@ fn higher_rank_freight_period_subtraction_and_explicit_passenger_caps() {
         &squares,
         &freight_claim(10.0),
     );
-    let pax_p = hf[0].1.resolved_section.unwrap().passenger.periods;
+    let pax_p = hf[0]
+        .1
+        .resolved_section
+        .as_deref()
+        .copied()
+        .unwrap()
+        .passenger
+        .periods;
     assert!(
         (pax_p[0] - 5.0).abs() < 1e-6 && pax_p[1].abs() < 1e-6 && (pax_p[2] - 5.0).abs() < 1e-6
     );
@@ -2925,7 +2966,7 @@ fn higher_rank_freight_period_subtraction_and_explicit_passenger_caps() {
         &squares,
         &freight_claim(12.0),
     );
-    let rs_exp = hf_exp[0].1.resolved_section.unwrap();
+    let rs_exp = hf_exp[0].1.resolved_section.as_deref().copied().unwrap();
     for (p, &tot) in meas_tot.iter().enumerate() {
         assert!(rs_exp.passenger.periods[p] + rs_exp.freight.periods[p] <= tot + 1e-6);
     }
@@ -2952,6 +2993,8 @@ fn higher_rank_freight_period_subtraction_and_explicit_passenger_caps() {
         hf_dcap[0]
             .1
             .resolved_section
+            .as_deref()
+            .copied()
             .unwrap()
             .passenger
             .periods

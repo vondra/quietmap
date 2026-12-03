@@ -50,7 +50,7 @@ pub fn split_parent(
         let half = 0.5 * (to_m - from_m);
         let resolved_section = overlapping(intervals, from_m, to_m)
             .filter_map(|interval| {
-                let rt = interval.resolved_section?;
+                let rt = *interval.resolved_section.as_deref()?;
                 let overlap = interval.to_m.min(to_m) - interval.from_m.max(from_m);
                 (overlap >= half).then_some((overlap, rt))
             })
@@ -151,10 +151,10 @@ mod tests {
             freight_status: STATUS_UNKNOWN,
             matching: 2,
             stop: 0,
-            resolved_section: Some(RowTraffic {
+            resolved_section: Some(Box::new(RowTraffic {
                 passenger: flow(pax, pax_src, STATUS_ESTIMATED),
                 freight: flow(frt, 111, STATUS_ESTIMATED),
-            }),
+            })),
         }
     }
 

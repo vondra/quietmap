@@ -626,7 +626,7 @@ pub(super) fn resolve_section(
                     freight_status: STATUS_UNKNOWN,
                     matching: 2,
                     stop: 0,
-                    resolved_section: Some(rt),
+                    resolved_section: Some(Box::new(rt)),
                 },
             ));
         }

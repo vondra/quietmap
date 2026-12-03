@@ -17,8 +17,10 @@ pub struct Interval {
     pub matching: u8,
     /// The stop observation that stamps this interval (`local_match`), 0 for any other claim.
     pub stop: u32,
-    /// Pre-allocated per-track traffic for crossing-backed cross-sections (`None` otherwise).
-    pub resolved_section: Option<RowTraffic>,
+    /// Pre-allocated per-track traffic for crossing-backed cross-sections (`None` otherwise),
+    /// boxed: few claims carry one, and a claim is held for every train of every pattern on
+    /// every track its line runs on (the twin tracks' claims doubled them on double lines).
+    pub resolved_section: Option<Box<RowTraffic>>,
 }
 impl Interval {
     /// The claim of one track carrying `share` of its observation's trains (`twin_tracks`).
