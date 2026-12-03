@@ -19,7 +19,7 @@ Unsigned roads: a primary road 50 km/h in towns, 80 outside (cars drive 68 on a 
 
 ## Railways
 
-Train and tram counts: national timetable of [opentransportdata.swiss](https://opentransportdata.swiss/) (SBB and the regional operators), one busy Wednesday on the 2026 map; on the 2024 map, the archived 2024 timetable (349 of 366 days covered), averaged over 2024 with missing dates estimated from each operator's covered-day mean. The timetable is passenger-only; freight comes from the class defaults, 31.4 trains a day on a main line on the 2026 map (fitted to the national goods train-kilometres of 2023) and scaled to Eurostat goods train-kilometres on the 2024 map, with the [European night share](/about/data-sources/europe#railways).
+Train and tram counts: national timetable of [opentransportdata.swiss](https://opentransportdata.swiss/) (SBB and the regional operators), one busy Wednesday on the 2026 map (in the Vallée de Joux, one map square on the French border, the mean of the days it covers); on the 2024 map, the archived 2024 timetable (349 of 366 days covered), averaged over 2024 with missing dates estimated from each operator's covered-day mean. The timetable is passenger-only; freight comes from the class defaults, 31.4 trains a day on a main line on the 2026 map (fitted to the national goods train-kilometres of 2023) and scaled to Eurostat goods train-kilometres on the 2024 map, with the [European night share](/about/data-sources/europe#railways).
 
 ## Buildings and terrain
 

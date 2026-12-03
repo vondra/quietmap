@@ -16,7 +16,7 @@ Unsigned roads: a primary road 30 km/h in towns, 80 outside, a motorway 120.
 
 ## Railways
 
-Train counts come from three timetables — one busy Wednesday on the 2026 map, and archived 2024 calendars averaged over 2024 on the 2024 map (Renfe AV/LD/MD 207 of 366 days, Cercanías 31, FGC 366; missing dates estimated from each operator's covered-day mean):
+Train counts come from three timetables — one busy Wednesday on the 2026 map (between Figueres and the French border, one map square, the mean of the days they cover), and archived 2024 calendars averaged over 2024 on the 2024 map (Renfe AV/LD/MD 207 of 366 days, Cercanías 31, FGC 366; missing dates estimated from each operator's covered-day mean):
 
 | Feed | What it covers |
 |---|---|
