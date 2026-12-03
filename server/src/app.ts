@@ -1,9 +1,9 @@
 // The HTTP API: the streamed popup, the geocoder proxies, the heatmap tiles, the base map, the data
-// layers, the places to stay and the optional sign-in with a signed-in visitor's recordings and
-// photos, behind per-client rate limits on the expensive routes. The static frontend is added by
-// server.ts (web.ts).
+// layers, the places to stay, the optional sign-in with a signed-in visitor's recordings and photos,
+// and what fails in visitors' browsers, behind per-client rate limits on the expensive routes. The
+// static frontend is added by server.ts (web.ts).
 import Fastify from 'fastify'
-import type { FastifyError, FastifyInstance } from 'fastify'
+import type { FastifyError, FastifyInstance, FastifyServerOptions } from 'fastify'
 import compress from '@fastify/compress'
 import rateLimit from '@fastify/rate-limit'
 import type { Config } from './config.ts'
@@ -21,6 +21,7 @@ import { sourceOutlineRoutes } from './routes/source-outline.ts'
 import { stayRoutes } from './routes/stay.ts'
 import { accountRoutes } from './routes/account.ts'
 import { mediaRoutes } from './routes/media.ts'
+import { errorReportRoutes } from './routes/error-report.ts'
 import { AccountStore } from './accounts/store.ts'
 import { resendSender } from './accounts/mail.ts'
 
@@ -33,7 +34,7 @@ export type AppConfig = Pick<Config, 'popupBin' | 'rasterBin' | 'preparedDir' | 
 
 export async function buildApp(
   config: AppConfig,
-  { logger = false, popupTimeoutMs = POPUP_TIMEOUT_MS }: { logger?: boolean; popupTimeoutMs?: number } = {},
+  { logger = false, popupTimeoutMs = POPUP_TIMEOUT_MS }: { logger?: FastifyServerOptions['logger']; popupTimeoutMs?: number } = {},
 ): Promise<FastifyInstance> {
   const app = Fastify({
     logger,
@@ -105,5 +106,6 @@ export async function buildApp(
   if (accounts) app.addHook('onClose', async () => accounts.store.close())
   await app.register(accountRoutes, { accounts })
   await app.register(mediaRoutes, { accounts })
+  await app.register(errorReportRoutes)
   return app
 }

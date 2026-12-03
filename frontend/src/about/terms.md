@@ -33,6 +33,10 @@ and are kept for at most **30 days**. From them we derive anonymous, aggregated 
 (visitor countries, browser types, popular areas of the map) — never profiles of
 individual visitors, and nothing from the logs is shared with third parties.
 
+When the map fails in your browser, the page sends our server the error, where in the map's code and on
+which page it happened, and your browser's name, so that we can fix it; the server keeps it without your
+IP address and without the places you opened.
+
 The standard base map loads from our own server. OpenTopoMap's terrain and Esri's satellite images
 load from theirs when you pick them; each then sees your IP address and the area you view. If you
 turn on places to stay, our server asks Stay22 for rooms in that area for your dates and number of

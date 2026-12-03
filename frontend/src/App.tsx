@@ -185,6 +185,9 @@ export default function App() {
   // The signed-in visitor's recordings and photos of the open place.
   const [media] = useState(() => createMediaKeeper(startRecording))
   useEffect(() => media.open(isSignedIn(account) ? account.email : null, detailPosition), [media, account, detailPosition])
+  // The keeper outlives the page's components: a take still running when the page fails to draw
+  // (AppErrorBoundary) ends then and is kept, before a reload could lose it.
+  useEffect(() => () => media.stopRecording(), [media])
   // The page opened to record where the visitor stands opens the place there as a search's result.
   const openWhereStanding = useCallback((at: Position) => setSelectedLocation({ lat: at.lat, lon: at.lng, zoom: SEARCH_FLIGHT_ZOOM }), [])
 
