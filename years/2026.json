@@ -11930,6 +11930,10 @@
           405
         ],
         "excluded_route_names": [],
+        "excluded_trip_id_fields": [
+          "CTE",
+          "CRE"
+        ],
         "ignore_feed_window": false
       },
       {

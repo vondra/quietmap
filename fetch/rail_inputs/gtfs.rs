@@ -16,6 +16,7 @@ pub struct Options<'a> {
     pub tram_types: &'a [u16],
     pub excluded_names: &'a [String],
     pub excluded_agency_names: &'a [String],
+    pub excluded_trip_id_fields: &'a [String],
     pub ignore_feed_window: bool,
     pub fallback_vintage: Option<&'a str>,
     #[cfg(test)]
@@ -80,9 +81,19 @@ pub fn convert(
         let Some((tram, operator)) = routes.get(field(row, "route_id")) else {
             return Ok(());
         };
+        let id = field(row, "trip_id").to_string();
+        // A publisher may file its coaches under its train routes and mark them only in the trip id
+        // (SNCF: the mode field `CTE`); such a trip, and a calendar only it uses, stay out.
+        if id.split(':').any(|id_field| {
+            options
+                .excluded_trip_id_fields
+                .iter()
+                .any(|excluded| excluded == id_field)
+        }) {
+            return Ok(());
+        }
         let service = field(row, "service_id").to_string();
         services.insert(service.clone());
-        let id = field(row, "trip_id").to_string();
         if id.is_empty()
             || trips
                 .insert(

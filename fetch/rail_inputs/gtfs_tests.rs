@@ -59,6 +59,7 @@ fn padded_tram_csv_without_sequences_keeps_every_departure() {
         tram_types: &[0],
         excluded_names: &[],
         excluded_agency_names: &[],
+        excluded_trip_id_fields: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
         frozen_comparison: false,
@@ -153,6 +154,7 @@ fn publisher_codeshares_do_not_remove_distinct_regional_services() {
         tram_types: &[],
         excluded_names: &[],
         excluded_agency_names: &["Intercity (Codesharing)".into()],
+        excluded_trip_id_fields: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
         frozen_comparison: false,
@@ -218,6 +220,7 @@ fn mixed_national_archive_does_not_turn_freight_into_passenger_trains() {
         tram_types: &[],
         excluded_names: &[],
         excluded_agency_names: &[],
+        excluded_trip_id_fields: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
         frozen_comparison: false,
@@ -228,6 +231,68 @@ fn mixed_national_archive_does_not_turn_freight_into_passenger_trains() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].passenger, Some(0.5));
     assert_eq!(rows[0].id, "fixture/passenger");
+}
+
+/// SNCF files its TER coaches under its train routes, marked only by the trip id's mode field: the
+/// recipe's excluded fields leave such a trip out, and the calendar only it uses.
+#[test]
+fn coaches_filed_under_train_routes_are_not_counted_as_trains() {
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../years/2026.json")).unwrap();
+    let input = manifest["railways"]["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|object| object["input"] == "fr-timetable-fr-sncf-national")
+        .unwrap();
+    let rail_types: Vec<u16> = serde_json::from_value(input["rail_route_types"].clone()).unwrap();
+    let excluded: Vec<String> =
+        serde_json::from_value(input["excluded_trip_id_fields"].clone()).unwrap();
+    let train = "OCESN1F1187_F:TER:FR:Line::a::87000001:87000002:2:600:20240101";
+    let coach = "OCESN2F1187_F:CTE:FR:Line::a::87000001:87000002:2:610:20240101";
+    let directory = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("routes.txt", "route_id,route_type\na,2\n".to_owned()),
+        (
+            "trips.txt",
+            format!("route_id,service_id,trip_id\na,trains,{train}\na,coaches,{coach}\n"),
+        ),
+        (
+            "calendar_dates.txt",
+            "service_id,date,exception_type\ntrains,20240101,1\ncoaches,20240101,1\ncoaches,20240102,1\n"
+                .to_owned(),
+        ),
+        (
+            "stops.txt",
+            "stop_id,stop_lat,stop_lon\nx,48,2\ny,48.1,2.1\n".to_owned(),
+        ),
+        (
+            "stop_times.txt",
+            format!("trip_id,stop_id,stop_sequence\n{train},x,1\n{train},y,2\n{coach},x,1\n{coach},y,2\n"),
+        ),
+    ] {
+        std::fs::write(directory.path().join(name), text).unwrap();
+    }
+    let options = super::Options {
+        identity: "fixture",
+        source_id: 100,
+        country: "FR",
+        rail_types: &rail_types,
+        tram_types: &[],
+        excluded_names: &[],
+        excluded_agency_names: &[],
+        excluded_trip_id_fields: &excluded,
+        ignore_feed_window: false,
+        fallback_vintage: None,
+        frozen_comparison: false,
+    };
+    let start = super::super::calendar::compact_date("20240101").unwrap();
+    let end = super::super::calendar::compact_date("20240103").unwrap();
+    let rows = super::convert(directory.path(), &options, start, end).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, format!("fixture/{train}"));
+    assert_eq!(rows[0].passenger, Some(0.5));
+    assert_eq!(rows[0].coverage.covered_days(), 1);
 }
 
 /// A tram stop's departures count at its station: two directions' platforms of one name 25 m
@@ -270,6 +335,7 @@ fn tram_departures_count_by_station() {
         tram_types: &[0],
         excluded_names: &[],
         excluded_agency_names: &[],
+        excluded_trip_id_fields: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
         frozen_comparison: false,
@@ -333,6 +399,7 @@ fn fallback_vintage_gtfs_annualizes_over_its_own_covered_days_without_shifted_bi
         tram_types: &[],
         excluded_names: &[],
         excluded_agency_names: &[],
+        excluded_trip_id_fields: &[],
         ignore_feed_window: false,
         fallback_vintage: Some("2026-09-07..2026-09-12"),
         frozen_comparison: false,

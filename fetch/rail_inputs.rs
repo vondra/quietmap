@@ -172,6 +172,7 @@ fn convert_object(
             tram_route_types,
             excluded_route_names,
             excluded_agency_names,
+            excluded_trip_id_fields,
             ignore_feed_window,
             ..
         } => {
@@ -202,6 +203,7 @@ fn convert_object(
                     tram_types: tram_route_types,
                     excluded_names: excluded_route_names,
                     excluded_agency_names,
+                    excluded_trip_id_fields,
                     ignore_feed_window: *ignore_feed_window,
                     fallback_vintage: fallback_label.as_deref(),
                 };
