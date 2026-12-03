@@ -631,9 +631,10 @@ that building, which does not screen it. A building on the site known to the dat
 or a block of flats is the site's, not a home. Wind turbines, solar farms and substations each have
 a model of their own.
 
-Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. A site mapped as an
-office, a research institute, a hospital, a school or barracks takes the office level, 60 dB(A) a
-hectare, unless a register or a more specific tag says otherwise. A site whose industrial or power
+Sites and their kind are [OpenStreetMap](https://www.openstreetmap.org)'s. A site mapped as a
+research office or institute, a hospital, a school or barracks takes the office level, 60 dB(A) a
+hectare, unless a register or a more specific tag says otherwise; a firm's office tag on its own
+works does not make them an office. A site whose industrial or power
 use is mapped as disused, abandoned, ruined, razed, demolished, under construction or proposed
 emits nothing, and neither does bare industrial land that was a power station or a works; whatever
 is mapped there now keeps running, as a solar farm on a former landfill does.
