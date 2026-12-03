@@ -1,6 +1,6 @@
 // The map application: search, layer controls, the map, and the popup card or sheet, with every
 // piece of state mirrored into the shareable URL hash.
-import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
+import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from 'react'
 import MapView from './components/MapView'
 import SearchBar from './components/SearchBar'
 import ControlCard from './components/ControlCard'
@@ -186,8 +186,9 @@ export default function App() {
   const [media] = useState(() => createMediaKeeper(startRecording))
   useEffect(() => media.open(isSignedIn(account) ? account.email : null, detailPosition), [media, account, detailPosition])
   // The keeper outlives the page's components: a take still running when the page fails to draw
-  // (AppErrorBoundary) ends then and is kept, before a reload could lose it.
-  useEffect(() => () => media.stopRecording(), [media])
+  // (AppErrorBoundary) ends then, and its write into the browser starts before the message is drawn
+  // (a layout effect's cleanup runs within the commit), so the message's Reload waits for it.
+  useLayoutEffect(() => () => media.stopRecording(), [media])
   // The page opened to record where the visitor stands opens the place there as a search's result.
   const openWhereStanding = useCallback((at: Position) => setSelectedLocation({ lat: at.lat, lon: at.lng, zoom: SEARCH_FLIGHT_ZOOM }), [])
 

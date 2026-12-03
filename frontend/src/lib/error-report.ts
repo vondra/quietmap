@@ -1,11 +1,11 @@
 // What fails in a visitor's browser, sent to the map's server to be fixed (its log keeps it,
-// server/src/routes/error-report.ts): the error's message and stack, and the page's address without its
-// fragment, where the open place and the view stay. The browser's request adds its user agent, the
-// server the time. A page sends each error once and at most ERROR_REPORTS_A_PAGE of them: an error
-// repeated in a loop sends one report.
+// server/src/routes/error-report.ts): the error's message and stack, and the page's path, without its
+// query or fragment, where an address given or the open place may stand. The request carries no cookie
+// and no referrer; the browser adds its user agent, the server the time. A page sends each error once
+// and at most ERROR_REPORTS_A_PAGE of them: an error repeated in a loop sends one report.
 
 export const ERROR_REPORT_URL = '/api/error-report'
-/** The longest message, stack and page address a report carries (characters): about 100 frames of stack. */
+/** The longest message, stack and page path a report carries (characters): about 100 frames of stack. */
 export const ERROR_REPORT_FIELD_MAX = { message: 1_000, stack: 8_000, page: 1_000 }
 const ERROR_REPORTS_A_PAGE = 10
 
@@ -23,7 +23,7 @@ export function errorReportOf(error: unknown, componentStack = ''): ErrorReport 
   return {
     message: message.slice(0, ERROR_REPORT_FIELD_MAX.message),
     stack: stack.slice(0, ERROR_REPORT_FIELD_MAX.stack),
-    page: `${location.pathname}${location.search}`.slice(0, ERROR_REPORT_FIELD_MAX.page),
+    page: location.pathname.slice(0, ERROR_REPORT_FIELD_MAX.page),
   }
 }
 
@@ -38,6 +38,7 @@ export function sendErrorReport(error: unknown, componentStack?: string) {
   // keepalive: a reload pressed at once does not cancel it.
   void fetch(ERROR_REPORT_URL, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report), keepalive: true,
+    credentials: 'omit', referrerPolicy: 'no-referrer',
   }).catch(() => {})
 }
 

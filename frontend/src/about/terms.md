@@ -34,8 +34,8 @@ and are kept for at most **30 days**. From them we derive anonymous, aggregated 
 individual visitors, and nothing from the logs is shared with third parties.
 
 When the map fails in your browser, the page sends our server the error, where in the map's code and on
-which page it happened, and your browser's name, so that we can fix it; the server keeps it without your
-IP address and without the places you opened.
+which page it happened, and your browser's name, so that we can fix it; the report holds neither your IP
+address nor the places you opened.
 
 The standard base map loads from our own server. OpenTopoMap's terrain and Esri's satellite images
 load from theirs when you pick them; each then sees your IP address and the area you view. If you
