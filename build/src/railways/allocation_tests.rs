@@ -200,8 +200,12 @@ fn only_a_complete_calendar_can_replace_the_class_prior_with_annual_silence() {
     assert_eq!(mixed.missing_calendar_estimate, [0.0, 5.0]);
 }
 
+/// A line's own timetable stands however few of its tracks carry it, below the class prior as
+/// above it: 60 a day on one track of two against a prior of 80 is 30 a track (the Paris to
+/// Marseille line read its prior so). A neighbour's timetable, which knows only its cross-border
+/// trains, still has to exceed the prior.
 #[test]
-fn incomplete_track_evidence_competes_with_the_prior_after_calendar_estimation() {
+fn a_timetable_walked_on_one_parallel_track_is_its_lines_count() {
     let model = model();
     for foreign_scope in [false, true] {
         for complete in [false, true] {
@@ -231,15 +235,24 @@ fn incomplete_track_evidence_competes_with_the_prior_after_calendar_estimation()
                 false,
                 |_| true,
             );
+            let prior_wins = foreign_scope && complete;
             assert_eq!(
                 result.periods,
-                [if complete { 40.0 } else { 60.0 }, 0.0, 0.0]
+                [
+                    match (prior_wins, complete) {
+                        (true, _) => 40.0,
+                        (false, true) => 30.0,
+                        (false, false) => 60.0,
+                    },
+                    0.0,
+                    0.0
+                ]
             );
             assert_eq!(
                 result.missing_calendar_estimate,
                 [if complete { 0.0 } else { 30.0 }, 0.0, 0.0]
             );
-            assert_eq!(result.source_id, if complete { 0 } else { 1 });
+            assert_eq!(result.source_id, u16::from(!prior_wins));
         }
     }
 }
@@ -454,7 +467,7 @@ fn guessed_freight_divides_only_among_eligible_parallel_tracks() {
         assert_eq!((share.status, share.source_id), (2, 0));
     }
 
-    // 5. Unequal priors (usage=0 ineligible 20 vs usage=3 eligible 10) with partial domestic
+    // 5. Unequal priors (usage=0 ineligible 20 vs usage=3 eligible 10) with a neighbour's
     //    evidence on track 0 only: prior competition uses eligible track 1's 10, so 12 beats 10.
     let partial_12 = RowTraffic {
         freight: CategoryFlow {
@@ -467,8 +480,8 @@ fn guessed_freight_divides_only_among_eligible_parallel_tracks() {
     };
     let unequal_evidence = TrackEvidence {
         model: &model,
-        domestic: &[partial_12, RowTraffic::default()],
-        foreign: &empty,
+        domestic: &empty,
+        foreign: &[partial_12, RowTraffic::default()],
         priors: &[freight_prior(20.0), freight_prior(10.0)],
     };
     let won = track_share(
@@ -494,8 +507,8 @@ fn guessed_freight_divides_only_among_eligible_parallel_tracks() {
     };
     let fallback_evidence = TrackEvidence {
         model: &model,
-        domestic: &[partial_6, RowTraffic::default()],
-        foreign: &empty,
+        domestic: &empty,
+        foreign: &[partial_6, RowTraffic::default()],
         priors: &[freight_prior(20.0), freight_prior(10.0)],
     };
     let fallback = track_share(

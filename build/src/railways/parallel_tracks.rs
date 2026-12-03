@@ -142,22 +142,13 @@ fn track_share(
         }
     }
     let winner = scope_winner(model, own_iso, members, domestic, line_ranked, category);
-    let (line, from_prior) = if winner != 0 && !model.is_residual(winner) {
-        let value = scope_value(model, members, domestic, winner, category);
-        if model.stamps_whole_line(winner) {
-            // A proxy estimates the line itself, not the tracks it stamps.
-            (value, false)
-        } else {
-            let fully_covered = members
-                .iter()
-                .all(|&member| category(&domestic[member]).status != STATUS_UNKNOWN);
-            if fully_covered || daily_total(&value) > daily_total(&prior) {
-                (value, false)
-            } else {
-                (prior, true)
-            }
-        }
-    } else if model.is_residual(winner) {
+    // A line's own timetable is the sum of its tracks' claims however few of them carry one: a
+    // routed train is shared among the twin tracks found beside its route (`twin_tracks`), and a
+    // track found there no longer, at a section's end or by the cross-section's wider gates, is
+    // still one of the line's. The class prior is for a line no timetable of its country reaches
+    // (the Paris to Marseille line's 40 trains a day at Livron read the prior of 80 while one of
+    // its two tracks carried them; France audit 2026-12-02).
+    let (line, from_prior) = if winner != 0 {
         (
             scope_value(model, members, domestic, winner, category),
             false,
