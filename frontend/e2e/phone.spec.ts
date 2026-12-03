@@ -1,7 +1,7 @@
 // A phone's way through the map in a real browser, without a backend: the popup's sheet, the base
 // map's credits, the control row with the ⓘ to the About pages and the layers panel, the locate
 // button, the open place under the search field and the history of places opened in its list.
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { FIXTURE_FLIGHTS, popupUpdate, withAircraft } from './answers'
 import {
   PHONE,
@@ -19,6 +19,30 @@ import {
 } from './support'
 
 test.use(PHONE)
+
+/** The phone's position as a phone gives it: a new watch is answered at once with where the phone was
+ *  last found (Chromium gives its emulated position only to the watches open when it is set), and every
+ *  answer waits while `held` is a list. */
+async function emulatePhonePosition(page: Page) {
+  await page.addInitScript(() => {
+    const geolocation = navigator.geolocation
+    const watch = geolocation.watchPosition.bind(geolocation)
+    const phone = window as unknown as { held: (() => void)[] | null, answered: number, last: GeolocationPosition | null }
+    phone.held = null
+    phone.answered = 0
+    phone.last = null
+    geolocation.watchPosition = (answer, ...rest) => {
+      const give = (position: GeolocationPosition) => {
+        const deliver = () => { phone.answered++; answer(position) }
+        if (phone.held) phone.held.push(deliver)
+        else deliver()
+      }
+      const last = phone.last
+      if (last) setTimeout(() => give(last))
+      return watch(position => { phone.last = position; give(position) }, ...rest)
+    }
+  })
+}
 
 test('map tap opens the real mobile sheet and layer controls', async ({ page }) => {
   await installHermeticMap(page, POINT)
@@ -108,6 +132,7 @@ test('map tap opens the real mobile sheet and layer controls', async ({ page }) 
 })
 
 test('the locate button opens the popup where the visitor stands, again from a map moved away', async ({ page, context }) => {
+  await emulatePhonePosition(page)
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation({ latitude: POINT.lat, longitude: POINT.lng, accuracy: 10 })
   await installHermeticMap(page, POINT)
@@ -129,6 +154,58 @@ test('the locate button opens the popup where the visitor stands, again from a m
   await page.getByRole('button', { name: 'Show my location' }).tap()
   await expect.poll(() => popupRequests(page)).toEqual([here, here])
   await expect(sheet).toBeVisible()
+})
+
+test('a locate press opens one place, where the phone stands to within 30 m, and none over a place opened since', async ({ page, context }) => {
+  await emulatePhonePosition(page)
+  const answered = () => page.evaluate(() => (window as unknown as { answered: number }).answered)
+  await context.grantPermissions(['geolocation'])
+  await installHermeticMap(page, POINT)
+  // The 20 s the phone is given for a better position pass on the page's clock.
+  await page.clock.install()
+  const here = { lat: POINT.lat, lng: POINT.lng }
+  const dot = page.locator('.maplibregl-user-location-dot')
+  let documents = 0
+  const press = async (position: { latitude: number, longitude: number, accuracy: number }, held = false) => {
+    await context.setGeolocation(position)
+    await page.goto(`/?locate=${++documents}${mapUrl(POINT, 'road', TILE_Z - 2).slice(1)}`)
+    await canvasCenter(page)
+    if (held) await page.evaluate(() => { (window as unknown as { held: (() => void)[] }).held = [] })
+    await page.getByRole('button', { name: 'Show my location' }).tap()
+  }
+
+  // The phone answers after the visitor opened a shared place by its address: that place stays.
+  await press({ latitude: here.lat, longitude: here.lng, accuracy: 8 }, true)
+  const shared = { lat: POINT.lat + 0.002, lng: POINT.lng }
+  await page.goto(`/?locate=${documents}#lat=${shared.lat}&lng=${shared.lng}&z=${TILE_Z}&d=${shared.lat},${shared.lng}&bm=terrain&ro=road`)
+  await expect.poll(() => popupRequests(page)).toEqual([shared])
+  await page.evaluate(() => {
+    const phone = window as unknown as { held: (() => void)[] | null }
+    const held = phone.held!
+    phone.held = null
+    held.forEach(answer => answer())
+  })
+  await expect(dot).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await popupRequests(page)).toEqual([shared])
+
+  // A first position known to 1 km, 650 m off as a phone's Wi-Fi or cell fix can be, opens no place,
+  // nor does it once the phone's 20 s for a better one have passed.
+  await press({ latitude: here.lat, longitude: here.lng + 650 / (111_320 * Math.cos(here.lat * Math.PI / 180)), accuracy: 1000 })
+  await expect(dot).toBeVisible()
+  await page.clock.fastForward(20_000)
+  await page.waitForTimeout(500)
+  expect(await popupRequests(page)).toEqual([])
+
+  // A position known to 8 m opens its place at once, and only once: the phone's next position opens
+  // none.
+  await press({ latitude: here.lat, longitude: here.lng, accuracy: 8 })
+  await expect.poll(() => popupRequests(page)).toEqual([here])
+  const answers = await answered()
+  await context.setGeolocation({ latitude: here.lat + 0.0005, longitude: here.lng, accuracy: 8 })
+  await expect.poll(answered).toBeGreaterThan(answers)
+  await page.waitForTimeout(500)
+  expect(await popupRequests(page)).toEqual([here])
 })
 
 test('the open place stands under the search field, renamed there; the search lists the places opened, the last first', async ({ page }) => {

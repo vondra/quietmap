@@ -1,7 +1,7 @@
 // The map: basemap, noise heatmap, quiet zones, places to stay, hover readout, search flight, the
 // click popup and the track of the loudest flight highlighted in it.
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
-import Map, { NavigationControl, GeolocateControl, type MapRef, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
+import Map, { NavigationControl, GeolocateControl, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
 import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance } from 'maplibre-gl'
 // The package's exports name its ES module only; MapLibre's workers load this script file.
 import rtlTextPlugin from '../../node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url'
@@ -28,6 +28,7 @@ import type { SelectedLocation } from './FlyToLocation'
 import { pixelPadding, type MapCamera } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
 import type { SegmentFan } from '../types/noise'
+import { POSITION_OPTIONS, findPosition } from '../lib/record-here'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 // Arabic and Hebrew names need MapLibre's text-shaping plugin: without it the base map's style falls
@@ -35,10 +36,6 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // map from its own origin: left for the first such name, it never comes while every name in view
 // has an English one to fall back to (Cairo stayed without its Arabic name).
 void setRTLTextPlugin(new URL(rtlTextPlugin, location.href).href, false)
-
-// A geolocate move ends with the position at the map's centre (its accuracy's box is centred in
-// Mercator, a fraction of a pixel off); a move cut short leaves it farther.
-const ARRIVED_PX = 2
 
 interface MapViewProps {
   isCurrentDetailPosition: (position: { lat: number; lng: number }) => boolean
@@ -94,27 +91,27 @@ export default function MapView({
     setFlyToPos(pos)
   }, [])
 
-  // A press of the locate button opens the popup where the visitor stands, once the map has arrived
-  // there: the control moves the camera for the press, to the position it finds or back to the last
-  // one found, and tells the press and the position around that move (without an animation, as with
-  // reduced motion, the move ends before either), so the arrival is judged once they have all run;
-  // a move cut short (a finger, a newer position) leaves the map elsewhere and waits for the next.
-  const mapRef = useRef<MapRef>(null)
-  const located = useRef<{ lat: number; lng: number } | null>(null)
-  const popupAtLocationDue = useRef(false)
-  const openPopupAtLocationOnArrival = useCallback(() => queueMicrotask(() => {
-    const map = mapRef.current
-    const at = located.current
-    if (!popupAtLocationDue.current || !at || !map || map.isMoving()) return
-    const there = map.project([at.lng, at.lat])
-    const centre = map.project(map.getCenter())
-    if (Math.hypot(there.x - centre.x, there.y - centre.y) > ARRIVED_PX) return
-    popupAtLocationDue.current = false
-    setFlyToPos({ ...at })
-  }), [])
-  const handleMoveEnd = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean }) => {
-    if (e.geolocateSource) openPopupAtLocationOnArrival()
-  }, [openPopupAtLocationOnArrival])
+  // A press of the locate button opens the place where the visitor stands once, at the position Record
+  // here takes (findPosition), not at the first the control gets: a phone's first answers can be its
+  // Wi-Fi's, its cell's or a remembered one, hundreds of metres off. The visitor moving the map or
+  // opening a place before that position comes, or the control failing or ending, cancels the press: a
+  // late answer replaced the place the visitor had opened meanwhile from a pasted address.
+  const pendingLocatePress = useRef<object | null>(null)
+  const cancelLocatePress = useCallback(() => { pendingLocatePress.current = null }, [])
+  const openPlaceWhereStanding = useCallback(() => {
+    const press = {}
+    pendingLocatePress.current = press
+    void findPosition().then(found => {
+      if (pendingLocatePress.current !== press) return
+      pendingLocatePress.current = null
+      if ('at' in found) setFlyToPos({ ...found.at })
+    })
+  }, [])
+  // The control marks its own camera moves.
+  const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean }) => {
+    if (!e.geolocateSource) cancelLocatePress()
+  }, [cancelLocatePress])
+  useEffect(() => { pendingLocatePress.current = null }, [detailPosition])
 
   const geolocateRef = useRef<GeolocateControlInstance | null>(null)
   useEffect(() => {
@@ -143,7 +140,6 @@ export default function MapView({
 
   const map = (
     <Map
-      ref={mapRef}
       initialViewState={{
         latitude: view.lat,
         longitude: view.lng,
@@ -154,7 +150,7 @@ export default function MapView({
       }}
       style={{ width: '100%', height: '100%' }}
       mapStyle={mapStyle}
-      onMoveEnd={handleMoveEnd}
+      onMoveStart={handleMoveStart}
       onError={event => {
         // A failed map constructor has no target. Errors from individual tiles have a live map.
         if (!event.target) setMapUnavailable(true)
@@ -182,13 +178,10 @@ export default function MapView({
         position="bottom-left"
         trackUserLocation
         showUserLocation
+        positionOptions={POSITION_OPTIONS}
         fitBoundsOptions={{ maxZoom: 14 }}
-        onGeolocate={(e) => {
-          located.current = { lat: e.coords.latitude, lng: e.coords.longitude }
-          openPopupAtLocationOnArrival()
-        }}
         onTrackUserLocationStart={() => {
-          popupAtLocationDue.current = true
+          openPlaceWhereStanding()
           onGeolocateActiveChange?.(true)
         }}
         // Fires for BACKGROUND (user panned away while tracking) as well as
@@ -196,12 +189,15 @@ export default function MapView({
         // FOLLOWING — distinguishing the two would need maplibre's private
         // _watchState, and the location dot stays visible either way.
         onTrackUserLocationEnd={() => {
-          popupAtLocationDue.current = false
+          cancelLocatePress()
           onGeolocateActiveChange?.(false)
         }}
         // PERMISSION_DENIED goes straight to OFF without a
         // trackuserlocationend — without this the row's icon stays blue.
-        onError={() => onGeolocateActiveChange?.(false)}
+        onError={() => {
+          cancelLocatePress()
+          onGeolocateActiveChange?.(false)
+        }}
       />
       {/* Noise and quiet zones share the map's context below data layers and labels. */}
       <HeatmapOverlay source={heatmapSource} metric={metric} zoomOffset={tileZoomOffset}

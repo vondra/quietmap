@@ -1,7 +1,7 @@
 // The address that records where the visitor stands, /?record, which the home-screen icon's "Record
-// here" shortcut opens (public/manifest.webmanifest), and the phone's position found for it. A query,
-// not a fragment: opened while the map is open, it loads the page again, where a fragment would only
-// move the open page's address.
+// here" shortcut opens (public/manifest.webmanifest), and the phone's position from which it and the
+// locate button open the place where the visitor stands. A query, not a fragment: opened while the map
+// is open, it loads the page again, where a fragment would only move the open page's address.
 import type { Position } from './url-state.ts'
 import { SAME_PLACE_M } from './place-rules.ts'
 
@@ -12,6 +12,9 @@ export const RECORD_HERE_S = 30
 /** How long the phone is given, from its first answer, to find its position to within SAME_PLACE_M: a
  *  phone's GPS fixes outdoors within seconds once on, its first fixes from Wi-Fi or the cell coarser. */
 const POSITION_WAIT_MS = 20_000
+/** How the map asks the phone where it stands: by its GPS and afresh, as without them a phone may answer
+ *  from Wi-Fi, the cell or its memory, hundreds of metres off. */
+export const POSITION_OPTIONS: PositionOptions = { enableHighAccuracy: true, maximumAge: 0 }
 
 /** Whether the page was opened to record here, read as it starts; the word then leaves the address,
  *  which a reload or a copied link would carry. */
@@ -33,12 +36,13 @@ const COARSE_POSITION_M = 100
 /** Where the visitor stands, with the phone's own accuracy (m), or what to tell them. */
 type Found = { at: Position, accuracyM: number } | { problem: string }
 
-/** The phone's position: at once when it is known to within SAME_PLACE_M, the distance within which the
- *  map keeps a place's recordings together; else the best it gave in POSITION_WAIT_MS when that is within
- *  COARSE_POSITION_M; else what to tell the visitor. The wait counts from the phone's first answer, a
- *  position or that it has none yet: the browser's question whether the map may know the position takes
- *  the visitor's own time, and some browsers count theirs through it. */
-function findPosition(): Promise<Found> {
+/** The phone's position, the only one the map opens a place at (Record here's and the locate button's):
+ *  at once when it is known to within SAME_PLACE_M, the distance within which the map keeps a place's
+ *  recordings together; else the best it gave in POSITION_WAIT_MS when that is within COARSE_POSITION_M;
+ *  else what to tell the visitor. The wait counts from the phone's first answer, a position or that it
+ *  has none yet: the browser's question whether the map may know the position takes the visitor's own
+ *  time, and some browsers count theirs through it. */
+export function findPosition(): Promise<Found> {
   if (!('geolocation' in navigator)) return Promise.resolve({ problem: `This browser does not tell where you stand. ${OPEN_THE_PLACE}` })
   return new Promise(resolve => {
     let best: GeolocationCoordinates | null = null
@@ -62,7 +66,7 @@ function findPosition(): Promise<Found> {
     }, error => {
       if (error.code === error.PERMISSION_DENIED) finish({ problem: `The map may not know where you stand. ${OPEN_THE_PLACE}` })
       else answered()
-    }, { enableHighAccuracy: true, maximumAge: 0, timeout: POSITION_WAIT_MS })
+    }, { ...POSITION_OPTIONS, timeout: POSITION_WAIT_MS })
   })
 }
 
