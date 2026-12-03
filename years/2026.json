@@ -6175,32 +6175,32 @@
       "kind": "prepare-timetable",
       "region": "FR",
       "publisher": "SNCF",
-      "url": "https://eu.ftp.opendatasoft.com/sncf/plandata/Export_OpenData_SNCF_GTFS_NewTripId.zip",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/83582/83582.20260301.061105.536003.zip",
       "observed": {
-        "start": "2026-09-30",
-        "end": "2026-09-30"
+        "start": "2026-03-01",
+        "end": "2026-08-31"
       },
       "published": null,
       "licence": "mixed (per-operator)",
       "public_ok": true,
       "depends_on": [],
-      "description": "Passenger timetable; the 2026 map uses one busy Wednesday."
+      "description": "TGV, Intercités, TER and tram-trains: archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The operators have 184 covered days, within 2026-03-01 through 2026-08-31; each operator's covered-day mean estimates its missing dates. The version transport.data.gouv.fr stored on 2026-03-01."
     },
     {
       "id": "fr-timetable-fr-idf-sncf-transilien",
       "kind": "prepare-timetable",
       "region": "FR",
       "publisher": "SNCF Transilien",
-      "url": "https://eu.ftp.opendatasoft.com/sncf/gtfs/transilien-gtfs.zip",
+      "url": "https://transport-data-gouv-fr-resource-history-prod.cellar-c2.services.clever-cloud.com/67595/67595.20260301.061758.508400.zip",
       "observed": {
-        "start": "2026-09-30",
-        "end": "2026-09-30"
+        "start": "2026-02-26",
+        "end": "2026-03-30"
       },
       "published": null,
       "licence": "mixed (per-operator)",
       "public_ok": true,
       "depends_on": [],
-      "description": "Passenger timetable; the 2026 map uses one busy Wednesday."
+      "description": "RER and Transilien: archived service calendars integrated over all 365 days of the flow window, including exceptions and weekends. The operators have 33 covered days, within 2026-02-26 through 2026-03-30; each operator's covered-day mean estimates its missing dates. The version transport.data.gouv.fr stored on 2026-03-01."
     },
     {
       "id": "fr-timetable-angers-irigo",
@@ -11910,10 +11910,10 @@
           106,
           107,
           108,
-          109
+          109,
+          0
         ],
         "tram_route_types": [
-          0,
           900,
           901,
           902,
