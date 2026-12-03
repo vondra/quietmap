@@ -21,17 +21,22 @@ import {
 test.use(PHONE)
 
 /** The phone's position as a phone gives it: a new watch is answered at once with where the phone was
- *  last found (Chromium gives its emulated position only to the watches open when it is set), and every
- *  answer waits while `held` is a list. */
+ *  last found (Chromium gives its emulated position only to the watches open when it is set), every
+ *  answer waits while `held` is a list, and `fail(code)` gives the open watches an error. */
 async function emulatePhonePosition(page: Page) {
   await page.addInitScript(() => {
     const geolocation = navigator.geolocation
     const watch = geolocation.watchPosition.bind(geolocation)
-    const phone = window as unknown as { held: (() => void)[] | null, answered: number, last: GeolocationPosition | null }
+    const clearWatch = geolocation.clearWatch.bind(geolocation)
+    const failures = new Map<number, PositionErrorCallback>()
+    const phone = window as unknown as {
+      held: (() => void)[] | null, answered: number, last: GeolocationPosition | null, fail: (code: number) => void
+    }
     phone.held = null
     phone.answered = 0
     phone.last = null
-    geolocation.watchPosition = (answer, ...rest) => {
+    phone.fail = code => failures.forEach(failed => failed({ code, message: 'emulated', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError))
+    geolocation.watchPosition = (answer, failed, options) => {
       const give = (position: GeolocationPosition) => {
         const deliver = () => { phone.answered++; answer(position) }
         if (phone.held) phone.held.push(deliver)
@@ -39,10 +44,23 @@ async function emulatePhonePosition(page: Page) {
       }
       const last = phone.last
       if (last) setTimeout(() => give(last))
-      return watch(position => { phone.last = position; give(position) }, ...rest)
+      const id = watch(position => { phone.last = position; give(position) }, failed, options)
+      if (failed) failures.set(id, failed)
+      return id
+    }
+    geolocation.clearWatch = id => {
+      failures.delete(id)
+      clearWatch(id)
     }
   })
 }
+const holdPositions = (page: Page) => page.evaluate(() => { (window as unknown as { held: (() => void)[] }).held = [] })
+const releasePositions = (page: Page) => page.evaluate(() => {
+  const phone = window as unknown as { held: (() => void)[] | null }
+  const held = phone.held ?? []
+  phone.held = null
+  held.forEach(answer => answer())
+})
 
 test('map tap opens the real mobile sheet and layer controls', async ({ page }) => {
   await installHermeticMap(page, POINT)
@@ -170,7 +188,7 @@ test('a locate press opens one place, where the phone stands to within 30 m, and
     await context.setGeolocation(position)
     await page.goto(`/?locate=${++documents}${mapUrl(POINT, 'road', TILE_Z - 2).slice(1)}`)
     await canvasCenter(page)
-    if (held) await page.evaluate(() => { (window as unknown as { held: (() => void)[] }).held = [] })
+    if (held) await holdPositions(page)
     await page.getByRole('button', { name: 'Show my location' }).tap()
   }
 
@@ -179,12 +197,7 @@ test('a locate press opens one place, where the phone stands to within 30 m, and
   const shared = { lat: POINT.lat + 0.002, lng: POINT.lng }
   await page.goto(`/?locate=${documents}#lat=${shared.lat}&lng=${shared.lng}&z=${TILE_Z}&d=${shared.lat},${shared.lng}&bm=terrain&ro=road`)
   await expect.poll(() => popupRequests(page)).toEqual([shared])
-  await page.evaluate(() => {
-    const phone = window as unknown as { held: (() => void)[] | null }
-    const held = phone.held!
-    phone.held = null
-    held.forEach(answer => answer())
-  })
+  await releasePositions(page)
   await expect(dot).toBeVisible()
   await page.waitForTimeout(500)
   expect(await popupRequests(page)).toEqual([shared])
@@ -206,6 +219,36 @@ test('a locate press opens one place, where the phone stands to within 30 m, and
   await expect.poll(answered).toBeGreaterThan(answers)
   await page.waitForTimeout(500)
   expect(await popupRequests(page)).toEqual([here])
+})
+
+test('a locate press waits out an error of a phone with no position yet, and opens the place at its fix', async ({ page, context }) => {
+  await emulatePhonePosition(page)
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 })
+  await installHermeticMap(page, POINT)
+  await page.goto(mapUrl(POINT, 'road', TILE_Z - 2))
+  await canvasCenter(page)
+  await holdPositions(page)
+  await page.getByRole('button', { name: 'Show my location' }).tap()
+  // POSITION_UNAVAILABLE: the control keeps its watch, and the phone's fix comes after it.
+  await page.evaluate(() => (window as unknown as { fail: (code: number) => void }).fail(2))
+  await releasePositions(page)
+  await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+})
+
+test('a locate press waits out a resize of the map, as when the phone turns, and opens the place at its fix', async ({ page, context }) => {
+  await emulatePhonePosition(page)
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 })
+  await installHermeticMap(page, POINT)
+  await page.goto(mapUrl(POINT, 'road', TILE_Z - 2))
+  const { canvas } = await canvasCenter(page)
+  await holdPositions(page)
+  await page.getByRole('button', { name: 'Show my location' }).tap()
+  await page.setViewportSize({ width: 390, height: 700 })
+  await expect.poll(() => canvas.evaluate(element => (element as HTMLCanvasElement).style.height)).toBe('700px')
+  await releasePositions(page)
+  await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
 })
 
 test('the open place stands under the search field, renamed there; the search lists the places opened, the last first', async ({ page }) => {
