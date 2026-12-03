@@ -30,6 +30,10 @@ libraries and `pkg-config` before building. Publisher GeoParquet input is read i
     npm ci --prefix server
     PORT=... QM_POPUP_BIN=... QM_RASTER_BIN=... QM_PREPARED_DIR=... QM_YEARS=... QM_TILES_DIR=... npm --prefix server start
 
+The server serves `frontend/dist`. `BUILD_OUT_DIR=dist-NAME npm --prefix frontend run build` builds into a
+folder beside it instead, so that the served one can be replaced at once, by a link, when the next build
+is whole.
+
     ./scripts/check-fast.sh           # the gate: formatting, lints and tests of every part
     npm --prefix frontend run e2e     # the built map in Chromium, every API answer mocked in the page
 

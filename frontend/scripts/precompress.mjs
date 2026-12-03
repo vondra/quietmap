@@ -2,7 +2,7 @@
 // server (@fastify/static preCompressed) then serves the sibling .br file
 // verbatim — better ratio than on-the-fly q4-ish compression and zero
 // per-request CPU. Only text-like assets; images/fonts are already packed.
-//   run by `npm run build` after vite: node scripts/precompress.mjs dist
+//   run by `npm run build` after vite on the folder it built: node scripts/precompress.mjs dist
 import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs'
 import { join, extname } from 'node:path'
 import { brotliCompressSync, constants } from 'node:zlib'
