@@ -141,6 +141,7 @@ fn service_tracks_keep_the_same_calendar_estimate_as_running_tracks() {
         traffic_mode: 0,
         takes_guessed_freight: true,
         country_iso: *b"CZ",
+        on_passenger_route: false,
     }];
     allocate_over_parallel_tracks(
         &model,
@@ -588,6 +589,7 @@ fn expand_rows_propagates_high_speed_line_speed_into_parallel_freight_allocation
         &batch,
         &HashMap::new(),
         &HashMap::new(),
+        &Default::default(),
         square,
     )
     .unwrap();
@@ -606,6 +608,81 @@ fn expand_rows_propagates_high_speed_line_speed_into_parallel_freight_allocation
     assert_eq!(expanded[0].child.traffic.freight.periods, [0.0, 0.0, 0.0]);
     assert_eq!(expanded[1].child.traffic.freight.periods, [20.0, 0.0, 0.0]);
     assert_eq!(expanded[2].child.traffic.freight.periods, [0.0, 0.0, 0.0]);
+}
+
+/// A passenger route mapped on one track of a line runs on the line: the track 6 m beside the
+/// routed way takes its mark in `passenger_matching`, a piece of the same line far from it does not.
+#[test]
+fn a_passenger_route_on_one_track_marks_its_parallel_track() {
+    use crate::railways::encode::{MATCHING_PASSENGER_ROUTE, encode_children};
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::UInt8Type;
+    use arrow_array::{
+        ArrayRef, BooleanArray, Float32Array, Int16Array, Int32Array, Int64Array, RecordBatch,
+        StringArray, UInt8Array, UInt16Array,
+    };
+    use std::collections::{HashMap, HashSet};
+    use std::sync::Arc;
+
+    let grid = |lon, lat| crate::osm::geometry::lonlat_to_grid(lon, lat);
+    let ends = [
+        [grid(0.1, -0.1), grid(0.102, -0.1)],
+        [grid(0.1, -0.100055), grid(0.102, -0.100055)],
+        [grid(0.2, -0.2), grid(0.205, -0.2)],
+    ];
+    let coordinate = |end: usize, axis: usize| {
+        Arc::new(Int32Array::from_iter_values(ends.iter().map(|row| {
+            let (x, y) = row[end];
+            [x, y][axis]
+        }))) as ArrayRef
+    };
+    let u8s = || Arc::new(UInt8Array::from(vec![0; 3])) as ArrayRef;
+    let batch = RecordBatch::try_from_iter([
+        (
+            "osm_id",
+            Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef,
+        ),
+        ("segment_idx", Arc::new(Int16Array::from(vec![0; 3]))),
+        ("start_gx", coordinate(0, 0)),
+        ("start_gy", coordinate(0, 1)),
+        ("end_gx", coordinate(1, 0)),
+        ("end_gy", coordinate(1, 1)),
+        (
+            "length_m",
+            Arc::new(Float32Array::from(vec![220.0, 220.0, 550.0])),
+        ),
+        ("rail_type", u8s()),
+        ("usage", u8s()),
+        ("service", u8s()),
+        ("traffic_mode", u8s()),
+        ("maxspeed", Arc::new(UInt16Array::from(vec![160; 3]))),
+        ("highspeed", Arc::new(BooleanArray::from(vec![false; 3]))),
+        (
+            "country_iso",
+            Arc::new(UInt16Array::from(vec![u16::from_le_bytes(*b"DE"); 3])),
+        ),
+        ("ref", Arc::new(StringArray::from(vec!["4250"; 3]))),
+        ("name", Arc::new(StringArray::from(vec![""; 3]))),
+    ])
+    .unwrap();
+    let expanded = crate::railways::write::expand_rows(
+        &model_with_whole_line_sources(),
+        &batch,
+        &HashMap::new(),
+        &HashMap::new(),
+        &HashSet::from([1]),
+        crate::osm::geometry::Square { x: 256, y: 256 },
+    )
+    .unwrap();
+    let encoded = encode_children(&batch, &expanded).unwrap();
+    let marked: Vec<bool> = encoded
+        .column_by_name("passenger_matching")
+        .unwrap()
+        .as_primitive::<UInt8Type>()
+        .iter()
+        .map(|matching| matching.unwrap() & MATCHING_PASSENGER_ROUTE != 0)
+        .collect();
+    assert_eq!(marked, [true, true, false]);
 }
 
 /// When `split_parent` splits a curved high-speed piece at an evidence boundary, `write::expand_rows`
@@ -728,8 +805,15 @@ fn expand_rows_uses_split_curved_child_chords_for_line_speed() {
     };
     let intervals = HashMap::from([((4i64, 0i16), vec![cut_claim])]);
 
-    let expanded =
-        crate::railways::write::expand_rows(&model, &batch, &intervals, &pieces, square).unwrap();
+    let expanded = crate::railways::write::expand_rows(
+        &model,
+        &batch,
+        &intervals,
+        &pieces,
+        &Default::default(),
+        square,
+    )
+    .unwrap();
     // Row 3 split into 2 children -> 5 expanded rows total.
     assert_eq!(expanded.len(), 5);
     assert!(!expanded[0].takes_guessed_freight);

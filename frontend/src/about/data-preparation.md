@@ -476,12 +476,15 @@ the one its trains run on is counted as that track's (St. Louis files MetroLink 
   <abbr title="Trans-European Transport Network, the EU's main transport corridors">TEN-T</abbr>
   maps, a line takes the tier of its own country's TEN-T line, and freight is weighted 4 on a core
   corridor, 2 on another TEN-T line and 0.5 off them within the country's total. Default passenger
-  trains are lowered, never raised, toward the passenger train-kilometres the timetables leave,
-  fully once that remainder exceeds the timetables' own error, in proportion below it; on the 2026
-  network the timetables of the median country they cover run within 8 % of its national total
-  (11 % on the 2024 network across the 14 countries where timetables cover at least three quarters
-  of mapped passenger train-kilometres).
-  Where the timetables alone reach the national total, the defaults stand. The 2026 factors
+  trains are lowered, never raised, to the passenger train-kilometres the timetables leave. A
+  remainder nearer zero than the timetables' own error is known only to that error, so the
+  defaults carry the middle of what it allows; on the 2026 network the timetables of the median
+  country they cover run within 8 % of its national total (11 % on the 2024 network across the 14
+  countries where timetables cover at least three quarters of mapped passenger train-kilometres).
+  Where the timetables run at least three quarters of a country's passenger train-kilometres, a
+  line that a passenger train route mapped in OpenStreetMap runs on takes that remainder first, up
+  to its default, and the lines no such route runs on take the rest; elsewhere every line without
+  a timetable takes the same factor. The 2026 factors
   were fitted before this, on the earlier prepared network, to 1.2 times the passenger
   train-kilometres and without Switzerland. In the EU, Switzerland, Norway and Great Britain
   37.6 % of freight runs between 22 and 06 h, as counted at the German monitors (36.8 % between 23

@@ -2,7 +2,7 @@
 use super::runs::{RunRow, length_weighted_median, run_groups};
 use super::tent::Tier;
 use crate::dev4::{Table, z30_corner_mercator_m};
-use crate::railways::encode::MATCHING_GLOBAL_SECTION;
+use crate::railways::encode::{MATCHING_GLOBAL_SECTION, MATCHING_PASSENGER_ROUTE};
 use crate::railways::merge::STATUS_ESTIMATED;
 use crate::source_tables::{SourceTables, TrainScales};
 use arrow_array::cast::AsArray;
@@ -13,18 +13,24 @@ use physics::emission::rail::{FreightRegion, RailType};
 use tiles::sources::GUESSED_TRAIN_SOURCES;
 
 /// The (freight, passenger) factors of a heavy rail row's guessed counts from its country's
-/// `train-scales` row, the freight's at the row's TEN-T tier.
+/// `train-scales` row, the freight's at the row's TEN-T tier, the passengers' by whether a
+/// passenger route of the map runs on the row's line.
 pub(super) fn train_scales(
     model: Option<&TrainScales>,
     kind: RailType,
     sources: [u16; 2],
     tier: Tier,
+    on_passenger_route: bool,
 ) -> [f64; 2] {
     let Some(model) = model.filter(|_| kind == RailType::Rail) else {
         return [1.0, 1.0];
     };
     let guessed = |source: u16| GUESSED_TRAIN_SOURCES.contains(&source);
-    let [freight, passenger] = model.scales;
+    let [freight, off_routes] = model.scales;
+    let passenger = match model.passenger_on_routes {
+        Some(on_routes) if on_passenger_route => on_routes,
+        _ => off_routes,
+    };
     let weight = model.tier_weights[tier as usize];
     [
         if guessed(sources[0]) {
@@ -43,8 +49,8 @@ pub(super) fn column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a dyn A
         .ok_or_else(|| format!("railways.arrow: no column {name}"))
 }
 
-/// One row's trains as dev4 stamped them: passenger and freight per period, and the status and
-/// source of each.
+/// One row's trains as dev4 stamped them: passenger and freight per period, the status and source
+/// of each, and whether a passenger train route of the map runs on the row's line.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Trains {
     pub passenger: [f64; PERIODS],
@@ -52,6 +58,7 @@ pub(super) struct Trains {
     pub missing_calendar_estimate: [[f64; PERIODS]; 2],
     pub status: [u8; 2],
     pub source: [u16; 2],
+    pub on_passenger_route: bool,
 }
 
 /// Clear guessed freight and normalize its provenance to preparation's estimated-zero convention
@@ -83,6 +90,7 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
         let freight_matching = batch
             .column_by_name("freight_matching")
             .map(|a| a.as_primitive::<UInt8Type>());
+        let passenger_matching = u8s("passenger_matching")?;
         let status = [u8s("passenger_status")?, u8s("freight_status")?];
         let source = [u16s("passenger_source_id")?, u16s("freight_source_id")?];
         let passenger = [
@@ -104,6 +112,7 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
                 missing_calendar_estimate: read_missing_calendar_estimate(batch, row)?,
                 status: status.map(|column| column.value(row)),
                 source: source.map(|column| column.value(row)),
+                on_passenger_route: passenger_matching.value(row) & MATCHING_PASSENGER_ROUTE != 0,
             };
             // Rows whose cross-section was already resolved globally keep their own record;
             // every other row joins by rail type alone so uncrossed corridors keep r091 smoothing.
@@ -224,6 +233,7 @@ impl Trains {
             kind,
             [self.source[1], self.source[0]],
             tier,
+            self.on_passenger_route,
         );
         let mut result = [self.passenger, self.freight];
         let mut estimated_shares = [0.0; 2];

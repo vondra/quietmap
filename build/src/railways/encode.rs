@@ -14,6 +14,9 @@ pub const CONTRACT_KEY: &str = "rail_traffic_contract";
 /// Bit set on emitted `freight_matching` for rows whose cross-section was already resolved
 /// globally, telling the source writer not to re-smooth them across end-to-end runs.
 pub(crate) const MATCHING_GLOBAL_SECTION: u8 = 8;
+/// Bit set on emitted `passenger_matching` for rows of a line a passenger train route of the map
+/// runs on: the sources keep the class default of such a row's guessed passenger trains.
+pub(crate) const MATCHING_PASSENGER_ROUTE: u8 = 16;
 const DROPPED: &[&str] = &["source_id"];
 const TRAFFIC: &[&str] = &[
     "trains_passenger_day",
@@ -50,6 +53,9 @@ pub(crate) struct Expanded {
     pub traffic_mode: u8,
     pub takes_guessed_freight: bool,
     pub country_iso: [u8; 2],
+    /// Whether a passenger train route of the map runs on the row's way, and once
+    /// `allocate_over_parallel_tracks` has run, on any parallel track of its line.
+    pub on_passenger_route: bool,
 }
 
 pub fn encode_children(merged: &RecordBatch, children: &[Expanded]) -> Result<RecordBatch, String> {
@@ -141,7 +147,11 @@ fn append_traffic(fields: &mut Vec<Field>, columns: &mut Vec<ArrayRef>, children
         frt_status.push(f.status);
         pax_source.push(p.source_id);
         frt_source.push(f.source_id);
-        pax_match.push(p.matching);
+        pax_match.push(if child.on_passenger_route {
+            p.matching | MATCHING_PASSENGER_ROUTE
+        } else {
+            p.matching
+        });
         let frt_matching = if child.child.resolved_section.is_some() {
             f.matching | MATCHING_GLOBAL_SECTION
         } else {

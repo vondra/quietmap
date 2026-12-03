@@ -78,8 +78,14 @@ pub type ClassShares = [[[f64; 2]; 2]; 2];
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrainScales {
+    /// The factors on guessed freight and on the guessed passenger trains of lines no passenger
+    /// route of the map runs on.
     pub scales: [f64; 2],
     pub tier_weights: [f64; 3],
+    /// The factor on the guessed passenger trains of lines a passenger route runs on; a table
+    /// fitted before the route split has none, and its passenger factor applies to every line.
+    #[serde(default)]
+    pub passenger_on_routes: Option<f64>,
 }
 
 #[derive(Clone, Copy, Deserialize)]

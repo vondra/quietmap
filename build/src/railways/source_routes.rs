@@ -55,22 +55,48 @@ fn sibling(directory: &Path, kind: &str) -> Result<std::path::PathBuf, String> {
     crate::osm::year_sibling_path(&actual, kind).map_err(|error| error.to_string())
 }
 
+/// The map's `route=train` relations, refused unless written under the contract read here.
+fn train_route_relations(directory: &Path) -> Result<FileReader<File>, String> {
+    let reader = FileReader::try_new(
+        File::open(sibling(directory, "train-routes")?).map_err(|error| error.to_string())?,
+        None,
+    )
+    .map_err(|error| error.to_string())?;
+    if reader
+        .schema()
+        .metadata()
+        .get("train_routes_contract")
+        .map(String::as_str)
+        != Some("1")
+    {
+        return Err("unsupported train route contract".into());
+    }
+    Ok(reader)
+}
+
+/// The ways the map's passenger train routes run on: every way member of a `route=train` relation.
+pub fn passenger_route_ways(directory: &Path) -> Result<HashSet<i64>, String> {
+    let mut ways = HashSet::new();
+    for batch in train_route_relations(directory)? {
+        let batch = batch.map_err(|error| error.to_string())?;
+        for row in 0..batch.num_rows() {
+            let ids = list::<Int64Array>(&batch, "member_id", row)?;
+            let ids = ids.as_any().downcast_ref::<Int64Array>().unwrap();
+            let kinds = list::<UInt8Array>(&batch, "member_kind", row)?;
+            let kinds = kinds.as_any().downcast_ref::<UInt8Array>().unwrap();
+            ways.extend(
+                (0..ids.len())
+                    .filter(|&index| kinds.value(index) == b'w')
+                    .map(|index| ids.value(index)),
+            );
+        }
+    }
+    Ok(ways)
+}
+
 impl Routes {
     pub fn read(directory: &Path) -> Result<Self, String> {
-        let reader = FileReader::try_new(
-            File::open(sibling(directory, "train-routes")?).map_err(|error| error.to_string())?,
-            None,
-        )
-        .map_err(|error| error.to_string())?;
-        if reader
-            .schema()
-            .metadata()
-            .get("train_routes_contract")
-            .map(String::as_str)
-            != Some("1")
-        {
-            return Err("unsupported train route contract".into());
-        }
+        let reader = train_route_relations(directory)?;
         let mut raw = Vec::new();
         let mut required = HashSet::new();
         for batch in reader {

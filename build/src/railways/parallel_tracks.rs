@@ -240,6 +240,7 @@ pub(crate) fn allocate_over_parallel_tracks(
     let priors: Vec<RowTraffic> = rows.iter().map(|row| row.prior).collect();
     let modes: Vec<u8> = rows.iter().map(|row| row.traffic_mode).collect();
     let takes_freight: Vec<bool> = rows.iter().map(|row| row.takes_guessed_freight).collect();
+    let routed: Vec<bool> = rows.iter().map(|row| row.on_passenger_route).collect();
     let evidence = TrackEvidence {
         model,
         domestic: &domestic,
@@ -250,11 +251,13 @@ pub(crate) fn allocate_over_parallel_tracks(
         if row.service != 0 {
             continue;
         }
+        let members = &sections[index];
+        // A passenger route mapped on one track of a line runs on the line.
+        row.on_passenger_route = members.iter().any(|&member| routed[member]);
         if let Some(resolved) = row.child.resolved_section {
             row.child.traffic = resolved;
             continue;
         }
-        let members = &sections[index];
         let passenger = track_share(
             &evidence,
             row.country_iso,

@@ -220,6 +220,7 @@ fn expanded_row_named(
         traffic_mode: 0,
         takes_guessed_freight: true,
         country_iso: country,
+        on_passenger_route: false,
     }
 }
 
@@ -1497,6 +1498,7 @@ fn ranking_commuter_cap_ambiguous_fallback_canada_isolation_and_newly_stamped_ya
         &batch,
         &intervals,
         &HashMap::new(),
+        &Default::default(),
         Square { x: sq[0], y: sq[1] },
     )
     .unwrap();

@@ -11,7 +11,8 @@ fn guessed_trains_follow_the_countrys_train_km() {
             tables.train_scales.get(*b"MK"),
             RailType::Rail,
             [9013, 0],
-            off
+            off,
+            false
         ),
         [0.082, 0.048]
     );
@@ -20,16 +21,29 @@ fn guessed_trains_follow_the_countrys_train_km() {
             tables.train_scales.get(*b"NO"),
             RailType::Rail,
             [0, 100],
-            off
+            off,
+            false
         ),
         [0.265, 1.0]
     );
     assert_eq!(
-        train_scales(tables.train_scales.get(*b"RO"), RailType::Tram, [0, 0], off),
+        train_scales(
+            tables.train_scales.get(*b"RO"),
+            RailType::Tram,
+            [0, 0],
+            off,
+            false
+        ),
         [1.0, 1.0]
     );
     assert_eq!(
-        train_scales(tables.train_scales.get(*b"CH"), RailType::Rail, [0, 0], off),
+        train_scales(
+            tables.train_scales.get(*b"CH"),
+            RailType::Rail,
+            [0, 0],
+            off,
+            false
+        ),
         [1.0, 1.0]
     );
     // The EU27 weigh their freight by tier: a German corridor carries 8 times a line off the
@@ -39,12 +53,14 @@ fn guessed_trains_follow_the_countrys_train_km() {
         RailType::Rail,
         [0, 9864],
         Tier::Corridor,
+        false,
     );
     let [off_network, passenger] = train_scales(
         tables.train_scales.get(*b"DE"),
         RailType::Rail,
         [0, 9864],
         off,
+        false,
     );
     assert!((corridor / off_network - 8.0).abs() < 1e-9 && passenger == 1.0);
     assert!((corridor - 0.547 * 4.0).abs() < 1e-9);
@@ -71,6 +87,7 @@ fn calendar_estimates_keep_the_same_source_scaling_as_the_observed_trains() {
         missing_calendar_estimate: [[30.0, 0.0, 0.0], [10.0, 0.0, 0.0]],
         status: [2, 2],
         source: [100, 9863],
+        on_passenger_route: false,
     };
     let (passenger, freight, shares) = trains.scaled(
         tables,
@@ -93,12 +110,14 @@ fn guessed_freight_preserves_legacy_scaling_before_period_redistribution() {
         missing_calendar_estimate: [[0.0; PERIODS]; 2],
         status: [0, 0],
         source: [0, 0],
+        on_passenger_route: false,
     };
     let scale = train_scales(
         tables.train_scales.get(*b"DE"),
         RailType::Rail,
         [0, 0],
         Tier::Corridor,
+        false,
     )[0];
     let legacy_total = trains
         .freight
@@ -164,6 +183,10 @@ fn run_trains_skips_median_only_for_globally_resolved_sections() {
             ])),
         ),
         ("traffic_mode", Arc::new(UInt8Array::from(vec![0u8; 14]))),
+        (
+            "passenger_matching",
+            Arc::new(UInt8Array::from(vec![0u8; 14])),
+        ),
         (
             "freight_matching",
             Arc::new(UInt8Array::from(vec![
@@ -287,6 +310,10 @@ fn run_trains_respects_freight_eligibility_across_joined_runs() {
         (
             "traffic_mode",
             Arc::new(UInt8Array::from(vec![1, 0, 1, 0, 0, 0, 1, 0])),
+        ),
+        (
+            "passenger_matching",
+            Arc::new(UInt8Array::from(vec![0u8; 8])),
         ),
         ("passenger_status", Arc::new(UInt8Array::from(vec![1u8; 8]))),
         ("freight_status", Arc::new(UInt8Array::from(vec![1u8; 8]))),

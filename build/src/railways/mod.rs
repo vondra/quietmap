@@ -77,6 +77,7 @@ pub fn build(
     } else {
         None
     };
+    let passenger_route_ways = source_routes::passenger_route_ways(geography)?;
     let mut squares = squares.to_vec();
     squares.sort_unstable();
     squares.dedup();
@@ -95,6 +96,7 @@ pub fn build(
                 all_crossings: &crossings,
             }),
             &intervals,
+            &passenger_route_ways,
             &output.join(&relative),
             crate::osm::geometry::Square {
                 x: square.x as u16,

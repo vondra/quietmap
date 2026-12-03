@@ -16,7 +16,7 @@ use arrow_array::{
     UInt16Array,
 };
 use arrow_select::concat::concat_batches;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -29,6 +29,7 @@ pub fn finalize_square(
     regions: Option<&crate::osm::geography::Regions>,
     neighbor_horns: Option<super::horns::NeighborHorns<'_>>,
     intervals: &HashMap<(i64, i16), Vec<Interval>>,
+    passenger_route_ways: &HashSet<i64>,
     output: &Path,
     square: crate::osm::geometry::Square,
 ) -> Result<usize, String> {
@@ -51,7 +52,14 @@ pub fn finalize_square(
     let merged = concat_batches(&schema, &table.batches).map_err(|e| e.to_string())?;
     let pieces = load_square_pieces(source_dir)?;
     let merged = super::yards::stamp_yard_service(&merged, source_dir, intervals)?;
-    let children = expand_rows(model, &merged, intervals, &pieces, square)?;
+    let children = expand_rows(
+        model,
+        &merged,
+        intervals,
+        &pieces,
+        passenger_route_ways,
+        square,
+    )?;
     let mut batch = encode_children(&merged, &children)?;
     if !crossings.is_empty() {
         batch = super::horns::append(&batch, model, crossings, regions, square, neighbor_horns)?;
@@ -102,6 +110,7 @@ pub(super) fn expand_rows(
     merged: &RecordBatch,
     intervals: &HashMap<(i64, i16), Vec<Interval>>,
     pieces: &HashMap<(i64, i16), super::topology::Piece>,
+    passenger_route_ways: &HashSet<i64>,
     square: Square,
 ) -> Result<Vec<Expanded>, String> {
     let osm_id = col_i64(merged, "osm_id")?;
@@ -201,6 +210,7 @@ pub(super) fn expand_rows(
                 traffic_mode: mode,
                 takes_guessed_freight: true,
                 country_iso: country,
+                on_passenger_route: passenger_route_ways.contains(&id),
             });
         }
     }
