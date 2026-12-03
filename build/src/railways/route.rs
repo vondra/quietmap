@@ -1,9 +1,10 @@
 //! Match ordered service observations to connected tracks, retaining every directed repeated passage.
 use super::{
-    network::{Edge, Network, distance, distance_to_line, project},
-    search::{Path, Search},
+    network::{Edge, Network, detour_bound_m, distance_to_line, project},
+    parallel_geometry::same_line_limits,
+    search::Search,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Visit {
@@ -41,14 +42,23 @@ fn for_each_snap(
     }
 }
 
+/// Each component's tracks at a stop: its nearest edge, then every other track of the same line
+/// passing abreast of the stop, as far beyond the nearest as a cross-section's tracks may lie
+/// apart, nearer first. A train stopping there may use any of its line's tracks; held to the
+/// nearest, a leg between stops nearest to different tracks of a double line was walked to a
+/// crossover and back (SNCF's Montceau-les-Mines to Blanzy, 3.4 km, over 25 km through
+/// Montchanin; France round 2026-12-03). Another line's tracks beside it are not the train's
+/// (Melbourne's Frankston trains walked on the Pakenham line's tracks; world count 2026-12-03).
 fn snaps(
     network: &Network,
     point: [f64; 2],
     allowed: &impl Fn(&Edge) -> bool,
-) -> Vec<(usize, Snap)> {
+) -> Vec<(usize, Vec<Snap>)> {
+    let mut all = Vec::new();
     let mut components = Vec::<(usize, Snap)>::new();
     let mut indices = HashMap::new();
     for_each_snap(network, point, allowed, |snap| {
+        all.push(snap);
         let component = network.components[network.edges[snap.edge].nodes[0]];
         let position = *indices.entry(component).or_insert_with(|| {
             let at = components.len();
@@ -65,7 +75,25 @@ fn snaps(
             components[position].1 = snap;
         }
     });
+    all.sort_by(|a, b| a.distance.total_cmp(&b.distance).then(a.edge.cmp(&b.edge)));
     components
+        .into_iter()
+        .map(|(component, nearest)| {
+            let line = &network.edges[nearest.edge];
+            let mut tracks = vec![nearest];
+            tracks.extend(all.iter().copied().filter(|snap| {
+                let edge = &network.edges[snap.edge];
+                snap.edge != nearest.edge
+                    && network.components[edge.nodes[0]] == component
+                    && edge.rail_type == line.rail_type
+                    && snap.fraction > 0.0
+                    && snap.fraction < 1.0
+                    && same_line_limits(&line.corridor, &edge.corridor)
+                        .is_some_and(|(lateral, _)| snap.distance <= nearest.distance + lateral)
+            }));
+            (component, tracks)
+        })
+        .collect()
 }
 
 fn collect_snaps(
@@ -222,61 +250,57 @@ fn corridor_fallback_pair(
     best.map(|(s, e, _)| (s, e))
 }
 
+/// The shortest walk from one of a stop's tracks to one of the next stop's: one search from every
+/// end of the start tracks to every end of the end tracks, each end at its distance from its stop
+/// (off the track, then along it).
 fn shortest_between(
     network: &Network,
     search: &mut Search,
-    start: Snap,
-    end: Snap,
+    (starts, ends): (&[Snap], &[Snap]),
     shape: &[[f64; 2]],
     corridor: &impl Fn(&Edge) -> bool,
+    detour_bound: f64,
 ) -> Result<Vec<Visit>, &'static str> {
-    if start.edge == end.edge {
+    if let Some((start, end)) = starts
+        .iter()
+        .flat_map(|start| ends.iter().map(move |end| (start, end)))
+        .find(|(start, end)| start.edge == end.edge)
+    {
         return Ok(if start.fraction == end.fraction {
             Vec::new()
         } else {
             vec![visit(network, start.edge, start.fraction, end.fraction)]
         });
     }
-    let first = &network.edges[start.edge];
-    let last = &network.edges[end.edge];
-    let family = first.family();
+    let family = network.edges[starts[0].edge].family();
     let allowed = |edge: &Edge| {
         (edge.traversal_only || family == 0 || edge.family() == family) && corridor(edge)
     };
-    let approach = |edge: &Edge, fraction: f64, node: usize| {
-        (fraction - if node == edge.nodes[0] { 0.0 } else { 1.0 }).abs() * edge.length
+    let approach = |snap: &Snap, node: usize| {
+        let edge = &network.edges[snap.edge];
+        (snap.fraction - if node == edge.nodes[0] { 0.0 } else { 1.0 }).abs() * edge.length
     };
-    let mut combinations = Vec::new();
-    for u in first.nodes {
-        for v in last.nodes {
-            combinations.push((
-                u,
-                v,
-                approach(first, start.fraction, u)
-                    + approach(last, end.fraction, v)
-                    + distance(network.nodes[u], network.nodes[v]),
-            ));
-        }
-    }
-    combinations.sort_by(|a, b| a.2.total_cmp(&b.2));
-    let mut winner: Option<(usize, usize, Path)> = None;
-    let mut best = f64::INFINITY;
-    for (u, v, lower_bound) in combinations {
-        if lower_bound >= best {
-            break;
-        }
-        if let Some(path) = search.shortest(network, u, v, &allowed, &HashSet::new()) {
-            let length =
-                approach(first, start.fraction, u) + path.length + approach(last, end.fraction, v);
-            if length < best {
-                best = length;
-                winner = Some((u, v, path));
-            }
-        }
-    }
-    let Some((u, v, path)) = winner else {
+    let ends_of = |snaps: &[Snap]| -> Vec<(usize, f64)> {
+        snaps
+            .iter()
+            .flat_map(|snap| {
+                network.edges[snap.edge]
+                    .nodes
+                    .map(|node| (node, snap.distance + approach(snap, node)))
+            })
+            .collect()
+    };
+    let (sources, targets) = (ends_of(starts), ends_of(ends));
+    let Some((source, target, path)) = search.shortest_among(network, &sources, &targets, &allowed)
+    else {
         return Err("disconnected");
     };
+    let (u, v) = (sources[source].0, targets[target].0);
+    let (start, end) = (starts[source / 2], ends[target / 2]);
+    if approach(&start, u) + path.length + approach(&end, v) > detour_bound {
+        return Err("detour");
+    }
+    let (first, last) = (&network.edges[start.edge], &network.edges[end.edge]);
     if shape.is_empty() && search.ambiguous(network, u, v, &path, &allowed) {
         return Err("ambiguous");
     }
@@ -343,25 +367,41 @@ pub fn walk(
     if starts.is_empty() || ends.is_empty() {
         return Err("snap");
     }
-    let mut pair: Option<(Snap, Snap, f64)> = None;
-    for (component, start) in starts {
-        if let Some((_, end)) = ends.iter().find(|(candidate, _)| *candidate == component) {
-            let distance = start.distance + end.distance;
+    let mut pair: Option<(&[Snap], &[Snap], f64)> = None;
+    for (component, start) in &starts {
+        if let Some((_, end)) = ends.iter().find(|(candidate, _)| candidate == component) {
+            let distance = start[0].distance + end[0].distance;
             if pair.is_none_or(|(_, _, old)| distance < old) {
-                pair = Some((start, *end, distance));
+                pair = Some((start, end, distance));
             }
         }
     }
     let Some((start, end, _)) = pair else {
         return Err("disconnected");
     };
-    match shortest_between(network, search, start, end, shape, &corridor) {
+    let stations = [from, to];
+    let detour_bound = detour_bound_m(if shape.is_empty() { &stations } else { shape });
+    match shortest_between(
+        network,
+        search,
+        (start, end),
+        shape,
+        &corridor,
+        detour_bound,
+    ) {
         Ok(visits) => Ok(visits),
         Err("disconnected") if !shape.is_empty() => {
-            let Some((s, e)) = corridor_fallback_pair(network, from, to, &corridor) else {
+            let Some((start, end)) = corridor_fallback_pair(network, from, to, &corridor) else {
                 return Err("disconnected");
             };
-            shortest_between(network, search, s, e, shape, &corridor)
+            shortest_between(
+                network,
+                search,
+                (&[start], &[end]),
+                shape,
+                &corridor,
+                detour_bound,
+            )
         }
         Err(err) => Err(err),
     }
@@ -381,6 +421,7 @@ pub fn stitch(visits: &mut Vec<Visit>, mut next: Vec<Visit>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::railways::network::distance;
 
     fn push_edge(net: &mut Network, a: usize, b: usize, way: i64, rail_type: u8) {
         let len = distance(net.nodes[a], net.nodes[b]);
@@ -400,6 +441,96 @@ mod tests {
             corridor_name: String::new(),
             traversal_only: false,
         });
+    }
+
+    /// Two stations 550 m apart whose own track is missing from the network: the only route runs
+    /// 11 km away and back, which would put the leg's trains on another line (SNCF's Banyuls to
+    /// Cerbère, 5.5 km apart, walked over 126 km). The leg is refused as the station-pair walk
+    /// refuses such a pair; a route within the bound is still walked.
+    #[test]
+    fn a_leg_is_not_walked_over_other_lines_beyond_the_station_pair_detour_bound() {
+        let mut net = Network::default();
+        net.nodes = vec![
+            [42.48, 3.12],   // 0: the first station's track end
+            [42.48, 3.1267], // 1: the second station's track end, 550 m east
+            [42.53, 3.12],   // 2: 5.6 km north of the first
+            [42.53, 3.1267], // 3: 5.6 km north of the second
+        ];
+        push_edge(&mut net, 0, 2, 1, 0);
+        push_edge(&mut net, 2, 3, 2, 0);
+        push_edge(&mut net, 3, 1, 3, 0);
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let (from, to) = ([42.4801, 3.12], [42.4801, 3.1267]);
+        assert_eq!(walk(&net, &mut search, from, to, &[]).err(), Some("detour"));
+        let north = ([42.5299, 3.12], [42.5299, 3.1267]);
+        assert!(walk(&net, &mut search, north.0, north.1, &[]).is_ok());
+    }
+
+    /// A double line whose tracks, 5.6 m apart, meet only 8 and 9 km away from two stations 3 km
+    /// apart, the first nearer one track and the second nearer the other: the train runs along
+    /// one of the line's tracks between them, not to a crossover and back.
+    #[test]
+    fn a_leg_between_stops_nearest_to_different_tracks_runs_on_one_of_them() {
+        let mut net = Network::default();
+        net.nodes = vec![[45.0, 4.0], [45.0, 4.26]]; // 0, 1: the crossovers, 20 km apart
+        net.nodes
+            .extend((1..13).map(|step| [45.0, 4.0 + 0.02 * f64::from(step)])); // 2-13: track A
+        net.nodes
+            .extend((1..13).map(|step| [45.00005, 4.0 + 0.02 * f64::from(step)])); // 14-25: track B
+        let a: Vec<usize> = std::iter::once(0).chain(2..14).chain([1]).collect();
+        let b: Vec<usize> = std::iter::once(0).chain(14..26).chain([1]).collect();
+        for (way, nodes) in [(1, a), (2, b)] {
+            for pair in nodes.windows(2) {
+                push_edge(&mut net, pair[0], pair[1], way, 0);
+            }
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(&net, &mut search, [44.99999, 4.101], [45.00006, 4.139], &[])
+            .expect("a walk along the line");
+        let walked: f64 = visits
+            .iter()
+            .map(|visit| (visit.to - visit.from).abs() * net.edges[visit.edge].length)
+            .sum();
+        assert!((walked - 2987.0).abs() < 10.0, "walked {walked} m");
+        let ways: std::collections::HashSet<i64> = visits
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert_eq!(ways.len(), 1);
+    }
+
+    /// Two lines side by side 5.6 m apart, the Frankston line bending north between two of its
+    /// stations, the Pakenham line straight: the Frankston trains run on their own line, though
+    /// the other line's track beside it is nearly as near the stations and 70 m shorter.
+    #[test]
+    fn a_leg_keeps_to_its_own_line_beside_another_lines_track() {
+        let mut net = Network::default();
+        net.nodes = vec![[44.99997, 3.999], [44.99997, 4.021]]; // 0, 1: junctions with both lines
+        net.nodes.extend([
+            [45.0, 4.0],     // 2-6: the Frankston line
+            [45.0, 4.004],   //
+            [45.0018, 4.01], //
+            [45.0, 4.016],   //
+            [45.0, 4.02],    //
+        ]);
+        net.nodes
+            .extend([4.0, 4.004, 4.01, 4.016, 4.02].map(|longitude| [44.99995, longitude])); // 7-11
+        for (way, line, nodes) in [
+            (1, "Frankston Line", [0, 2, 3, 4, 5, 6, 1]),
+            (2, "Pakenham Line", [0, 7, 8, 9, 10, 11, 1]),
+        ] {
+            for pair in nodes.windows(2) {
+                push_edge(&mut net, pair[0], pair[1], way, 0);
+                net.edges.last_mut().unwrap().corridor = line.into();
+            }
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(&net, &mut search, [45.00001, 4.002], [45.00001, 4.018], &[])
+            .expect("a walk along the Frankston line");
+        assert!(visits.iter().all(|visit| net.edges[visit.edge].way == 1));
     }
 
     #[test]

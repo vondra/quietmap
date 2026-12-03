@@ -1,7 +1,7 @@
 //! Resolve station-pair observations by gauge, and keep failed corridors out of timetable-silent priors.
 use super::{
     movements::{Location, Movement},
-    network::{Edge, Network, distance, project},
+    network::{Edge, Network, detour_bound_m, distance, project},
     search::{Path, Search},
 };
 use std::collections::{HashMap, HashSet};
@@ -24,15 +24,6 @@ pub fn add_counts(to: &mut Movement, from: &Movement) {
     }
     to.passenger_status = to.passenger_status.max(from.passenger_status);
     to.freight_status = to.freight_status.max(from.freight_status);
-}
-
-fn great_circle(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let radians = std::f64::consts::PI / 180.0;
-    let dlat = (b[0] - a[0]) * radians;
-    let dlon = crate::osm::geometry::wrapped_longitude_delta(a[1], b[1]) * radians;
-    let h = (dlat / 2.0).sin().powi(2)
-        + (a[0] * radians).cos() * (b[0] * radians).cos() * (dlon / 2.0).sin().powi(2);
-    2.0 * 6_371_008.8 * h.sqrt().min(1.0).asin()
 }
 
 fn quarantine_gap(
@@ -159,7 +150,7 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
         };
         let a = [from.latitude, from.longitude];
         let b = [to.latitude, to.longitude];
-        let bound = 2.5 * great_circle(a, b) + 2000.0;
+        let bound = detour_bound_m(&[a, b]);
         let mut attempts = Vec::new();
         for family in [1, 2] {
             if let (Some(from), Some(to)) = (

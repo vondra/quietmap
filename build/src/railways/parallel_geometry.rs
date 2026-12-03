@@ -69,6 +69,21 @@ fn abreast_distance_m(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> Option
         .then(|| (point[0] - start[0] - t * dx).hypot(point[1] - start[1] - t * dy))
 }
 
+/// The lateral and heading limits within which two tracks of these refs or names are one line's:
+/// the same token allows 50 m and 20 degrees, none on either side 15 m and 10 degrees, two
+/// different tokens never.
+pub(super) fn same_line_limits(a: &str, b: &str) -> Option<(f64, f64)> {
+    let same_token = !a.is_empty() && a == b;
+    if !same_token && !a.is_empty() && !b.is_empty() {
+        return None;
+    }
+    Some(if same_token {
+        (SAME_TOKEN_LATERAL_M, SAME_TOKEN_HEADING_DEG)
+    } else {
+        (TOKENLESS_LATERAL_M, TOKENLESS_HEADING_DEG)
+    })
+}
+
 fn sibling_limit(a: &Expanded, ta: &Track, b: &Expanded, tb: &Track) -> Option<f64> {
     if a.osm_id == b.osm_id
         || a.rail_type != b.rail_type
@@ -81,15 +96,7 @@ fn sibling_limit(a: &Expanded, ta: &Track, b: &Expanded, tb: &Track) -> Option<f
     if a_ends.contains(&(gb.start_gx, gb.start_gy)) || a_ends.contains(&(gb.end_gx, gb.end_gy)) {
         return None; // a spur meeting the track is not a sibling
     }
-    let same_token = !a.corridor.is_empty() && a.corridor == b.corridor;
-    if !same_token && !a.corridor.is_empty() && !b.corridor.is_empty() {
-        return None;
-    }
-    let (max_lateral_m, max_heading_deg) = if same_token {
-        (SAME_TOKEN_LATERAL_M, SAME_TOKEN_HEADING_DEG)
-    } else {
-        (TOKENLESS_LATERAL_M, TOKENLESS_HEADING_DEG)
-    };
+    let (max_lateral_m, max_heading_deg) = same_line_limits(&a.corridor, &b.corridor)?;
     let cross = ta.direction[0] * tb.direction[1] - ta.direction[1] * tb.direction[0];
     let dot = ta.direction[0] * tb.direction[0] + ta.direction[1] * tb.direction[1];
     (cross.abs().atan2(dot.abs()).to_degrees() < max_heading_deg).then_some(max_lateral_m)

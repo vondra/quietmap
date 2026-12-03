@@ -380,6 +380,27 @@ pub fn distance_to_line(point: [f64; 2], line: &[[f64; 2]]) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
+pub fn great_circle(a: [f64; 2], b: [f64; 2]) -> f64 {
+    let radians = std::f64::consts::PI / 180.0;
+    let dlat = (b[0] - a[0]) * radians;
+    let dlon = geometry::wrapped_longitude_delta(a[1], b[1]) * radians;
+    let h = (dlat / 2.0).sin().powi(2)
+        + (a[0] * radians).cos() * (b[0] * radians).cos() * (dlon / 2.0).sin().powi(2);
+    2.0 * 6_371_008.8 * h.sqrt().min(1.0).asin()
+}
+
+/// The longest route a walk may take between the ends of an observed line (two stations, or a
+/// timetable's shape between two stops): 2.5 times the line's great-circle length plus 2 km,
+/// dev1's station-pair bound. A longer route walks the trains over other lines (SNCF's Banyuls to
+/// Cerbère, 5.5 km apart, over 126 km; France round 2026-12-03).
+pub fn detour_bound_m(observed: &[[f64; 2]]) -> f64 {
+    let length: f64 = observed
+        .windows(2)
+        .map(|pair| great_circle(pair[0], pair[1]))
+        .sum();
+    2.5 * length + 2000.0
+}
+
 #[cfg(test)]
 #[path = "network_tests.rs"]
 mod tests;

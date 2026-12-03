@@ -2,6 +2,10 @@
 use super::network::{Edge, Network, project};
 use std::collections::{HashMap, HashSet};
 
+/// Two tracks this near each other run on one line: the median distance the twin gate allows
+/// between a route and its alternative (`parallel_twin`).
+pub const SAME_LINE_M: f64 = 50.0;
+
 pub struct Path {
     pub length: f64,
     pub edges: Vec<usize>,
@@ -143,6 +147,86 @@ impl Search {
         }
         path.edges.reverse();
         Some(path)
+    }
+
+    /// The shortest path from any of `sources` to any of `targets`, each node with the length it
+    /// adds to a path from or to it: the indices of the source and target taken, and the path.
+    pub fn shortest_among(
+        &mut self,
+        network: &Network,
+        sources: &[(usize, f64)],
+        targets: &[(usize, f64)],
+        allowed: &impl Fn(&Edge) -> bool,
+    ) -> Option<(usize, usize, Path)> {
+        for node in self.touched.drain(..) {
+            self.distances[node] = f64::INFINITY;
+            self.visited[node] = false;
+        }
+        let mut queue = Queue::default();
+        let mut origin = HashMap::new();
+        for (index, &(node, length)) in sources.iter().enumerate() {
+            if length < self.distances[node] {
+                if self.distances[node].is_infinite() {
+                    self.touched.push(node);
+                }
+                self.distances[node] = length;
+                self.predecessors[node] = (usize::MAX, usize::MAX);
+                origin.insert(node, index);
+                queue.push(length, node);
+            }
+        }
+        let mut best: Option<(usize, f64)> = None;
+        while let Some((distance, node)) = queue.pop() {
+            if best.is_some_and(|(_, length)| distance >= length) {
+                break;
+            }
+            if self.visited[node] {
+                continue;
+            }
+            self.visited[node] = true;
+            for (index, &(target, length)) in targets.iter().enumerate() {
+                if target == node && best.is_none_or(|(_, best)| distance + length < best) {
+                    best = Some((index, distance + length));
+                }
+            }
+            for &index in &network.adjacency[node] {
+                let edge = &network.edges[index];
+                if !allowed(edge) {
+                    continue;
+                }
+                let other = if edge.nodes[0] == node {
+                    edge.nodes[1]
+                } else {
+                    edge.nodes[0]
+                };
+                if self.visited[other] {
+                    continue;
+                }
+                let next = distance + edge.length;
+                if next < self.distances[other] {
+                    if self.distances[other].is_infinite() {
+                        self.touched.push(other);
+                    }
+                    self.distances[other] = next;
+                    self.predecessors[other] = (index, node);
+                    queue.push(next, other);
+                }
+            }
+        }
+        let (target, _) = best?;
+        let mut path = Path {
+            length: 0.0,
+            edges: Vec::new(),
+        };
+        let mut node = targets[target].0;
+        while self.predecessors[node].0 != usize::MAX {
+            let (edge, previous) = self.predecessors[node];
+            path.edges.push(edge);
+            path.length += network.edges[edge].length;
+            node = previous;
+        }
+        path.edges.reverse();
+        Some((origin[&node], target, path))
     }
 
     pub fn ambiguous(
@@ -292,5 +376,5 @@ fn parallel_twin(network: &Network, best: &Path, alternative: &Path) -> bool {
             break;
         }
     }
-    median.unwrap() <= 50.0 && percentile <= 120.0 && far / total <= 0.10
+    median.unwrap() <= SAME_LINE_M && percentile <= 120.0 && far / total <= 0.10
 }
