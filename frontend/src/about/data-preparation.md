@@ -350,8 +350,10 @@ Train counts come from <abbr title="General Transit Feed Specification, the form
 feeds and national timetables, every train routed along the track network and every tram and
 metro counted at its stops: on the 2026 map, outside the United States, the trains of each
 timetable's busiest Wednesday (Wednesday 8 April 2026 for Czechia's national timetable; and in the
-United States, and in 82 of the 227 map squares that hold French railways, the mean of the days of
-the year to 31 August 2026 that their archived timetables cover, weekends included); on the 2024
+United States, and in France on every line of 82 of the 227 map squares that hold French railways
+and on the tracks elsewhere that the September timetables left to the class estimate and the March
+versions time whole, the mean of the days of the year to 31 August 2026 that their archived
+timetables cover, weekends included); on the 2024
 map, the mean over all 366 days of 2024, weekends included, with missing calendar dates estimated
 from each operator's covered-day mean (while declared fallback-vintage timetables average over
 their own published service calendar). Freight
@@ -369,14 +371,15 @@ public level crossings in the United States and Canada, locomotives sound their 
 <summary>How timetables become annual train counts</summary>
 
 The calendar-averaging rules below apply to the 2024 map and, on the 2026 map, to the 54 United
-States timetables and, in 82 of France's 227 railway squares, to SNCF's national and Transilien
-timetables, the trams of seven French networks and part of an eighth, and the neighbours' timetables
-on the lines of those squares. Those are the squares where, by an estimate on the prepared counts,
+States timetables and, in France, to SNCF's national and Transilien timetables and the trams and
+metros of 27 networks: on every line of 82 of France's 227 railway squares, with the neighbours'
+timetables on the lines of those squares, and elsewhere on the tracks that the September timetables
+left to the class estimate, that the March versions time whole and whose taking changes no other
+track as the map draws it. The 82 are the squares where, by an estimate on the prepared counts,
 France's March versions change a French line by half a decibel or more, and where no line loses its
-timetable as the map draws it. The other French squares keep the September timetables' busiest
-Wednesday: in 92 of them some line, French or a neighbour's, would fall from its timetable to the
-class estimate, and in 53 no French line would change by half a decibel. The other timetables of
-the 2026 map give the trains of their busiest Wednesday
+timetable as the map draws it. The other French tracks keep the September timetables' busiest
+Wednesday, or the class estimate where no timetable reaches them. The other timetables of the 2026
+map give the trains of their busiest Wednesday
 (Wednesday 8 April 2026 for Czechia's national timetable), so DELFI, Denmark and Luxembourg all
 supply scheduled counts on the 2026 map.
 
