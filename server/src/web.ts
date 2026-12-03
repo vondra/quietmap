@@ -1,9 +1,11 @@
 // The built frontend, served statically, its About pages and sign-in page, and real 404s for
-// everything else.
+// everything else. The build is the folder frontend/dist points to as the server starts: a deploy that
+// points dist at the next build changes nothing under a running server, which serves its build until the
+// restart moves it to the next.
 // Unknown paths must remain 404s: returning index.html for scanner paths hides mistakes and makes
 // sensitive-looking URLs appear to exist. Browsers get the friendly HTML page, API and scanner
 // clients get JSON.
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import type { FastifyInstance } from 'fastify'
@@ -11,15 +13,16 @@ import { NOT_FOUND_PAGE_HTML } from './not-found-page.ts'
 import { aboutHtmlFile, aboutPageOf } from '../../frontend/src/lib/about-paths.ts'
 
 export async function registerWeb(app: FastifyInstance, frontendDist: string, expectedYear: string): Promise<void> {
-  const builtYear = JSON.parse(readFileSync(join(frontendDist, 'map-year.json'), 'utf8')) as unknown
+  const build = realpathSync(frontendDist)
+  const builtYear = JSON.parse(readFileSync(join(build, 'map-year.json'), 'utf8')) as unknown
   if (typeof builtYear !== 'string' || !/^\d{4}$/.test(builtYear) || builtYear !== expectedYear) {
-    throw new Error(`frontend bundle ${frontendDist} is built for year ${JSON.stringify(builtYear)}, not ${expectedYear}`)
+    throw new Error(`frontend bundle ${build} is built for year ${JSON.stringify(builtYear)}, not ${expectedYear}`)
   }
   // The About pages the build found (frontend/src/about): only these paths open a page.
-  const aboutPages = new Set(JSON.parse(readFileSync(join(frontendDist, 'about-pages.json'), 'utf8')) as string[])
+  const aboutPages = new Set(JSON.parse(readFileSync(join(build, 'about-pages.json'), 'utf8')) as string[])
   // preCompressed: the frontend build writes sibling .br files, served with
   // zero per-request compression CPU.
-  await app.register(fastifyStatic, { root: frontendDist, preCompressed: true })
+  await app.register(fastifyStatic, { root: build, preCompressed: true })
 
   app.setNotFoundHandler(async (request, reply) => {
     // Match the published article paths with their original percent-encoding.

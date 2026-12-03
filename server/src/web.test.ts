@@ -1,6 +1,7 @@
-// The static frontend and the 404 shapes.
+// The static frontend and the 404 shapes; the build frontend/dist points to as the server starts is
+// the one it serves to its end, whatever a deploy points dist at meanwhile.
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -92,4 +93,27 @@ test('registerWeb refuses a frontend built without or for another map year', asy
   await assert.rejects(() => registerWeb(Fastify(), frontend, '2026'))
   await writeFile(join(frontend, 'map-year.json'), JSON.stringify('2024'))
   await assert.rejects(() => registerWeb(Fastify(), frontend, '2026'), /2024.*2026/)
+})
+
+test('a server serves the build dist pointed to as it started, whatever a deploy points dist at meanwhile', async (t) => {
+  const frontend = await mkdtemp(join(tmpdir(), '0db-web-'))
+  t.after(async () => rm(frontend, { recursive: true, force: true }))
+  for (const build of ['dist-a', 'dist-b']) {
+    await mkdir(join(frontend, build, 'assets'), { recursive: true })
+    await writeFile(join(frontend, build, 'index.html'), `<!doctype html><title>${build}</title>`)
+    await writeFile(join(frontend, build, 'assets', `${build}.js`), build)
+    await writeFile(join(frontend, build, 'about-pages.json'), '[""]')
+    await writeFile(join(frontend, build, 'map-year.json'), JSON.stringify('2026'))
+  }
+  await symlink('dist-a', join(frontend, 'dist'))
+  const app = Fastify()
+  await registerWeb(app, join(frontend, 'dist'), '2026')
+  t.after(async () => app.close())
+
+  // The deploy's swap: a new link renamed over dist.
+  await symlink('dist-b', join(frontend, 'dist.next'))
+  await rename(join(frontend, 'dist.next'), join(frontend, 'dist'))
+  assert.match((await app.inject('/')).body, /<title>dist-a<\/title>/)
+  assert.equal((await app.inject('/assets/dist-a.js')).statusCode, 200)
+  assert.equal((await app.inject('/assets/dist-b.js')).statusCode, 404)
 })

@@ -29,7 +29,7 @@ the optional sign-in, the streamed popup, and takes the reports of what fails in
 | `GET /api/media/:id`, `DELETE /api/media/:id` | the item's file to its account alone (ranges, uncompressed, `nosniff`); deletes it with its file: 204; else 404 |
 | `POST /api/error-report` `{message, stack, page}` | what failed in a visitor's browser (`../frontend/src/lib/error-report.ts`), text of at most 1,000, 8,000 and 1,000 characters, the page's path alone, sent without cookies: written as one line of the server's log, `"msg":"browser error"` with `browserError: {message, stack, page, userAgent}` and the time, nothing else of the request; 204; 400 for anything that is no such report (text too), 415 for a form, 413 beyond 32 KiB; ten a client an hour, refused ones too; 503 with `Retry-After` once the server wrote 1,000 that day |
 | `GET /signin` | the map's page a link opens (`../frontend/src/components/SignInPage.tsx`), never in another site's frame |
-| everything else | the built frontend (`../frontend/dist`), or a 404 |
+| everything else | the built frontend (`../frontend/dist`, the build it points to as the server starts), or a 404 |
 
 A request that changes anything must come from the map's own origin (`QM_PUBLIC_ORIGIN`): its
 `Origin` header is checked. One that changes an account names it in `X-Quietmap-Account`, and is

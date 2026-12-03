@@ -1,11 +1,12 @@
-// Build the interactive map and the static About pages with their shared styles.
+// Build the interactive map and the static About pages with their shared styles, never into the served build.
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { aboutPages } from './scripts/about-pages.ts'
+import { refuseBuildIntoLink } from './scripts/build-out-dir.ts'
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), aboutPages()],
+  plugins: [refuseBuildIntoLink(), react(), tailwindcss(), aboutPages()],
   build: {
     // The two vendor chunks below are split out on purpose; each is one library.
     chunkSizeWarningLimit: 1100,
