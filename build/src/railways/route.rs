@@ -2,7 +2,7 @@
 use super::{
     network::{Edge, Network, detour_bound_m, distance_to_line, project},
     parallel_geometry::same_line_limits,
-    search::Search,
+    search::{Search, shared_stretches},
 };
 use std::collections::HashMap;
 
@@ -301,9 +301,11 @@ fn shortest_between(
         return Err("detour");
     }
     let (first, last) = (&network.edges[start.edge], &network.edges[end.edge]);
-    if shape.is_empty() && search.ambiguous(network, u, v, &path, &allowed) {
-        return Err("ambiguous");
-    }
+    let alternative = if shape.is_empty() {
+        search.alternative(network, u, v, &path, &allowed)
+    } else {
+        None
+    };
     let mut visits = Vec::new();
     let mut node = u;
     for &index in &path.edges {
@@ -348,6 +350,15 @@ fn shortest_between(
             },
             from: to_parameter,
             to: end.fraction,
+        });
+    }
+    // A second route nearly as short that parts from this one leaves the train's way unknown
+    // where they part, not where they run together (SNCF's Lyon to Paris was refused over all
+    // its 425 km, 336 of them on the high-speed line both routes take; France round 2026-12-03).
+    if let Some(alternative) = alternative {
+        let shared = shared_stretches(network, &path, &alternative);
+        visits.retain(|visit| {
+            visit.edge == start.edge || visit.edge == end.edge || shared.contains(&visit.edge)
         });
     }
     Ok(visits)
@@ -531,6 +542,56 @@ mod tests {
         let visits = walk(&net, &mut search, [45.00001, 4.002], [45.00001, 4.018], &[])
             .expect("a walk along the Frankston line");
         assert!(visits.iter().all(|visit| net.edges[visit.edge].way == 1));
+    }
+
+    /// A double-track line 1.6 km long whose trains then reach the next station by one of two
+    /// approaches 4.4 km apart: the train runs on the line whichever approach it takes, so the leg
+    /// keeps the line and leaves out only the approaches, where its way is unknown.
+    #[test]
+    fn an_ambiguous_leg_keeps_the_line_both_routes_run_on() {
+        let mut net = Network::default();
+        net.nodes = vec![[45.0, 3.999]]; // 0: the junction before the line
+        net.nodes
+            .extend((0..5).map(|step| [45.0, 4.0 + 0.005 * f64::from(step)])); // 1-5: track A
+        net.nodes
+            .extend((0..5).map(|step| [45.00005, 4.0 + 0.005 * f64::from(step)])); // 6-10: track B
+        net.nodes.extend([
+            [45.0, 4.021],   // 11: the junction after the line
+            [45.02, 4.026],  // 12: the northern approach
+            [44.98, 4.0262], // 13: the southern approach, a little longer
+            [45.0, 4.031],   // 14: the station's throat
+            [45.0, 4.032],   // 15: the station
+        ]);
+        push_edge(&mut net, 0, 1, 10, 0);
+        for (way, a) in (11..15).zip(1..5) {
+            push_edge(&mut net, a, a + 1, way, 0);
+        }
+        push_edge(&mut net, 5, 11, 15, 0);
+        push_edge(&mut net, 0, 6, 20, 0);
+        for (way, a) in (21..25).zip(6..10) {
+            push_edge(&mut net, a, a + 1, way, 0);
+        }
+        push_edge(&mut net, 10, 11, 25, 0);
+        push_edge(&mut net, 11, 12, 31, 0);
+        push_edge(&mut net, 12, 14, 32, 0);
+        push_edge(&mut net, 11, 13, 41, 0);
+        push_edge(&mut net, 13, 14, 42, 0);
+        push_edge(&mut net, 14, 15, 50, 0);
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(
+            &net,
+            &mut search,
+            [44.99999, 3.9995],
+            [45.00001, 4.0315],
+            &[],
+        )
+        .expect("the line both routes run on");
+        let ways: Vec<i64> = visits
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert_eq!(ways, [10, 11, 12, 13, 14, 15, 50]);
     }
 
     #[test]

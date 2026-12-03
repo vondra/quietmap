@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 /// Two tracks this near each other run on one line: the median distance the twin gate allows
 /// between a route and its alternative (`parallel_twin`).
 pub const SAME_LINE_M: f64 = 50.0;
+/// Beyond this distance an alternative's edge counts as far from the route (`parallel_twin`).
+const FAR_M: f64 = 500.0;
 
 pub struct Path {
     pub length: f64,
@@ -229,16 +231,6 @@ impl Search {
         Some((origin[&node], target, path))
     }
 
-    pub fn ambiguous(
-        &mut self,
-        network: &Network,
-        from: usize,
-        to: usize,
-        best: &Path,
-        allowed: &impl Fn(&Edge) -> bool,
-    ) -> bool {
-        self.alternative(network, from, to, best, allowed).is_some()
-    }
     pub fn alternative(
         &mut self,
         network: &Network,
@@ -306,10 +298,11 @@ impl Search {
     }
 }
 
-fn parallel_twin(network: &Network, best: &Path, alternative: &Path) -> bool {
-    let best_set: HashSet<_> = best.edges.iter().copied().collect();
+/// Each `query` edge's midpoint distance to the nearest non-traversal edge of `route`, up to
+/// [`FAR_M`].
+fn distances_to_route(network: &Network, route: &Path, query: &[usize]) -> Vec<f64> {
     let mut cells = HashMap::<(i32, i32), Vec<usize>>::new();
-    for &index in &best.edges {
+    for &index in &route.edges {
         let edge = &network.edges[index];
         if edge.traversal_only {
             continue;
@@ -323,41 +316,81 @@ fn parallel_twin(network: &Network, best: &Path, alternative: &Path) -> bool {
             }
         }
     }
-    let mut samples = Vec::new();
-    let mut total = 0.0;
-    let mut far = 0.0;
-    for &index in &alternative.edges {
-        let edge = &network.edges[index];
-        if best_set.contains(&index) || edge.traversal_only {
-            continue;
-        }
-        let point = edge.midpoint();
-        let y = (point[0] / 0.001).floor() as i32;
-        let x = (point[1] / 0.001).floor() as i32;
-        let dy = (500.0_f64 / 110.54).ceil() as i32;
-        let dx = (500.0 / (111.32 * (point[0] * std::f64::consts::PI / 180.0).cos().max(0.05)))
-            .ceil()
-            .max(1.0) as i32;
-        let mut distance = 500.0_f64;
-        let mut seen = HashSet::new();
-        for oy in -dy..=dy {
-            for ox in -dx..=dx {
-                if let Some(bucket) = cells.get(&(y + oy, x + ox)) {
-                    for &index in bucket {
-                        if !seen.insert(index) {
-                            continue;
+    query
+        .iter()
+        .map(|&index| {
+            let point = network.edges[index].midpoint();
+            let y = (point[0] / 0.001).floor() as i32;
+            let x = (point[1] / 0.001).floor() as i32;
+            let dy = (FAR_M / 110.54).ceil() as i32;
+            let dx = (FAR_M / (111.32 * (point[0] * std::f64::consts::PI / 180.0).cos().max(0.05)))
+                .ceil()
+                .max(1.0) as i32;
+            let mut distance = FAR_M;
+            let mut seen = HashSet::new();
+            for oy in -dy..=dy {
+                for ox in -dx..=dx {
+                    if let Some(bucket) = cells.get(&(y + oy, x + ox)) {
+                        for &index in bucket {
+                            if !seen.insert(index) {
+                                continue;
+                            }
+                            let edge = &network.edges[index];
+                            distance =
+                                distance.min(project(point, edge.points[0], edge.points[1]).0);
                         }
-                        let edge = &network.edges[index];
-                        distance = distance.min(project(point, edge.points[0], edge.points[1]).0);
                     }
                 }
             }
+            distance
+        })
+        .collect()
+}
+
+/// The edges of `best` that `alternative` takes too or runs beside within [`SAME_LINE_M`]: where
+/// two nearly equal routes part, the train's way is unknown, and only these stretches are its.
+pub fn shared_stretches(network: &Network, best: &Path, alternative: &Path) -> HashSet<usize> {
+    let taken: HashSet<_> = alternative.edges.iter().copied().collect();
+    let apart: Vec<usize> = best
+        .edges
+        .iter()
+        .copied()
+        .filter(|index| !taken.contains(index))
+        .collect();
+    let distances = distances_to_route(network, alternative, &apart);
+    best.edges
+        .iter()
+        .copied()
+        .filter(|index| taken.contains(index))
+        .chain(
+            apart
+                .into_iter()
+                .zip(distances)
+                .filter(|(_, distance)| *distance <= SAME_LINE_M)
+                .map(|(index, _)| index),
+        )
+        .collect()
+}
+
+fn parallel_twin(network: &Network, best: &Path, alternative: &Path) -> bool {
+    let best_set: HashSet<_> = best.edges.iter().copied().collect();
+    let apart: Vec<usize> = alternative
+        .edges
+        .iter()
+        .copied()
+        .filter(|index| !best_set.contains(index) && !network.edges[*index].traversal_only)
+        .collect();
+    let distances = distances_to_route(network, best, &apart);
+    let mut samples = Vec::new();
+    let mut total = 0.0;
+    let mut far = 0.0;
+    for (index, distance) in apart.into_iter().zip(distances) {
+        let length = network.edges[index].length;
+        total += length;
+        if distance >= FAR_M {
+            far += length;
         }
-        total += edge.length;
-        if distance >= 500.0 {
-            far += edge.length;
-        }
-        samples.push((distance, edge.length));
+        samples.push((distance, length));
     }
     if total == 0.0 {
         return true;
