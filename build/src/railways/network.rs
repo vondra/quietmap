@@ -61,6 +61,8 @@ pub struct Network {
     pub components: Vec<usize>,
     cells: HashMap<(i32, i32), Vec<usize>>,
     pub way_pieces: HashMap<i64, Vec<AcousticPiece>>,
+    /// The edge of each piece the network holds, by way and segment.
+    pub piece_edges: HashMap<(i64, i16), usize>,
     node_cells: HashMap<(i32, i32), Vec<usize>>,
 }
 
@@ -258,7 +260,9 @@ impl Network {
         self.adjacency = vec![Vec::new(); self.nodes.len()];
         self.cells.clear();
         self.node_cells.clear();
+        self.piece_edges.clear();
         for (index, edge) in self.edges.iter().enumerate() {
+            self.piece_edges.insert((edge.way, edge.segment), index);
             self.adjacency[edge.nodes[0]].push(index);
             if edge.nodes[0] != edge.nodes[1] {
                 self.adjacency[edge.nodes[1]].push(index);

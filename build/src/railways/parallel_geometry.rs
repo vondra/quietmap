@@ -11,7 +11,7 @@ const TOKENLESS_LATERAL_M: f64 = 15.0;
 // A neighbour counts only when the shared run is at least this long, or this fraction of
 // the track's own length, whichever is greater (2026-07-16 review of the retired spread).
 const MIN_OVERLAP_M: f64 = 30.0;
-const MIN_OVERLAP_FRACTION: f64 = 0.3;
+pub(super) const MIN_OVERLAP_FRACTION: f64 = 0.3;
 const TOKENLESS_HEADING_DEG: f64 = 10.0;
 const SAME_TOKEN_LATERAL_M: f64 = 50.0;
 const SAME_TOKEN_HEADING_DEG: f64 = 20.0;
@@ -24,7 +24,7 @@ pub(super) struct Track {
 
 type Candidate = (f64, (i32, i32, i32, i32), usize);
 
-fn usage_family(usage: u8) -> u8 {
+pub(super) fn usage_family(usage: u8) -> u8 {
     // A main-tagged track and its untagged twin (usage 0 and 3) are one corridor.
     if usage == 3 { 0 } else { usage }
 }

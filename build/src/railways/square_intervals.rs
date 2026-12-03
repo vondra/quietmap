@@ -20,6 +20,18 @@ pub struct Interval {
     /// Pre-allocated per-track traffic for crossing-backed cross-sections (`None` otherwise).
     pub resolved_section: Option<RowTraffic>,
 }
+impl Interval {
+    /// The claim of one track carrying `share` of its observation's trains (`twin_tracks`).
+    pub fn shared(mut self, share: f64) -> Self {
+        self.passenger *= share;
+        self.freight *= share;
+        for estimate in &mut self.missing_calendar_estimate {
+            *estimate *= share;
+        }
+        self
+    }
+}
+
 pub type Intervals = HashMap<(i64, i16), Vec<Interval>>;
 pub fn grouped(mut rows: Vec<(Interval, i64)>) -> Intervals {
     rows.sort_by(|(a, ao), (b, bo)| {

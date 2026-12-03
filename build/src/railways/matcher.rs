@@ -7,6 +7,7 @@ use super::{
     service,
     source_routes::Routes,
     square_intervals::Interval,
+    twin_tracks::TwinTracks,
     types::Crossing,
 };
 use std::{
@@ -236,14 +237,20 @@ pub fn read(
         if services.clone().next().is_some() {
             let graph = Network::read(geography, bounds)?;
             let mut matcher = LegMatcher::new(&graph);
+            let mut twins = TwinTracks::new(&graph);
             let mut occurrence = 0;
             let mut totals = [0; 4];
             for (index, movement) in services.enumerate() {
                 let Location::Service { stops, shape } = &movement.location else {
                     unreachable!()
                 };
-                let matched =
-                    service::match_service(routes.as_ref().unwrap(), &mut matcher, stops, shape);
+                let matched = service::match_service(
+                    routes.as_ref().unwrap(),
+                    &mut matcher,
+                    &mut twins,
+                    stops,
+                    shape,
+                );
                 totals[usize::from(matched.matching)] += 1;
                 totals[3] += matched.failed;
                 let offset = occurrence;
@@ -261,7 +268,8 @@ pub fn read(
                                 passage.from,
                                 passage.to,
                                 matched.matching,
-                            ),
+                            )
+                            .shared(passage.share),
                             offset + passage.occurrence,
                         ));
                     }
