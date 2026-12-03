@@ -121,8 +121,9 @@ pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
             _ => {}
         }
     }
-    let truthy = |v: &String| !matches!(v.as_str(), "no" | "false" | "0" | "");
-    if tags.get("office").is_some_and(truthy)
+    // `office=company` and its kin name the firm on its own works' outline (a sugar mill, a tractor plant), so
+    // only a research office says the site is quiet work.
+    if tags.get("office").is_some_and(|v| v == "research")
         || matches!(
             tags.get("amenity").map(String::as_str),
             Some(
@@ -175,7 +176,7 @@ mod tests {
     #[test]
     fn extracted_tags_assign_power_and_office_subtypes_without_overbroad_matches() {
         for extra in [
-            ("office", "company"),
+            ("office", "research"),
             ("amenity", "research_institute"),
             ("healthcare", "hospital"),
             ("military", "office"),
@@ -193,11 +194,15 @@ mod tests {
                 60.0
             );
         }
-        // Military bases, medical laboratories and data centres must not drop to the 60 dB office profile.
+        // Military bases, medical laboratories, data centres and a firm's works named by `office=*` must not drop
+        // to the 60 dB office profile.
         for extra in [
             ("military", "base"),
             ("healthcare", "laboratory"),
             ("telecom", "data_center"),
+            ("office", "company"),
+            ("office", "government"),
+            ("office", "yes"),
         ] {
             let kept = extract_tags(
                 [("landuse", "industrial"), extra].into_iter(),
