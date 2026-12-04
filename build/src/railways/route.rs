@@ -23,6 +23,18 @@ struct Snap {
 /// A trip's shape keeps its legs to the tracks whose middles lie within this distance of it.
 const SHAPE_CORRIDOR_M: f64 = 250.0;
 
+/// A snap's place in a stable order: nearer first, then by its OSM piece, so that equally near
+/// tracks are taken the same way whatever the order of the input rows.
+fn snap_order(network: &Network, a: &Snap, b: &Snap) -> std::cmp::Ordering {
+    let key = |snap: &Snap| {
+        let edge = &network.edges[snap.edge];
+        (edge.way, edge.segment, edge.extent[0].to_bits())
+    };
+    a.distance
+        .total_cmp(&b.distance)
+        .then_with(|| key(a).cmp(&key(b)))
+}
+
 fn for_each_snap(
     network: &Network,
     point: [f64; 2],
@@ -75,11 +87,15 @@ fn snaps(
             ));
             at
         });
-        if snap.distance < components[position].1.distance {
+        let nearest = &components[position].1;
+        if nearest.distance.is_infinite()
+            || snap_order(network, &snap, nearest) == std::cmp::Ordering::Less
+        {
             components[position].1 = snap;
         }
     });
-    all.sort_by(|a, b| a.distance.total_cmp(&b.distance).then(a.edge.cmp(&b.edge)));
+    all.sort_by(|a, b| snap_order(network, a, b));
+    components.sort_by(|a, b| snap_order(network, &a.1, &b.1));
     components
         .into_iter()
         .map(|(component, nearest)| {
@@ -128,7 +144,7 @@ fn collect_snaps(
 ) -> Vec<Snap> {
     let mut out = Vec::new();
     for_each_snap(network, point, allowed, |snap| out.push(snap));
-    out.sort_by(|a, b| a.distance.total_cmp(&b.distance).then(a.edge.cmp(&b.edge)));
+    out.sort_by(|a, b| snap_order(network, a, b));
     out
 }
 
@@ -518,6 +534,37 @@ mod tests {
             corridor_name: String::new(),
             traversal_only: false,
         });
+    }
+
+    /// Two stops midway between two lines of distinct refs 11 m apart walk the same line whatever
+    /// the order of the input rows, where the first edge met took the leg.
+    #[test]
+    fn equally_near_lines_are_taken_whatever_the_row_order() {
+        let walked = |order: [usize; 2]| {
+            let mut net = Network::default();
+            // Each line in 0.005-degree pieces of its own nodes; the two meet nowhere.
+            let lines = [(45.0, 10, "A"), (45.0001, 20, "B")];
+            for index in order {
+                let (latitude, way, reference) = lines[index];
+                let first = net.nodes.len();
+                net.nodes
+                    .extend((0..9).map(|step| [latitude, 3.99 + 0.005 * f64::from(step)]));
+                for step in 0..8 {
+                    push_edge(&mut net, first + step, first + step + 1, way, 0);
+                    let edge = net.edges.last_mut().unwrap();
+                    edge.corridor = reference.into();
+                    edge.segment = step as i16;
+                }
+            }
+            net.index();
+            let mut search = Search::new(net.nodes.len());
+            walk(&net, &mut search, [45.00005, 4.0], [45.00005, 4.02], &[])
+                .expect("a line")
+                .iter()
+                .map(|visit| net.edges[visit.edge].way)
+                .collect::<Vec<i64>>()
+        };
+        assert_eq!(walked([0, 1]), walked([1, 0]));
     }
 
     /// Two stations 550 m apart whose own track is missing from the network: the only route runs
