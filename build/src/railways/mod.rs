@@ -109,6 +109,8 @@ pub fn build(
 }
 
 #[cfg(test)]
+mod conservation_tests;
+#[cfg(test)]
 mod fixture_tests;
 
 #[cfg(test)]

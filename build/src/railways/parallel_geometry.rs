@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 const TOKENLESS_LATERAL_M: f64 = 15.0;
 // A neighbour counts only when the shared run is at least this long, or this fraction of
 // the track's own length, whichever is greater (2026-07-16 review of the retired spread).
-const MIN_OVERLAP_M: f64 = 30.0;
+pub(super) const MIN_OVERLAP_M: f64 = 30.0;
 pub(super) const MIN_OVERLAP_FRACTION: f64 = 0.3;
 const TOKENLESS_HEADING_DEG: f64 = 10.0;
 const SAME_TOKEN_LATERAL_M: f64 = 50.0;

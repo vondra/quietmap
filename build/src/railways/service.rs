@@ -11,6 +11,7 @@ use super::{
 use crate::osm::geometry::wrapped_longitude_delta;
 use std::collections::HashMap;
 
+#[derive(Clone, Copy)]
 pub struct Passage {
     pub square: [u16; 2],
     pub way: i64,
@@ -226,54 +227,71 @@ fn reversal_runs(points: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
     runs
 }
 
-/// Each passage on a running track shared with the line's twin tracks abreast of it. A twin
-/// stretch continuing the last one on the same twin edge extends it, so that the twin tracks are
-/// cut where the walk ends, not at every vertex of the walked track.
+/// Each passage on a running track cut into the pieces its line's twin tracks run abreast of, each
+/// piece and its stretch on every twin carrying the share of the trains each track there carries
+/// (`twin_tracks`). A piece or twin stretch continuing the last one on the same edge with the same
+/// share extends it, so that tracks are cut where the walk or a twin ends, not at every vertex.
 fn shared_among_tracks(
     twins: &mut TwinTracks<'_>,
     network: &Network,
     passages: Vec<Passage>,
 ) -> Vec<Passage> {
     let mut shared: Vec<Passage> = Vec::with_capacity(passages.len());
-    let mut last_on_twin = HashMap::<usize, usize>::new();
-    for mut passage in passages {
+    let mut last_on_edge = HashMap::<usize, usize>::new();
+    let mut extend_or_push = |shared: &mut Vec<Passage>, edge: usize, passage: Passage| {
+        if let Some(last) = last_on_edge
+            .get(&edge)
+            .map(|&index| &mut shared[index])
+            .filter(|last| {
+                last.share == passage.share
+                    && (last.to - passage.from).abs() < 1e-6
+                    && (last.to - last.from) * (passage.to - passage.from) > 0.0
+            })
+        {
+            last.to = passage.to;
+            return;
+        }
+        last_on_edge.insert(edge, shared.len());
+        shared.push(passage);
+    };
+    for passage in passages {
         let Some(&edge) = network.piece_edges.get(&(passage.way, passage.segment)) else {
             shared.push(passage);
             continue;
         };
-        let [start, end] = network.edges[edge].extent;
-        let fraction = |metres: f64| (metres - start) / (end - start);
-        let (share, stretches) = twins.share(edge, fraction(passage.from), fraction(passage.to));
-        passage.share = share;
-        let occurrence = passage.occurrence;
-        shared.push(passage);
-        for stretch in stretches {
-            let twin = &network.edges[stretch.edge];
-            let metres =
-                |fraction: f64| twin.extent[0] + fraction * (twin.extent[1] - twin.extent[0]);
-            let (from, to) = (metres(stretch.from), metres(stretch.to));
-            if let Some(last) = last_on_twin
-                .get(&stretch.edge)
-                .map(|&index| &mut shared[index])
-                .filter(|last| {
-                    last.share == share
-                        && (last.to - from).abs() < 1e-6
-                        && (last.to - last.from) * (to - from) > 0.0
-                })
-            {
-                last.to = to;
-                continue;
+        let walked = &network.edges[edge];
+        let metres_on = |edge: &super::network::Edge, fraction: f64| {
+            edge.extent[0] + fraction * (edge.extent[1] - edge.extent[0])
+        };
+        let fraction =
+            |metres: f64| (metres - walked.extent[0]) / (walked.extent[1] - walked.extent[0]);
+        for piece in twins.share(edge, fraction(passage.from), fraction(passage.to)) {
+            extend_or_push(
+                &mut shared,
+                edge,
+                Passage {
+                    from: metres_on(walked, piece.from),
+                    to: metres_on(walked, piece.to),
+                    share: piece.share,
+                    ..passage
+                },
+            );
+            for stretch in piece.twins {
+                let twin = &network.edges[stretch.edge];
+                extend_or_push(
+                    &mut shared,
+                    stretch.edge,
+                    Passage {
+                        square: twin.square,
+                        way: twin.way,
+                        segment: twin.segment,
+                        from: metres_on(twin, stretch.from),
+                        to: metres_on(twin, stretch.to),
+                        occurrence: passage.occurrence,
+                        share: piece.share,
+                    },
+                );
             }
-            last_on_twin.insert(stretch.edge, shared.len());
-            shared.push(Passage {
-                square: twin.square,
-                way: twin.way,
-                segment: twin.segment,
-                from,
-                to,
-                occurrence,
-                share,
-            });
         }
     }
     shared
