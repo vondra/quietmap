@@ -12,18 +12,20 @@
 // claim does not shrink; a claim's checks before any body; a year's keeping, a ceiling, and files
 // without rows swept.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
+import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import Fastify from 'fastify'
 import compress from '@fastify/compress'
 import rateLimit from '@fastify/rate-limit'
 import { RECORDING_SAMPLES_MAX, pcm16, wavHeader } from '../../../frontend/src/lib/wav.ts'
-import { ANONYMOUS_KEPT_MS, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
+import { ANONYMOUS_BYTES_A_DAY, ANONYMOUS_KEPT_MS, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
 import { accountRoutes } from './account.ts'
 import { mediaRoutes } from './media.ts'
 
@@ -220,8 +222,12 @@ test('a take without an account has no owner, is shown to nobody, and an account
   assert.equal(sent.statusCode, 200)
   assert.deepEqual(sent.json(), { id: id(1), kind: 'sound', ...PLACE, takenAt: TAKEN_AT, bytes: recording.length, durationS: 2 })
   assert.deepEqual(readFileSync(join(anonymous, `${id(1)}.wav`)), recording)
-  // A retry of its bytes answers the take; other bytes under its id are refused.
-  assert.equal((await sendAnonymous(1, recording, { device: 'e'.repeat(32) })).statusCode, 200)
+  // A retry of its bytes from its device answers the take; from another device, or with other bytes,
+  // it is refused, and nothing of the take is said.
+  assert.equal((await sendAnonymous(1, recording)).statusCode, 200)
+  const elsewhere = await sendAnonymous(1, recording, { device: 'e'.repeat(32) })
+  assert.equal(elsewhere.statusCode, 409)
+  assert.deepEqual(Object.keys(elsewhere.json()), ['error'])
   assert.equal((await sendAnonymous(1, wav(2, 0.5))).statusCode, 409)
 
   const owner = signIn('owner@example.org')
@@ -241,20 +247,19 @@ test('a take without an account has no owner, is shown to nobody, and an account
   assert.deepEqual(readdirSync(anonymous), [])
 })
 
-test('one id is one take, sent without an account or with one, whichever came first', async (t) => {
+test('one id is one take, owned only by its account or claimed by its own device', async (t) => {
   const { app, store, signIn, upload, sendAnonymous, claim } = await server(t)
   const owner = signIn('owner@example.org')
   const recording = wav(1)
-  // Sent without an account, its answer lost, then sent again by its account: the account owns it.
+  // Sent without an account, then by an account, the same bytes: the account does not take it; its device's claim does.
   assert.equal((await sendAnonymous(1, recording)).statusCode, 200)
-  assert.equal((await upload(owner, 1, recording)).statusCode, 200)
-  assert.deepEqual((await claim(owner)).json(), { claimed: 0, left: 0 })
+  assert.equal((await upload(owner, 1, recording)).statusCode, 409)
+  assert.deepEqual((await claim(owner)).json(), { claimed: 1, left: 0 })
   const listed = await app.inject({ url: `/api/media?lat=${PLACE.lat}&lng=${PLACE.lng}`, headers: { cookie: owner.cookie } })
   assert.deepEqual(listed.json().items.map((item: { id: string }) => item.id), [id(1)])
-  // Sent by an account, then again without one: the same take; other bytes are refused either way.
+  // Sent by an account, then without one: refused, whatever the bytes.
   assert.equal((await upload(owner, 2, recording)).statusCode, 200)
-  assert.equal((await sendAnonymous(2, recording)).statusCode, 200)
-  assert.equal((await sendAnonymous(2, wav(1, 0.5))).statusCode, 409)
+  assert.equal((await sendAnonymous(2, recording)).statusCode, 409)
   assert.equal((await sendAnonymous(3, recording, { device: 'e'.repeat(32) })).statusCode, 200)
   assert.equal((await upload(owner, 3, wav(1, 0.5))).statusCode, 409)
   // A claim takes what the account's room takes, and says what is left.
@@ -369,4 +374,64 @@ test("a database from before takes without an account keeps its items, their own
   assert.deepEqual(store.mediaNear(1, PLACE).map(item => item.id), [id(1)])
   assert.equal(store.mediaFile(1, id(1))?.directory, join(`${database}-media`, '1'))
   assert.deepEqual(store.claimAnonymousTakes(1, DEVICE), { claimed: 0, left: 0 })
+})
+
+test('takes without an account are read four at a time across the server, and one the day, the pool or the disk refuses is not read at all', async (t) => {
+  const { app, store } = await server(t)
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  const { port } = app.server.address() as AddressInfo
+  const open: ClientRequest[] = []
+  t.after(() => { for (const request of open) request.destroy() })
+  /** A take whose body is begun and never ended: one admitted waits for the rest; one refused is answered. */
+  const begin = (k: number, length: number) => new Promise<IncomingMessage>(resolve => {
+    const request = httpRequest({ host: '127.0.0.1', port, method: 'PUT', path: `/api/media/anonymous/${id(k)}`, agent: false, headers: {
+      origin: ORIGIN, 'content-type': 'audio/wav', 'content-length': String(length), 'x-quietmap-device': id(500 + k), 'x-quietmap-media': pointAndTime(),
+    } }, response => {
+      response.resume()
+      resolve(response)
+    })
+    request.on('error', () => {})
+    request.write(Buffer.alloc(10))
+    open.push(request)
+  })
+  for (let k = 0; k < 4; k++) void begin(k, 1000)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const busy = await begin(9, 1000)
+  assert.equal(busy.statusCode, 503)
+  assert.ok(Number(busy.headers['retry-after']) > 0)
+  for (const request of open.splice(0)) request.destroy()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  // The day's bytes almost spent: a take whose length passes them is refused before its body.
+  store.addAnonymousTake(id(700), { id: id(800), ...PLACE, takenAt: TAKEN_AT, durationS: 1 }, wav(1), Date.now())
+  const spent = await begin(10, ANONYMOUS_BYTES_A_DAY)
+  assert.equal(spent.statusCode, 429)
+  assert.ok(Number(spent.headers['retry-after']) > 86_000)
+  // With the readers gone, one is read again: its whole body, not a recording, is refused as such.
+  const free = await begin(11, 10)
+  assert.equal(free.statusCode, 400)
+  // The server closes once no request is left open.
+  for (const request of open.splice(0)) request.destroy()
+})
+
+test("a take's room on the disk is judged once, before its file is written", async (t) => {
+  const recording = wav(400, 0.25, 48_000)
+  const directory = await mkdtemp(join(tmpdir(), 'qm-media-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const disk = statfsSync(directory)
+  // Room for the take once, not twice: a floor half a take under what is free.
+  const store = new AccountStore(join(directory, 'accounts.sqlite'), { diskFreeMinBytes: disk.bavail * disk.bsize - 1.5 * recording.length })
+  t.after(() => store.close())
+  const take = store.addAnonymousTake(DEVICE, { id: id(1), ...PLACE, takenAt: TAKEN_AT, durationS: 400 }, recording, Date.now())
+  assert.equal(typeof take, 'object', String(take))
+})
+
+test("an expired take's file that cannot be removed stops neither the expiry nor the others'", async (t) => {
+  const { store, anonymous } = await server(t)
+  const old = Date.now() - ANONYMOUS_KEPT_MS - 1000
+  for (const k of [1, 2]) store.addAnonymousTake(DEVICE, { id: id(k), ...PLACE, takenAt: TAKEN_AT, durationS: 1 }, wav(1), old)
+  // A directory with something in it where the first file was: removing it as a file fails.
+  await rm(join(anonymous, `${id(1)}.wav`), { force: true })
+  mkdirSync(join(anonymous, `${id(1)}.wav`, 'inside'), { recursive: true })
+  assert.doesNotThrow(() => store.forgetEnded(Date.now()))
+  assert.equal(existsSync(join(anonymous, `${id(2)}.wav`)), false)
 })

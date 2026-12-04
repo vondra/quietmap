@@ -7,7 +7,7 @@
 // until the account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Camera, CircleStop, Clock, Image as ImageIcon, LoaderCircle, Mic, Play, X } from 'lucide-react'
-import { mediaUrl, withoutAccountNoteDue } from '../lib/media'
+import { mediaUrl, toldWithoutAccount, withoutAccountNoteDue } from '../lib/media'
 import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
 import { BUTTON, ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
@@ -57,10 +57,14 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
   )
 }
 
-/** How to hold the phone, said before a take, which lasts `length`; signed out, once before the first
- *  take, where it goes and for how long, or, in a browser that keeps nothing, that it cannot be claimed. */
+/** How to hold the phone, said before a take, which lasts `length`; not signed in (or not known yet),
+ *  once, where a take without an account goes and for how long, or, in a browser that keeps nothing, that
+ *  it cannot be claimed: told once shown. */
 export function HowToRecord({ length, signedOut }: { length: string, signedOut: boolean }) {
-  const due = signedOut ? withoutAccountNoteDue() : null
+  const [due] = useState(() => signedOut ? withoutAccountNoteDue() : null)
+  useEffect(() => {
+    if (due) toldWithoutAccount()
+  }, [due])
   return (
     <>
       <p className="text-foreground">
@@ -101,11 +105,13 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
   }, [opened])
   const { place, recording } = shown
   if (!place) return null
-  const pending = shown.pending.filter(upload => upload.account === shown.account && samePlace(upload, place))
+  // The account's, and those this browser takes without one, which the account claims.
+  const pending = shown.pending.filter(upload => (upload.account === shown.account || upload.account === null) && samePlace(upload, place))
   const items = shown.items ?? []
   const sentWithoutAccount = shown.sentWithoutAccount && !shown.account
   const unclaimed = shown.account ? shown.unclaimed : 0
-  if (!shown.asking && !recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount && !unclaimed) return null
+  const claimFailed = Boolean(shown.account) && shown.claimFailed
+  if (!shown.asking && !recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount && !unclaimed && !claimFailed) return null
   const upload = pending.find(each => each.id === opened?.id)
   const item = upload ? undefined : items.find(each => each.id === opened?.id)
   const close = () => {
@@ -130,7 +136,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
       {shown.asking && (
         <div className="flex flex-col gap-2">
-          <HowToRecord length="It records until you press Stop" signedOut={shown.account === null} />
+          <HowToRecord length="It records until you press Stop" signedOut={typeof shown.account !== 'string'} />
           <div className="flex justify-end gap-2">
             <button className={BUTTON} onClick={() => media.ask(false)}>Cancel</button>
             <button className={PRIMARY_BUTTON} onClick={() => media.record()}>OK, record</button>
@@ -175,6 +181,11 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
             </button>
           ))}
         </div>
+      )}
+      {claimFailed && (
+        <p role="alert" className="text-xs text-destructive">
+          The recordings this phone sent without an account could not be added to your account yet. The map tries again.
+        </p>
       )}
       {unclaimed > 0 && (
         <p role="alert" className="text-xs text-destructive">

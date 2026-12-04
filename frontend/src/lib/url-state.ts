@@ -60,7 +60,7 @@ function number(raw: string | null | undefined, fallback: number, min: number, m
   const n = raw == null || raw.trim() === '' ? NaN : Number(raw)
   return Number.isFinite(n) && n >= min && n <= max ? n : fallback
 }
-function position(raw: string | null): Position | null {
+export function position(raw: string | null): Position | null {
   const parts = raw?.split(',')
   if (parts?.length !== 2) return null
   const lat = number(parts[0], NaN, -85.051129, 85.051129), lng = number(parts[1], NaN, -Infinity, Infinity)

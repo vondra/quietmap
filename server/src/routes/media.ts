@@ -30,6 +30,9 @@ const ANONYMOUS_TAKES_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 10, timeW
   statusCode: 429, error: 'Too many recordings without an account from this connection this hour. Sign in to send more, or try again in an hour.',
 }) } } }
 const CLAIMS_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 30, timeWindow: HOUR_MS } } }
+/** Takes without an account read at once across the server, each up to its body's most in memory. */
+const ANONYMOUS_IN_FLIGHT_MAX = 4
+const ANONYMOUS_BUSY_RETRY_S = 10
 /** The browser's random id its takes without an account carry (frontend/src/lib/media.ts). */
 const DEVICE_HEADER = 'x-quietmap-device'
 const DAY_MS = 86_400_000
@@ -98,8 +101,19 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     if (typeof device === 'string' && ID.test(device)) return device
     return void reply.status(400).send({ error: `${DEVICE_HEADER} must be 32 hex digits` }), null
   }
-  /** A take without an account's headers, all checked before its body is read: its device, point and
-   *  time, else null with the answer sent. */
+  /** A refusal of a take without an account sent, with when it may come again; null when there is none. */
+  const refusedAnonymous = (reply: FastifyReply, refusal: ReturnType<Accounts['store']['admitAnonymousTake']> | 'taken', now: number) => {
+    if (refusal === null) return null
+    if (refusal === 'taken') return reply.status(409).send({ error: 'Another recording has this id' })
+    if (refusal === 'kept full') return reply.status(507).send({ error: 'The map keeps no more recordings without an account now. Sign in to send yours.' })
+    if (refusal === 'disk full') return reply.status(507).send({ error: 'The map has no room for it now. Try again later.' })
+    reply.header('Retry-After', String(Math.max(1, Math.ceil((refusal.reopensAt - now) / 1000))))
+    return reply.status(429).send({ error: refusal.limit === 'device'
+      ? 'This phone sent its recordings without an account for today. Sign in to send more, or try tomorrow.'
+      : 'The map takes no more recordings without an account today. Sign in to send yours, or try tomorrow.' })
+  }
+  /** A take without an account's headers, all checked before its body is read: its device, point, time
+   *  and length, else null with the answer sent. */
   const anonymousHeaders = (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
     if (!checked(accounts, request, reply, { change: true })) return null
     if (request.headers['content-type'] !== MEDIA_KINDS.sound.mime) return void reply.status(415).send({ error: 'A take without an account is a recording' }), null
@@ -108,14 +122,34 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     if (!device) return null
     const about = parseAbout(request.headers[ABOUT_HEADER], Date.now(), true)
     if (typeof about === 'string') return void reply.status(400).send({ error: about }), null
-    return { device, about }
+    const bytes = Number(request.headers['content-length'])
+    if (!Number.isInteger(bytes) || bytes <= 0) return void reply.status(411).send({ error: 'A take without an account says its length' }), null
+    return { device, about, bytes }
+  }
+  // The takes without an account being read now: a body is read only once one is admitted, within the
+  // day's limits, the bytes kept and the disk, as its length says.
+  let anonymousInFlight = 0
+  const admitted = new WeakSet<FastifyRequest>()
+  const leave = async (request: FastifyRequest) => {
+    if (admitted.delete(request)) anonymousInFlight--
   }
 
   app.put<{ Params: { id: string } }>('/api/media/anonymous/:id', {
     ...ANONYMOUS_TAKES_A_CLIENT_AN_HOUR,
     onRequest: async (request, reply) => {
-      if (!anonymousHeaders(request, reply)) return reply
+      const headers = anonymousHeaders(request, reply)
+      if (!headers) return reply
+      const now = Date.now()
+      if (refusedAnonymous(reply, accounts!.store.admitAnonymousTake(headers.device, headers.bytes, now), now)) return reply
+      if (anonymousInFlight >= ANONYMOUS_IN_FLIGHT_MAX) {
+        reply.header('Retry-After', String(ANONYMOUS_BUSY_RETRY_S))
+        return reply.status(503).send({ error: 'The map is taking other recordings now. Yours goes again in a moment.' })
+      }
+      anonymousInFlight++
+      admitted.add(request)
     },
+    onResponse: leave,
+    onRequestAbort: leave,
   }, async (request, reply) => {
     const headers = anonymousHeaders(request, reply)
     if (!headers) return
@@ -125,16 +159,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     if (sound.durationS > RECORDING_SECONDS_MAX) return reply.status(400).send({ error: `A take is at most ${RECORDING_SECONDS_MAX / 60} minutes` })
     const now = Date.now()
     const take = accounts!.store.addAnonymousTake(headers.device, { id: request.params.id, ...headers.about.at, takenAt: headers.about.takenAt, durationS: sound.durationS }, body, now)
-    if (take === 'taken') return reply.status(409).send({ error: 'Another recording has this id' })
-    if (take === 'kept full') return reply.status(507).send({ error: 'The map keeps no more recordings without an account now. Sign in to send yours.' })
-    if (take === 'disk full') return reply.status(507).send({ error: 'The map has no room for it now. Try again later.' })
-    if ('limit' in take) {
-      reply.header('Retry-After', String(Math.max(1, Math.ceil((take.reopensAt - now) / 1000))))
-      return reply.status(429).send({ error: take.limit === 'device'
-        ? 'This phone sent its recordings without an account for today. Sign in to send more, or try tomorrow.'
-        : 'The map takes no more recordings without an account today. Sign in to send yours, or try tomorrow.' })
-    }
-    return take
+    return typeof take === 'object' && !('limit' in take) ? take : refusedAnonymous(reply, take, now)
   })
 
   app.post('/api/media/claim', {

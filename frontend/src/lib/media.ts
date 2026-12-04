@@ -21,8 +21,13 @@ export interface MediaItem {
 
 /** A recording or a photo on its way to the account it was made for. */
 export interface Upload extends Omit<MediaItem, 'bytes'> {
-  /** null: recorded signed out, sent without an account. */
-  account: string | null
+  /** null: recorded signed out, sent without an account under `device`; undefined: recorded before the
+   *  page knew whether the visitor was signed in, which decides as it learns. */
+  account: string | null | undefined
+  /** The browser's random id a take without an account goes under, kept with it. */
+  device?: string
+  /** Not sent again before this time (the page's clock, ms), as the server asked. */
+  notBefore?: number
   body: Blob
   /** What the server keeps beside it, for levels computed later: the browser, the microphone, the
    *  processing the browser reports. */
@@ -33,17 +38,44 @@ export const newMediaId = () => Array.from(crypto.getRandomValues(new Uint8Array
 
 const DEVICE_KEY = 'quietmap.device'
 const TOLD_KEY = 'quietmap.told-without-account'
-/** This browser's random id, made with its first take sent without an account; null before one was. */
-function deviceId(make: boolean): string | null {
+/** This browser's random id, made once: under a lock where the browser has them, so that two tabs
+ *  make one, else as the page starts; without storage, the page's own, which nothing can claim. */
+let device: string | null = null
+function deviceOrMade(): string {
   try {
     const kept = localStorage.getItem(DEVICE_KEY)
-    if (kept || !make) return kept
+    if (kept) return kept
     const made = newMediaId()
     localStorage.setItem(DEVICE_KEY, made)
     return made
   } catch {
-    // Without storage the takes still go; no account can claim them, which the page says.
-    return make ? newMediaId() : null
+    return newMediaId()
+  }
+}
+if (typeof navigator !== 'undefined' && navigator.locks) {
+  void navigator.locks.request(DEVICE_KEY, () => { device = deviceOrMade() })
+} else {
+  device = deviceOrMade()
+}
+/** The browser's id a take without an account is kept and sent under. */
+export const deviceId = () => device ??= deviceOrMade()
+
+const TOOK_KEY = 'quietmap.took-without-account'
+let took = false
+/** This browser took without an account: an account signed in here then claims, and only then. */
+export function tookWithoutAccount() {
+  took = true
+  try {
+    localStorage.setItem(TOOK_KEY, '1')
+  } catch {
+    // The page remembers it for its own life.
+  }
+}
+function hasTakenWithoutAccount(): boolean {
+  try {
+    return took || localStorage.getItem(TOOK_KEY) !== null
+  } catch {
+    return took
   }
 }
 
@@ -87,12 +119,13 @@ export interface NotKept {
 
 /** Keeps `upload` with its account, or without one, until `signal` aborts it: the item kept, else why
  *  not. A take without an account carries nothing written: no details. */
-export async function uploadMedia({ account, body, details, id, lat, lng, takenAt }: Upload, signal: AbortSignal): Promise<MediaItem | NotKept> {
+export async function uploadMedia(upload: Upload, signal: AbortSignal): Promise<MediaItem | NotKept> {
+  const { account, body, details, id, lat, lng, takenAt } = upload
   const response = await fetch(account ? mediaUrl(id) : `/api/media/anonymous/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': body.type,
-      ...(account ? { 'X-Quietmap-Account': account } : { 'X-Quietmap-Device': deviceId(true)! }),
+      ...(account ? { 'X-Quietmap-Account': account } : { 'X-Quietmap-Device': upload.device ?? deviceId() }),
       'X-Quietmap-Media': encodeURIComponent(JSON.stringify(account ? { lat, lng, takenAt, details } : { lat, lng, takenAt })),
     },
     body,
@@ -115,9 +148,8 @@ export async function uploadMedia({ account, body, details, id, lat, lng, takenA
 /** The takes this browser sent without an account become `account`'s items, as many as its room takes:
  *  how many did and how many are left; none when it sent none, null when the map was not reached. */
 export async function claimAnonymousTakes(account: string): Promise<{ claimed: number, left: number } | null> {
-  const device = deviceId(false)
-  if (!device) return { claimed: 0, left: 0 }
-  const response = await fetch('/api/media/claim', { method: 'POST', headers: { 'X-Quietmap-Account': account, 'X-Quietmap-Device': device } }).catch(() => null)
+  if (!hasTakenWithoutAccount()) return { claimed: 0, left: 0 }
+  const response = await fetch('/api/media/claim', { method: 'POST', headers: { 'X-Quietmap-Account': account, 'X-Quietmap-Device': deviceId() } }).catch(() => null)
   if (!response?.ok) return null
   return (await response.json().catch(() => null)) as { claimed: number, left: number } | null
 }

@@ -124,6 +124,26 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) {
       await page.screenshot(shot(`start-${name}`))
     })
 
+    test('a place in the address that does not parse does not stop the start', async ({ page }) => {
+      await signedInMap(page, { signedIn: false })
+      await page.goto(`${START}#d=not,a-place`)
+      await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+    })
+
+    test.describe('with the camera flying', () => {
+      test.use({ contextOptions: { reducedMotion: 'no-preference' } })
+
+      test('Record here closed while the map flies to the phone opens nothing', async ({ page }) => {
+        await signedInMap(page, { signedIn: false })
+        await page.goto(START)
+        const here = page.getByTestId('record-here')
+        await expect(here).toContainText('Finding where you stand')
+        await here.getByRole('button', { name: 'Close' }).tap()
+        await page.waitForTimeout(2500)
+        expect(await popupRequests(page)).toEqual([])
+      })
+    })
+
     test('a place the address names is the one it opens, not where the phone stands', async ({ page }) => {
       await signedInMap(page, { signedIn: false })
       const named = { lat: POINT.lat + 0.002, lng: POINT.lng }

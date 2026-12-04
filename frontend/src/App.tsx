@@ -23,6 +23,7 @@ import { setDocumentTitle } from './utils/page-title'
 import AccountButton from './components/AccountButton'
 import PlaceMedia, { MediaButtons } from './components/PlaceMedia'
 import RecordHere from './components/RecordHere'
+import { recordHere } from './lib/record-here'
 import { entryOpeningAt, historyPoint, levelsAt, nearestPlace, samePlace, titleAt } from './lib/place-rules'
 import { usePlaces } from './hooks/usePlaces'
 import { createMediaKeeper } from './lib/media-keeper'
@@ -95,7 +96,7 @@ export default function App() {
   // The history of places opened, in its order, and the names given places: this browser's, or the
   // signed-in visitor's account's.
   const {
-    account, recent: recentPlaces, titles: placeTitles, notSaved, open: countOpening, answered, nameLate, forget: forgetPlace,
+    account, sessionKnown, recent: recentPlaces, titles: placeTitles, notSaved, open: countOpening, answered, nameLate, forget: forgetPlace,
     rename, signOut, deleteAccount,
   } = usePlaces()
   const highlightedSource = highlighted?.startsWith('source:')
@@ -181,13 +182,13 @@ export default function App() {
   }, [detailPosition, countOpening])
   // The visitor's recordings and photos of the open place, nothing sent before the session is known.
   const [media] = useState(() => createMediaKeeper(startRecording))
-  useEffect(() => media.open(account === 'unknown' ? undefined : isSignedIn(account) ? account.email : null, detailPosition), [media, account, detailPosition])
+  useEffect(() => media.open(!sessionKnown ? undefined : isSignedIn(account) ? account.email : null, detailPosition), [media, account, sessionKnown, detailPosition])
   // The keeper outlives the page's components: a take still running when the page fails to draw
   // (AppErrorBoundary) ends then, and its write into the browser starts before the message is drawn
   // (a layout effect's cleanup runs within the commit), so the message's Reload waits for it.
   useLayoutEffect(() => () => media.stopRecording(), [media])
   // The page opened to record where the visitor stands opens the place there as a search's result.
-  const openWhereStanding = useCallback((at: Position) => setSelectedLocation({ lat: at.lat, lon: at.lng, zoom: SEARCH_FLIGHT_ZOOM }), [])
+  const openWhereStanding = useCallback((at: Position) => setSelectedLocation({ lat: at.lat, lon: at.lng, zoom: SEARCH_FLIGHT_ZOOM, stillWanted: () => recordHere.state().wanted }), [])
 
   const detailTotalLden = noiseDetailData?.total_lden ?? null
   useEffect(() => {

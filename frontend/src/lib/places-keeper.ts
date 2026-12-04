@@ -22,9 +22,15 @@ interface Places {
 
 export interface Shown extends Places {
   account: AccountState
+  /** The server said who is signed in; until then, after a failed answer too, it is asked again, and
+   *  what decides on the session (a take's way) waits. */
+  sessionKnown: boolean
   /** The server did not take the last change. */
   notSaved: boolean
 }
+
+/** The pauses before the session is asked again after its 1st, 2nd, 3rd and each later failure. */
+const SESSION_AGAIN_MS = [5_000, 15_000, 60_000, 300_000]
 
 /** A change of the recent places, or a place's name given or taken back. */
 type Change = { recent: (recent: RecentPlace[], titles: PlaceTitle[]) => RecentPlace[] } | { at: Point, anchor?: Point, title: string | null, updatedAt: number }
@@ -42,7 +48,9 @@ function applied<T extends Places>(places: T, change: Change): T {
 }
 
 export function createPlacesKeeper() {
-  let shown: Shown = { account: 'unknown', ...loadBrowserPlaces(), notSaved: false }
+  let shown: Shown = { account: 'unknown', sessionKnown: false, ...loadBrowserPlaces(), notSaved: false }
+  let sessionFailures = 0
+  let sessionAgain: ReturnType<typeof setTimeout> | undefined
   const listeners = new Set<() => void>()
   const show = (next: Partial<Shown>) => {
     shown = { ...shown, ...next }
@@ -82,10 +90,17 @@ export function createPlacesKeeper() {
   const refresh = () => enqueue(async () => {
     const answer = await fetchAccount()
     const was = shown.account
+    clearTimeout(sessionAgain)
     if (answer === undefined) {
-      // Not known at the start: the places stay this browser's for this visit.
+      // Not known at the start: the places stay this browser's meanwhile, and the session is asked again.
       if (was === 'unknown') keepInBrowser(null)
-    } else if (answer === null || answer === 'unavailable') {
+      if (!shown.sessionKnown) sessionAgain = setTimeout(() => void refresh(), SESSION_AGAIN_MS[Math.min(sessionFailures++, SESSION_AGAIN_MS.length - 1)])
+      return
+    }
+    sessionFailures = 0
+    // Told with the account the answer brings, in one change: never known with the account before it.
+    shown = { ...shown, sessionKnown: true }
+    if (answer === null || answer === 'unavailable') {
       keepInBrowser(answer)
     } else {
       // Changes held at the start go to the account; another account's not yet sent are dropped.

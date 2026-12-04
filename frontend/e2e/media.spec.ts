@@ -320,21 +320,23 @@ test.describe('signed out, the session, the claims and the limits', () => {
   }
   const keep = (route: Route, take: SentWithoutAccount) => json(route, { id: take.id, kind: 'sound', ...take.about, bytes: take.body.length, durationS: 1 })
 
-  test('nothing is sent before the session answers: a take left by a signed-out page goes to the account', async ({ page }) => {
-    const { sent, anonymous, answerAnonymous, signIn, holdMe } = await signedInMap(page, { signedIn: false })
+  test('nothing is sent before the session answers: a take left by a signed-out page then goes by its own route and is claimed', async ({ page }) => {
+    const { sent, anonymous, claims, answerAnonymous, signIn, holdMe } = await signedInMap(page, { signedIn: false })
     answerAnonymous(route => route.fulfill({ status: 503 }))
     await openPoint(page)
     await recordASecond(page)
     await expect.poll(() => anonymous.length).toBe(1)
     signIn()
+    answerAnonymous(keep)
     const release = holdMe()
     await page.reload()
     await expect(page.getByTestId('open-place')).toBeVisible()
     await page.waitForTimeout(1000)
     expect(anonymous).toHaveLength(1)
     release()
-    await expect.poll(() => sent.length).toBe(1)
-    expect(anonymous).toHaveLength(1)
+    await expect.poll(() => anonymous.length).toBe(2)
+    await expect.poll(() => claims.length).toBeGreaterThan(0)
+    expect(sent).toHaveLength(0)
   })
 
   test('a take without an account that lands after the sign-in is claimed again', async ({ page }) => {
@@ -405,6 +407,100 @@ test.describe('signed out, the session, the claims and the limits', () => {
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
     await expect(media.getByRole('button', { name: 'OK, record' })).toBeVisible()
     await expect(note).toHaveCount(0)
+  })
+
+  test('a session the map could not tell is asked again, and a take waits for it, then goes its way', async ({ page }) => {
+    const { sent, anonymous } = await signedInMap(page, { signedIn: false })
+    let asked = 0
+    await page.route('**/api/me', route => ++asked === 1 ? route.fulfill({ status: 500 }) : json(route, { email: ACCOUNT, titles: [], recent: [] }))
+    await page.clock.install()
+    await openPoint(page)
+    await recordASecond(page)
+    await page.waitForTimeout(1000)
+    expect(anonymous).toHaveLength(0)
+    expect(sent).toHaveLength(0)
+    await page.clock.fastForward(6_000)
+    await expect.poll(() => sent.length).toBe(1)
+    expect(anonymous).toHaveLength(0)
+  })
+
+  test('the note shows while the session is not known yet, and once shown it is told', async ({ page }) => {
+    const { holdMe } = await signedInMap(page, { signedIn: false })
+    const release = holdMe()
+    await openPoint(page)
+    const media = page.getByTestId('place-media')
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
+    await expect(media.getByTestId('without-account-note')).toBeVisible()
+    release()
+    await media.getByRole('button', { name: 'Cancel' }).tap()
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
+    await expect(media.getByRole('button', { name: 'OK, record' })).toBeVisible()
+    await expect(media.getByTestId('without-account-note')).toHaveCount(0)
+  })
+
+  test('a take without an account that fails after the sign-in is sent again by its own route, then claimed', async ({ page }) => {
+    const { anonymous, claims, answerAnonymous, signIn } = await signedInMap(page, { signedIn: false })
+    let fail!: () => void
+    const failing = new Promise<void>(resolve => { fail = resolve })
+    answerAnonymous(async (route, take) => {
+      if (anonymous.length > 1) return keep(route, take)
+      await failing
+      return route.fulfill({ status: 503, headers: { 'Retry-After': '1' } })
+    })
+    await openPoint(page)
+    await recordASecond(page)
+    await expect.poll(() => anonymous.length).toBe(1)
+    signIn()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect.poll(() => claims.length).toBe(1)
+    fail()
+    await expect.poll(() => anonymous.length).toBe(2)
+    expect(anonymous[1].device).toBe(anonymous[0].device)
+    await expect.poll(() => claims.length).toBe(2)
+  })
+
+  test('a claim that fails is said and asked again', async ({ page }) => {
+    const { anonymous, claims, answerClaim, signIn } = await signedInMap(page, { signedIn: false })
+    await page.clock.install()
+    await openPoint(page)
+    await recordASecond(page)
+    await expect.poll(() => anonymous.length).toBe(1)
+    answerClaim(route => route.fulfill({ status: 500 }))
+    signIn()
+    await page.reload()
+    const media = page.getByTestId('place-media')
+    await expect(media).toContainText('could not be added to your account yet')
+    answerClaim(route => json(route, { claimed: 1, left: 0 }))
+    await page.clock.fastForward(31_000)
+    await expect.poll(() => claims.length).toBe(2)
+    await expect(page.getByText('could not be added to your account yet')).toHaveCount(0)
+  })
+
+  test("a limit's reopening the server gave is kept through a reload", async ({ page }) => {
+    const { anonymous, answerAnonymous } = await signedInMap(page, { signedIn: false })
+    answerAnonymous(route => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'Retry-After': '3600' },
+      body: JSON.stringify({ error: 'This phone sent its recordings without an account for today. Sign in to send more, or try tomorrow.' }) }))
+    await openPoint(page)
+    await recordASecond(page)
+    await expect.poll(() => anonymous.length).toBe(1)
+    await page.waitForTimeout(500)
+    await page.reload()
+    await expect(page.getByTestId('open-place')).toBeVisible()
+    await page.waitForTimeout(1500)
+    expect(anonymous).toHaveLength(1)
+  })
+
+  test('a take keeps the id it was made with, whatever the browser holds later', async ({ page }) => {
+    const { anonymous, answerAnonymous } = await signedInMap(page, { signedIn: false })
+    answerAnonymous(route => route.fulfill({ status: 503 }))
+    await openPoint(page)
+    await recordASecond(page)
+    await expect.poll(() => anonymous.length).toBe(1)
+    await page.evaluate(() => localStorage.removeItem('quietmap.device'))
+    answerAnonymous(keep)
+    await page.reload()
+    await expect.poll(() => anonymous.length).toBe(2)
+    expect(anonymous[1].device).toBe(anonymous[0].device)
   })
 
   test('a browser that keeps nothing is told its take without an account cannot be claimed later', async ({ page }) => {
