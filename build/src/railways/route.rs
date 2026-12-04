@@ -526,11 +526,12 @@ pub fn walk(
         }
     }
     // No route over the stops' own lines fits: the cheapest from any passenger track passing
-    // each stop, where another line's track nearest a stop's point held the leg to its own
-    // network (Berlin Hbf's north-south tunnel under the Stadtbahn sent the trains to Zoo 10.1 km
-    // round the Ringbahn, Varese's Ferrovienord track 28 m off the stop those of the state line's
-    // platform 67 m off; once trimmed under the bound and drawn there, then refused; review of
-    // 2026-12-04).
+    // each stop, within the bound. A refused leg leaves its track at the prior, the larger
+    // error, and where another line's track lies nearest a stop's point the train runs on the
+    // line beside it: Berlin Hbf's north-south tunnel under the Stadtbahn sent the trains to Zoo
+    // 10.1 km round the Ringbahn, Varese's Ferrovienord track 28 m off the stop those of the
+    // state line's platform 67 m off; once trimmed under the bound and drawn there, then
+    // refused (review of 2026-12-04, the rule decided by the coordinator).
     let starts = snaps(network, from, &corridor, true);
     let ends = snaps(network, to, &corridor, true);
     for (start, end) in shared_components(network, &starts, &ends) {
