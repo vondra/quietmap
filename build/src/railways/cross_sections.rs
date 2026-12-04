@@ -3,7 +3,7 @@
 //! of each other and cut wherever their set changes, so every track of a cross-section counts the
 //! same set and a line's count shared over it sums to the line's count.
 use super::parallel_geometry::{LineTags, beside_m, foot_fraction, line_gate};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 /// Cuts closer together than this along a track are one.
 const CUT_TOLERANCE_M: f64 = 0.5;
@@ -79,11 +79,60 @@ fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
         .collect()
 }
 
-/// The fractions of each segment where the set of tracks abreast of it changes: where a track
-/// beside it begins or ends, and where one beside a track beside it does, carried from track to
-/// track until no new cut appears (a third track beside the second cuts the first there too).
+/// The tracks of `index`'s cross-section at `fraction` of it: itself and every track reached from
+/// it through tracks abreast of each other, one segment a physical track (`physical_tracks`, each
+/// way along the segment, so a hairpin's two arms count twice), each found at the point `fraction`
+/// maps to; the segments, and the physical tracks with their way along `index`.
+fn section_at(
+    segments: &[Option<LineSegment>],
+    besides: &[Vec<Beside>],
+    physical: &[usize],
+    index: usize,
+    fraction: f64,
+) -> (Vec<usize>, Vec<(usize, bool)>) {
+    let Some(own) = segments[index].as_ref() else {
+        return (vec![index], Vec::new());
+    };
+    let direction = |segment: &LineSegment| {
+        let [a, b] = segment.ends;
+        [b[0] - a[0], b[1] - a[1]]
+    };
+    let heading = direction(own);
+    let track = |at: usize| {
+        let along = direction(segments[at].as_ref().unwrap());
+        (
+            physical[at],
+            along[0] * heading[0] + along[1] * heading[1] >= 0.0,
+        )
+    };
+    let mut members = vec![index];
+    let mut seen = vec![track(index)];
+    let mut queue = VecDeque::from([(index, fraction)]);
+    while let Some((at, fraction)) = queue.pop_front() {
+        for beside in &besides[at] {
+            if fraction < beside.range[0] || fraction > beside.range[1] {
+                continue;
+            }
+            let key = track(beside.other);
+            if !seen.contains(&key) {
+                seen.push(key);
+                members.push(beside.other);
+                queue.push_back((beside.other, foot_fraction(beside.map, fraction)));
+            }
+        }
+    }
+    members[1..].sort_unstable();
+    seen.sort_unstable();
+    (members, seen)
+}
+
+/// The fractions of each segment where the set of its line's physical tracks abreast changes:
+/// where a track beside it, or beside a track beside it, begins or ends. The candidates, the ends
+/// of every stretch beside a segment carried from track to track until none is new, are kept only
+/// where the set differs on their two sides, so a twin's way split or a cut adds no row.
 pub(super) fn partition_cuts(segments: &[Option<LineSegment>]) -> Vec<Vec<f64>> {
     let besides = besides(segments);
+    let physical = physical_tracks(segments);
     let tolerance: Vec<f64> = segments
         .iter()
         .map(|segment| {
@@ -129,7 +178,12 @@ pub(super) fn partition_cuts(segments: &[Option<LineSegment>]) -> Vec<Vec<f64>> 
             break;
         }
     }
-    for list in &mut cuts {
+    for (index, list) in cuts.iter_mut().enumerate() {
+        let half = 0.5 * tolerance[index];
+        list.retain(|&cut| {
+            section_at(segments, &besides, &physical, index, cut - half).1
+                != section_at(segments, &besides, &physical, index, cut + half).1
+        });
         list.sort_by(f64::total_cmp);
     }
     cuts
@@ -165,46 +219,11 @@ fn physical_tracks(segments: &[Option<LineSegment>]) -> Vec<usize> {
         .collect()
 }
 
-/// Each segment's cross-section at its middle: itself and every track reached from it through
-/// tracks abreast of each other, one segment a physical track (`physical_tracks`, each way along
-/// the segment, so a hairpin's two arms count twice), each found at the point the middle maps to.
+/// Each segment's cross-section at its middle (`section_at`).
 pub(super) fn cross_sections(segments: &[Option<LineSegment>]) -> Vec<Vec<usize>> {
     let besides = besides(segments);
     let physical = physical_tracks(segments);
-    let direction = |segment: &LineSegment| {
-        let [a, b] = segment.ends;
-        [b[0] - a[0], b[1] - a[1]]
-    };
     (0..segments.len())
-        .map(|index| {
-            let mut members = vec![index];
-            let Some(own) = segments[index].as_ref() else {
-                return members;
-            };
-            let heading = direction(own);
-            let track = |at: usize, segment: &LineSegment| {
-                let along = direction(segment);
-                (
-                    physical[at],
-                    along[0] * heading[0] + along[1] * heading[1] >= 0.0,
-                )
-            };
-            let mut seen = HashSet::from([track(index, own)]);
-            let mut queue = VecDeque::from([(index, 0.5)]);
-            while let Some((at, fraction)) = queue.pop_front() {
-                for beside in &besides[at] {
-                    if fraction < beside.range[0] || fraction > beside.range[1] {
-                        continue;
-                    }
-                    let other = segments[beside.other].as_ref().unwrap();
-                    if seen.insert(track(beside.other, other)) {
-                        members.push(beside.other);
-                        queue.push_back((beside.other, foot_fraction(beside.map, fraction)));
-                    }
-                }
-            }
-            members[1..].sort_unstable();
-            members
-        })
+        .map(|index| section_at(segments, &besides, &physical, index, 0.5).0)
         .collect()
 }
