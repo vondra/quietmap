@@ -99,15 +99,18 @@ pub(super) fn timetable_spread<'a>(
 
 /// The factors on a country's guessed passenger trains, [on the lines a passenger route of the map
 /// runs on, on the lines none does]: the national passenger train-km the timetables leave over the
-/// guessed, never raised and never past that remainder, so that timetables reaching the national
-/// total leave the defaults none; without timetables the remainder is the national total. Where
-/// the timetables run [`MINIMUM_TIMETABLED_SHARE`] of the national total, a routed line, which has
-/// passenger trains by the map's own word, takes the remainder first, up to its default, and a
-/// line on no route the rest: France's 4,800 km of main track left on the prior once a line's
-/// timetable stands on all its tracks are 78 % on no route (France round 2026-12-03). Elsewhere
-/// the routes tell little, and every guessed line takes one factor: Romania's routed defaults
-/// alone pass its national total (follow-up of 2026-12-04).
-fn passenger_factors(mapped: &MappedTrainKm, national: Option<f64>) -> [f64; 2] {
+/// guessed, never raised and never past that remainder; without timetables the remainder is the
+/// national total. Where the timetables run [`MINIMUM_TIMETABLED_SHARE`] of the national total, a
+/// routed line, which has passenger trains by the map's own word, takes the remainder first, up to
+/// its default, and may take the national figure's own `error` (a share of it) past the total;
+/// the lines on no route take what is left, never below none. France's 4,800 km of main track left
+/// on the prior once a line's timetable stands on all its tracks are 78 % on no route (France round
+/// 2026-12-03); where the timetables pass the national total by their own errors (a month's
+/// window repeated over the year, coaches walked as trains, trips in two feeds), the routed lines
+/// kept none, the high-speed lines whose foreign trains no feed carries among them (review round
+/// of 2026-12-04). Elsewhere the routes tell little, and every guessed line takes one factor:
+/// Romania's routed defaults alone pass its national total (follow-up of 2026-12-04).
+fn passenger_factors(mapped: &MappedTrainKm, national: Option<f64>, error: f64) -> [f64; 2] {
     let [observed, on_routes, off_routes] = mapped.passenger;
     let guessed = on_routes + off_routes;
     let Some(national) = national.filter(|_| guessed > 0.0) else {
@@ -125,7 +128,7 @@ fn passenger_factors(mapped: &MappedTrainKm, national: Option<f64>) -> [f64; 2] 
         let every_line = carried(guessed, left);
         return [every_line, every_line];
     }
-    let routed = carried(on_routes, left);
+    let routed = carried(on_routes, left + error * national);
     [routed, carried(off_routes, left - routed * on_routes)]
 }
 
@@ -153,12 +156,16 @@ pub(super) fn fitted(
     } else {
         1.0
     };
-    let [on_routes, off_routes] =
-        passenger_factors(mapped, national.passenger.map(|(_, train_km)| train_km));
+    let [on_routes, off_routes] = passenger_factors(
+        mapped,
+        national.passenger.map(|(_, train_km)| train_km),
+        national.passenger_error.map_or(0.0, |error| error.error),
+    );
     TrainScales {
         scales: [freight, off_routes],
         tier_weights: weights,
         passenger_on_routes: Some(on_routes),
+        passenger_error: national.passenger_error,
     }
 }
 
@@ -326,7 +333,8 @@ pub fn fit(inputs: &YearInputs, output: &Path) -> Result<()> {
         };
         let value = fitted(train_km, &published, weights);
         rows.push(json!({"country": code, "value": {"scales": value.scales,
-            "passenger_on_routes": value.passenger_on_routes, "tier_weights": value.tier_weights}}));
+            "passenger_on_routes": value.passenger_on_routes, "tier_weights": value.tier_weights,
+            "passenger_error": value.passenger_error}}));
     }
     // Every other country keeps its guessed counts; the world row says so and keeps a table of a
     // selection without heavy rail in a published country readable.

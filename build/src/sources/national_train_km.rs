@@ -1,19 +1,55 @@
 //! A country's published train-km a day by train type, from Eurostat's train movements table.
+use crate::source_tables::PassengerError;
 use anyhow::{Context, Result, anyhow, ensure};
 use chrono::{Datelike, NaiveDate};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// A country's published train-km a day by train type: (year, passenger), (year, goods).
+/// A country's published train-km a day by train type: (year, passenger), (year, goods), and the
+/// passenger figure's own error from its series.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct NationalTrainKm {
     pub passenger: Option<(i32, f64)>,
     pub freight: Option<(i32, f64)>,
+    pub passenger_error: Option<PassengerError>,
+}
+
+/// Years whose train-km the pandemic moved: their changes tell nothing of a figure's error.
+const PANDEMIC_YEARS: std::ops::RangeInclusive<i32> = 2020..=2022;
+
+/// A passenger figure's own error from its series of thousand train-km by year
+/// ([`PassengerError`]): none where the series gives fewer than four changes outside the pandemic
+/// years. `map_year` is the year the map stands for, so a figure published years before it errs
+/// more.
+fn passenger_error(series: &BTreeMap<i32, f64>, map_year: i32) -> Option<PassengerError> {
+    let (&year, _) = series.last_key_value()?;
+    let changes: Vec<f64> = series
+        .iter()
+        .rev()
+        .filter(|&(&year, _)| !PANDEMIC_YEARS.contains(&year))
+        .filter_map(|(&year, &value)| {
+            let previous = *series.get(&(year - 1))?;
+            (previous > 0.0).then(|| (value / previous - 1.0).abs())
+        })
+        .take(4)
+        .collect();
+    let changes: [f64; 4] = changes.try_into().ok()?;
+    let mut sorted = changes;
+    sorted.sort_by(f64::total_cmp);
+    let median = 0.5 * (sorted[1] + sorted[2]);
+    let age = map_year - year;
+    Some(PassengerError {
+        error: median * f64::from(1 + age),
+        year,
+        age,
+        changes,
+    })
 }
 
 /// Eurostat's national train-km (JSON-stat 2.0, thousand train-km by train type, country and year)
-/// a day: for each country and type, the latest year within `years`. Eurostat writes Greece EL and
-/// the United Kingdom UK; its aggregates (EU27_2020 ...) are not countries.
+/// a day: for each country and type, the latest year within `years`, and the passenger figure's
+/// own error from its series within them, the map standing for the last of them. Eurostat writes
+/// Greece EL and the United Kingdom UK; its aggregates (EU27_2020 ...) are not countries.
 pub(super) fn from_eurostat(
     dataset: &Value,
     years: std::ops::RangeInclusive<i32>,
@@ -79,6 +115,7 @@ pub(super) fn from_eurostat(
     }
     let values = dataset["value"].as_object().context("JSON-stat value")?;
     let mut countries = BTreeMap::<[u8; 2], NationalTrainKm>::new();
+    let mut passenger_series = BTreeMap::<[u8; 2], BTreeMap<i32, f64>>::new();
     for (code, &geo_index) in &categories[geo] {
         let country = match *code {
             "EL" => *b"GR",
@@ -114,6 +151,12 @@ pub(super) fn from_eurostat(
                 let days = NaiveDate::from_ymd_opt(year, 12, 31)
                     .context("JSON-stat year")?
                     .ordinal();
+                if category == 0 {
+                    passenger_series
+                        .entry(country)
+                        .or_default()
+                        .insert(year, thousands);
+                }
                 let entry = countries.entry(country).or_default();
                 let slot = if category == 0 {
                     &mut entry.passenger
@@ -125,6 +168,12 @@ pub(super) fn from_eurostat(
                 }
             }
         }
+    }
+    for (country, series) in &passenger_series {
+        countries
+            .get_mut(country)
+            .expect("a country with a series")
+            .passenger_error = passenger_error(series, *years.end());
     }
     Ok(countries)
 }
