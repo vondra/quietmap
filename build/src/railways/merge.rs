@@ -20,15 +20,22 @@ struct Claim {
     stop: u32,
 }
 
+/// The intervals covering the middle of a piece from `from_m` to `to_m`. A row is cut at every
+/// interval's ends, cuts closer than `split`'s tolerance being one, so an interval covers a piece
+/// or misses it and the middle tells which; an overlap of any length counted an interval ending a
+/// hair past a cut on the whole piece beyond it: a twin's stretches mapped from two walked edges
+/// meet a hair apart, and the next piece carried both (the New Jersey and Chennai lines 1.5 %
+/// over the walked train-km; review of 2026-12-04).
 pub fn overlapping<T: Borrow<Interval>>(
     intervals: &[T],
     from_m: f64,
     to_m: f64,
 ) -> impl Iterator<Item = &Interval> {
+    let middle = 0.5 * (from_m + to_m);
     intervals
         .iter()
         .map(Borrow::borrow)
-        .filter(move |interval| interval.from_m < to_m && interval.to_m > from_m)
+        .filter(move |interval| interval.from_m < middle && middle < interval.to_m)
 }
 
 fn pick_winner(model: &RailModel, mut claims: Vec<Claim>, row_iso: [u8; 2]) -> Option<Claim> {

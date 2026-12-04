@@ -166,8 +166,11 @@ mod tests {
         }
     }
 
+    /// An interval ending a hair past a cut, closer than the cut tolerance, counts on the piece it
+    /// covers and not on the one beyond: a resolved section, and a timetable's count, where two
+    /// shares of one passage meeting a hair apart put both on the next piece (review of 2026-12-04).
     #[test]
-    fn resolved_section_selection_ignores_sub_epsilon_cut_overhang() {
+    fn an_interval_overhanging_a_cut_by_less_than_the_tolerance_counts_on_one_piece() {
         let model = RailModel::read(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../years/tables/2024/rail-model.json")
@@ -233,14 +236,39 @@ mod tests {
         // When the second child has no resolved section, a 1e-5 m overhang must not leak onto it.
         let one = split_parent(
             &model,
-            parent,
+            ParentRow { ..parent },
             Some(&piece),
-            &[resolved_iv(0.0, 114.20001, 0.0, 111, 5.0), timetable],
+            &[
+                resolved_iv(0.0, 114.20001, 0.0, 111, 5.0),
+                timetable.clone(),
+            ],
             &[],
         )
         .unwrap();
         assert_eq!(one.len(), 2);
         assert!(one[0].resolved_section.is_some());
         assert!(one[1].resolved_section.is_none());
+
+        // Two shares of one timetable meeting a hair apart: each piece carries one.
+        let shares = split_parent(
+            &model,
+            parent,
+            Some(&piece),
+            &[
+                Interval {
+                    from_m: 0.0,
+                    to_m: 114.20001,
+                    ..timetable.clone()
+                },
+                timetable,
+            ],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(shares.len(), 2);
+        for child in &shares {
+            let trains: f64 = child.traffic.passenger.periods.iter().sum();
+            assert!((trains - 13.37).abs() < 1e-6, "{trains} trains");
+        }
     }
 }
