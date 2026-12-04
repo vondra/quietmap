@@ -71,7 +71,8 @@ fn clear_guessed_freight(trains: &mut Trains) {
 }
 
 /// Every row's trains as its run carries them, rows in table order: those of the run's
-/// length-weighted median row, with guessed freight respecting each row's freight eligibility.
+/// length-weighted median row, with guessed freight respecting each row's freight eligibility and
+/// each row keeping its own passenger route mark.
 pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Trains>, String> {
     let mut rows = Vec::new();
     let mut trains = Vec::new();
@@ -171,7 +172,11 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
             None
         };
         for index in members {
-            let mut row_trains = median_trains;
+            // The run's trains, but a passenger route of the map runs on the row's own line or not.
+            let mut row_trains = Trains {
+                on_passenger_route: trains[index].on_passenger_route,
+                ..median_trains
+            };
             if !takes_freight[index] && GUESSED_TRAIN_SOURCES.contains(&row_trains.source[1]) {
                 clear_guessed_freight(&mut row_trains);
             } else if takes_freight[index]

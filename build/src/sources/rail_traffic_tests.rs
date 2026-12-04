@@ -424,3 +424,56 @@ fn run_trains_respects_freight_eligibility_across_joined_runs() {
         assert_eq!((resolved[idx].status[1], resolved[idx].source[1]), (2, 0));
     }
 }
+
+/// A run of 2 km on a passenger route of the map and 1 km on none takes the longer row's trains,
+/// but each row keeps its own route mark: the unrouted kilometre took the routed lines' factor.
+#[test]
+fn a_run_keeps_each_rows_own_route_mark() {
+    use crate::railways::encode::MATCHING_PASSENGER_ROUTE;
+    use arrow_array::{ArrayRef, Float64Array, Int32Array, UInt8Array, UInt16Array};
+    use arrow_schema::{Field, Schema};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    let f64s = |values: Vec<f64>| Arc::new(Float64Array::from(values)) as ArrayRef;
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        ("start_gx", Arc::new(Int32Array::from(vec![0, 2000]))),
+        ("start_gy", Arc::new(Int32Array::from(vec![0, 0]))),
+        ("end_gx", Arc::new(Int32Array::from(vec![2000, 3000]))),
+        ("end_gy", Arc::new(Int32Array::from(vec![0, 0]))),
+        ("rail_type", Arc::new(UInt8Array::from(vec![0, 0]))),
+        ("traffic_mode", Arc::new(UInt8Array::from(vec![0, 0]))),
+        (
+            "passenger_matching",
+            Arc::new(UInt8Array::from(vec![MATCHING_PASSENGER_ROUTE, 0])),
+        ),
+        ("passenger_status", Arc::new(UInt8Array::from(vec![2, 2]))),
+        ("freight_status", Arc::new(UInt8Array::from(vec![2, 2]))),
+        (
+            "passenger_source_id",
+            Arc::new(UInt16Array::from(vec![0, 0])),
+        ),
+        ("freight_source_id", Arc::new(UInt16Array::from(vec![0, 0]))),
+        ("trains_passenger_day", f64s(vec![80.0, 80.0])),
+        ("trains_passenger_evening", f64s(vec![0.0, 0.0])),
+        ("trains_passenger_night", f64s(vec![0.0, 0.0])),
+        ("trains_freight_day", f64s(vec![20.0, 20.0])),
+        ("trains_freight_evening", f64s(vec![0.0, 0.0])),
+        ("trains_freight_night", f64s(vec![0.0, 0.0])),
+    ];
+    let fields: Vec<Field> = columns
+        .iter()
+        .map(|(name, array)| Field::new(*name, array.data_type().clone(), false))
+        .collect();
+    let batch = RecordBatch::try_new(
+        Arc::new(Schema::new(fields)),
+        columns.into_iter().map(|(_, array)| array).collect(),
+    )
+    .unwrap();
+    let table = Table {
+        batches: vec![batch],
+        metadata: HashMap::new(),
+    };
+    let resolved = run_trains(&table, &[true; 2]).unwrap();
+    assert!(resolved[0].on_passenger_route);
+    assert!(!resolved[1].on_passenger_route);
+}
