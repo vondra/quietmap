@@ -1,6 +1,6 @@
 // The layer controls, shared by the desktop ControlCard and the phone LayersPanel: the noise layers,
-// the switches over them (surroundings, quiet zones, places to stay), and under Advanced the quantity
-// shown and the data layers.
+// the switches over them (quiet zones, places to stay), and under Advanced the quantity shown, the
+// surroundings and the data layers.
 import DataLayersSection, { type DataLayersSectionProps } from './DataLayersSection'
 import OverlayControls, { type OverlayControlsProps } from './OverlayControls'
 import SourceToggles from './SourceToggles'
@@ -12,7 +12,7 @@ export interface LayerControlsBodyProps extends DataLayersSectionProps, OverlayC
 }
 
 export default function LayerControlsBody({
-  onMetricChange, heatmapLayers, onHeatmapLayersChange,
+  onMetricChange, heatmapLayers, onHeatmapLayersChange, surroundings, onSurroundingsChange,
   dataLayers, onDataLayersChange, advanced, onAdvancedChange,
   dividerSpacing = 'compact',
   ...overlays
@@ -24,7 +24,7 @@ export default function LayerControlsBody({
   return (
     <>
       <SourceToggles
-        resting={overlays.surroundings}
+        resting={surroundings}
         heatmapLayers={heatmapLayers}
         onHeatmapLayersChange={onHeatmapLayersChange}
       />
@@ -35,7 +35,7 @@ export default function LayerControlsBody({
 
       <div className={divClass} />
 
-      <DataLayersSection advanced={advanced} onAdvancedChange={onAdvancedChange} metric={overlays.metric} onMetricChange={onMetricChange} dataLayers={dataLayers} onDataLayersChange={onDataLayersChange} />
+      <DataLayersSection advanced={advanced} onAdvancedChange={onAdvancedChange} metric={overlays.metric} onMetricChange={onMetricChange} surroundings={surroundings} onSurroundingsChange={onSurroundingsChange} dataLayers={dataLayers} onDataLayersChange={onDataLayersChange} />
     </>
   )
 }

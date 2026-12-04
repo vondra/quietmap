@@ -11,15 +11,15 @@ interface LayerRow {
   icon: ReactNode
 }
 
-// The layer panel: the noise layers, all on by default (the map shows the total); each switch
-// turns its layer on or off, the map showing the layers on together (see MapView).
+// The layer panel: the noise layers, all on by default (the map shows the total), in the owner's order
+// (2026-12-04); each switch turns its layer on or off, the map showing the layers on together (see MapView).
 const LAYER_ROWS: LayerRow[] = [
   { id: 'road', label: 'Roads', tooltip: 'Cars, lorries, buses and motorcycles', icon: <Car className="size-4" /> },
   { id: 'railway', label: 'Railways', tooltip: 'Trains and trams', icon: <TrainFront className="size-4" /> },
+  { id: 'aircraft', label: 'Aircraft', tooltip: 'Flights and the airports\' ground operations', icon: <Plane className="size-4" /> },
   { id: 'industrial', label: 'Industrial', tooltip: 'Industry, wind turbines, quarries and other sites', icon: <Factory className="size-4" /> },
   { id: 'building', label: 'Buildings', tooltip: 'Plant on buildings, bells and calls, people outside bars, sport and parking', icon: <Building2 className="size-4" /> },
   { id: 'ship', label: 'Ships', tooltip: 'Ships and boats', icon: <Ship className="size-4" /> },
-  { id: 'aircraft', label: 'Aircraft', tooltip: 'Flights and the airports\' ground operations', icon: <Plane className="size-4" /> },
 ]
 
 interface SourceTogglesProps {

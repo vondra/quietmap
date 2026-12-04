@@ -166,6 +166,23 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
       await expect(page.getByTestId('heatmap-hover')).toHaveText('2.0 sone')
     }
   })
+  test('the panel lists the noise layers in the owner\'s order and the surroundings under Advanced, after the quantity', async ({ page }) => {
+    await installHermeticMap(page, POINT)
+    await page.goto(mapUrl(POINT, '') + '&panel=none')
+    await controls(page, phone, async () => {
+      const rows = page.locator('[data-testid^="layer-"]').filter({ visible: true })
+      expect(await rows.evaluateAll(each => each.map(row => row.getAttribute('data-testid'))))
+        .toEqual(['layer-road', 'layer-railway', 'layer-aircraft', 'layer-industrial', 'layer-building', 'layer-ship'])
+      const top = async (locator: ReturnType<Page['getByTestId']>) => (await locator.filter({ visible: true }).boundingBox())!.y
+      const quantity = await top(page.getByTestId('metric-lden'))
+      const surroundings = await top(page.getByTestId('surroundings-switch'))
+      const firstDataLayer = await top(page.getByTestId('data-layer-elevation'))
+      expect(quantity).toBeLessThan(surroundings)
+      expect(surroundings).toBeLessThan(firstDataLayer)
+      await expect(page.getByRole('radio', { name: 'Nden sone', exact: true }).filter({ visible: true })).toBeVisible()
+      await expect(page.getByRole('radio', { name: 'Lden dB', exact: true }).filter({ visible: true })).toBeVisible()
+    })
+  })
   test('the surroundings take the painted map\'s place from the layers, in either quantity, and stay in the address', async ({ page }) => {
     // The total is 0.5 sone everywhere; every other source, the surroundings among them, 2 sone.
     // Two sources are on: the layer rests them and gives them back.
@@ -293,22 +310,22 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
       await page.getByTestId('layer-road').filter({ visible: true }).click()
     })
     await expectGreen(page)
-    for (const metric of ['Sone', 'Lden dB']) {
+    for (const metric of ['Nden sone', 'Lden dB']) {
       await controls(page, phone, async () => {
         await page.getByRole('radio', { name: metric, exact: true }).filter({ visible: true }).click()
         await page.getByTestId('quiet-threshold').filter({ visible: true }).fill('0')
-        await expect(page).toHaveURL(new RegExp(`qt=${metric === 'Sone' ? '0.25' : '20'}(?:&|$)`))
+        await expect(page).toHaveURL(new RegExp(`qt=${metric === 'Nden sone' ? '0.25' : '20'}(?:&|$)`))
       })
       await expect.poll(() => centrePixel(page)).toEqual([0, 0, 0, 255])
       await controls(page, phone, async () => {
         const slider = page.getByTestId('quiet-threshold').filter({ visible: true })
         await slider.fill((await slider.getAttribute('max'))!)
-        await expect(page).toHaveURL(new RegExp(`qt=${metric === 'Sone' ? '4' : '55'}(?:&|$)`))
+        await expect(page).toHaveURL(new RegExp(`qt=${metric === 'Nden sone' ? '4' : '55'}(?:&|$)`))
       })
       await expectGreen(page)
     }
     await controls(page, phone, async () => {
-      await page.getByRole('radio', { name: 'Sone', exact: true }).filter({ visible: true }).click()
+      await page.getByRole('radio', { name: 'Nden sone', exact: true }).filter({ visible: true }).click()
       await page.getByTestId('layer-road').filter({ visible: true }).click()
     })
     await expectGreen(page)

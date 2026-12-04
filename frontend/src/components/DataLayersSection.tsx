@@ -1,7 +1,8 @@
-// The layer panel's "Advanced" group: the quantity the map shows, then the data layers, folded away
-// until opened (open while Lden is shown or a data layer is on), each layer on with its legend. The
-// quantity stood atop the layers until the owner moved it here (2026-10-30).
-import { Building, Car, ChevronDown, Fence, Mountain, SquareDashed, TrainFront, Trees, Volume2 } from 'lucide-react'
+// The layer panel's "Advanced" group: the quantity the map shows, the surroundings in the heatmap's
+// place, then the data layers, folded away until opened (open while Lden, the surroundings or a data
+// layer is on), each layer on with its legend. The quantity stood atop the layers until the owner moved
+// it here (2026-10-30), and the surroundings under it (2026-12-04).
+import { Building, Car, ChevronDown, Fence, Mountain, Radius, SquareDashed, TrainFront, Trees, Volume2 } from 'lucide-react'
 import { DATA_LAYERS, type DataLayerId } from '../lib/data-layers'
 import type { Metric } from '../lib/hm3-decoder'
 import MetricSwitch from './MetricSwitch'
@@ -41,11 +42,13 @@ export interface DataLayersSectionProps {
   onAdvancedChange: (open: boolean) => void
   metric: Metric
   onMetricChange: (metric: Metric) => void
+  surroundings: boolean
+  onSurroundingsChange: (on: boolean) => void
   dataLayers: DataLayerId[]
   onDataLayersChange: (layers: DataLayerId[]) => void
 }
 
-export default function DataLayersSection({ metric, onMetricChange, dataLayers, onDataLayersChange, advanced: open, onAdvancedChange: setOpen }: DataLayersSectionProps) {
+export default function DataLayersSection({ metric, onMetricChange, surroundings, onSurroundingsChange, dataLayers, onDataLayersChange, advanced: open, onAdvancedChange: setOpen }: DataLayersSectionProps) {
   const toggle = (id: DataLayerId) => onDataLayersChange(
     dataLayers.includes(id)
       ? dataLayers.filter(each => each !== id)
@@ -55,7 +58,7 @@ export default function DataLayersSection({ metric, onMetricChange, dataLayers, 
     <div>
       <button
         onClick={() => setOpen(!open)}
-        title="The noise in sone or Lden, and the data every click computes over: the ground's height, the forest, hard ground, buildings, road traffic, trains, the other sources and noise barriers"
+        title="The noise in sone or Lden, the surroundings, and the data every click computes over: the ground's height, the forest, hard ground, buildings, road traffic, trains, the other sources and noise barriers"
         aria-expanded={open}
         className="flex w-full items-center gap-2.5 py-1.5 px-1 rounded-lg hover:bg-accent transition-colors cursor-pointer text-muted-foreground hover:text-foreground"
       >
@@ -65,6 +68,17 @@ export default function DataLayersSection({ metric, onMetricChange, dataLayers, 
       {open && (
         <div className="ml-1 space-y-0.5 pb-1">
           <MetricSwitch metric={metric} onChange={onMetricChange} />
+          <button
+            onClick={() => onSurroundingsChange(!surroundings)}
+            title="Colour each place by the noise around it: the mean of the outdoor levels within 200 m, the nearest counting most, as a click shows it"
+            aria-pressed={surroundings}
+            data-testid="surroundings-switch"
+            className="flex w-full items-center gap-2 py-1 px-1 rounded-lg hover:bg-accent transition-colors cursor-pointer"
+          >
+            <span className={surroundings ? 'text-foreground' : 'text-muted-foreground'}><Radius className="size-3.5" /></span>
+            <span className={`flex-1 text-left text-xs ${surroundings ? 'text-foreground' : 'text-muted-foreground'}`}>Surroundings (200 m)</span>
+            <Switch on={surroundings} size="sm" />
+          </button>
           {DATA_LAYERS.map(layer => {
             const active = dataLayers.includes(layer.id)
             return (

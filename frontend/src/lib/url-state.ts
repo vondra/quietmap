@@ -126,7 +126,7 @@ export function parseHash(hash = window.location.hash): UrlState {
     stayMaxPrice: p.has('price') && Number.isFinite(number(p.get('price'), NaN, 0, Number.MAX_SAFE_INTEGER)) ? Number(p.get('price')) : null,
     stayId: detailPosition && p.get('sid') ? p.get('sid')!.slice(0, 256) : null,
     controls: panel === 'layers' || panel === 'account' ? panel : panel === 'none' || detailPosition || !window.matchMedia(DESKTOP_QUERY).matches ? null : 'layers',
-    advanced: p.has('adv') ? p.get('adv') === '1' : metric === 'lden' || dataLayers.length > 0,
+    advanced: p.has('adv') ? p.get('adv') === '1' : metric === 'lden' || dataLayers.length > 0 || p.get('sur') === '1',
     calculation: !!detailPosition && p.get('calc') === '1', sheetExpanded: p.get('sheet') !== 'peek',
     isochronOpen: p.get('iso') === '1',
     reachOptions: p.has('travel') ? reachOptions(p.get('travel')) : reach ? { minutes: reach.minutes, mode: reach.mode } : reachOptions(null),

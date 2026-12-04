@@ -6,7 +6,7 @@ import type { Metric } from '../lib/hm3-decoder'
 const CHOICES: { metric: Metric; label: string; tooltip: string }[] = [
   {
     metric: 'nden',
-    label: 'Sone',
+    label: 'Nden sone',
     tooltip: 'How loud a place sounds over the whole day: twice the sone sounds twice as loud',
   },
   {
