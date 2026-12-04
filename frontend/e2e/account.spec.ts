@@ -1,9 +1,11 @@
 // The optional sign-in in a real browser, the server mocked: a signed-out visitor finds it at the top
-// right and under the history of places opened, and asks for a link; the mail's code typed there signs
-// that page in, as a phone's app added to the Home Screen needs, the takes it sent without an account
-// then claimed; the link's page signs in only at a press, and either way the browser's places are added
-// only at the visitor's word, kept in the browser too; a signed-in visitor's names come from the account
-// and go to it, the browser's own left as they were until signing out at the top right.
+// right and under the history of places opened, and asks for a link; the mail's code typed there, with
+// the challenge the page was answered, signs that page in, as a phone's app added to the Home Screen
+// needs, the takes it sent without an account then claimed and its places left in it, and a session
+// the map cannot read at once is read again at a press; the link's page signs in only at a press and
+// adds the browser's places only at the visitor's word, keeping them in the browser too; a signed-in
+// visitor's names come from the account and go to it, the browser's own left as they were until
+// signing out at the top right.
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { popupUpdate } from './answers'
 import { PHONE, POINT, installHermeticMap, mapUrl, openPoint, popupRequests, renameOpenPlace, sendPopupLine, swipeDown } from './support'
@@ -11,6 +13,8 @@ import { PHONE, POINT, installHermeticMap, mapUrl, openPoint, popupRequests, ren
 test.use(PHONE)
 
 const ACCOUNT = 'owner@example.org'
+/** The challenge the map answers a page that asks for a link. */
+const CHALLENGE = 'c'.repeat(43)
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -83,7 +87,7 @@ test('a signed-out visitor finds the sign-in at the top right and under the plac
   const asked: unknown[] = []
   await page.route('**/api/auth/email', route => {
     asked.push(route.request().postDataJSON())
-    return route.fulfill({ status: 204 })
+    return json(route, { challenge: CHALLENGE })
   })
   await openPoint(page)
   const account = page.getByTestId('account')
@@ -103,13 +107,14 @@ test('a signed-out visitor finds the sign-in at the top right and under the plac
   await expect(account.getByRole('textbox', { name: 'E-mail' })).toBeVisible()
 })
 
-test("the mail's code typed where the link was asked signs that page in, claims its takes and offers its places", async ({ page }) => {
+/** A signed-out map whose server mails a code, takes 482915 with the page's challenge, and answers the
+ *  session as `me` does once signed in, asked for a link at the top right; the codes typed and the claims
+ *  made are kept. */
+async function codeMap(page: Page, me: (route: Route) => Promise<void> = route => json(route, { email: ACCOUNT, titles: [], recent: [] })) {
   await installHermeticMap(page, POINT)
-  await seedBrowserPlaces(page, [{ lat: 50, lng: 14, title: 'Cabin', updatedAt: 3 }])
-  await page.addInitScript(() => localStorage.setItem('quietmap.took-without-account', '1'))
   let signedIn = false
-  await page.route('**/api/me', route => (signedIn ? json(route, { email: ACCOUNT, titles: [], recent: [] }) : json(route, { error: 'Not signed in' }, 401)))
-  await page.route('**/api/auth/email', route => route.fulfill({ status: 204 }))
+  await page.route('**/api/me', route => (signedIn ? me(route) : json(route, { error: 'Not signed in' }, 401)))
+  await page.route('**/api/auth/email', route => json(route, { challenge: CHALLENGE }))
   const typed: unknown[] = []
   await page.route('**/api/auth/code', route => {
     typed.push(route.request().postDataJSON())
@@ -122,19 +127,24 @@ test("the mail's code typed where the link was asked signs that page in, claims 
     claims.push(route.request().headers()['x-quietmap-device'])
     return json(route, { claimed: 0, left: 0 })
   })
-  const added: unknown[] = []
-  await page.route('**/api/places/import', route => {
-    added.push(route.request().postDataJSON())
-    return json(route, added.at(-1))
-  })
-
   await page.goto(mapUrl(POINT))
   const account = page.getByTestId('account')
   await account.getByRole('button', { name: 'Sign in' }).tap()
   await account.getByRole('textbox', { name: 'E-mail' }).fill(ACCOUNT)
   await account.getByRole('button', { name: 'Send me a link' }).tap()
   const form = account.locator('form[name="sign-in-code"]')
-  const code = form.getByRole('textbox', { name: 'Code' })
+  return { account, form, code: form.getByRole('textbox', { name: 'Code' }), typed, claims }
+}
+
+test("the mail's code typed where the link was asked signs that page in, claims its takes and leaves its places", async ({ page }) => {
+  await seedBrowserPlaces(page, [{ lat: 50, lng: 14, title: 'Cabin', updatedAt: 3 }])
+  await page.addInitScript(() => localStorage.setItem('quietmap.took-without-account', '1'))
+  const imported: unknown[] = []
+  await page.route('**/api/places/import', route => {
+    imported.push(route.request().postDataJSON())
+    return json(route, {}, 500)
+  })
+  const { account, form, code, typed, claims } = await codeMap(page)
   await expect(code).toHaveAttribute('autocomplete', 'one-time-code')
   await expect(code).toHaveAttribute('inputmode', 'numeric')
   // Filled in as the mail shows it, a space between the halves.
@@ -145,12 +155,26 @@ test("the mail's code typed where the link was asked signs that page in, claims 
   await code.fill('482915')
   await form.getByRole('button', { name: 'Sign in' }).tap()
   await expect(account.getByRole('button', { name: `Account: ${ACCOUNT}` })).toBeVisible()
-  expect(typed).toEqual([{ email: ACCOUNT, code: '482916' }, { email: ACCOUNT, code: '482915' }])
-  await expect.poll(() => claims).toEqual([await page.evaluate(() => localStorage.getItem('quietmap.device'))])
-  await expect(account.getByText('This browser keeps 1 named place. Add them to your account?')).toBeVisible()
-  await account.getByRole('button', { name: 'Add them' }).tap()
   await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible()
-  expect(added).toEqual([{ anchored: true, titles: [{ lat: 50, lng: 14, title: 'Cabin', updatedAt: 3, anchor: { lat: 50, lng: 14 } }], recent: [] }])
+  expect(typed).toEqual([{ challenge: CHALLENGE, code: '482916' }, { challenge: CHALLENGE, code: '482915' }])
+  await expect.poll(() => claims).toEqual([await page.evaluate(() => localStorage.getItem('quietmap.device'))])
+  // The browser's own places stay in it, offered to no account.
+  expect(imported).toEqual([])
+  expect((await storedTitles(page)).map((title: { title: string }) => title.title)).toEqual(['Cabin'])
+})
+
+test('a session the map cannot read once the code signed in is read again at a press, the code gone', async ({ page }) => {
+  let reachable = false
+  const { account, form, code } = await codeMap(page, route => (reachable
+    ? json(route, { email: ACCOUNT, titles: [], recent: [] })
+    : route.abort('connectionfailed')))
+  await code.fill('482915')
+  await form.getByRole('button', { name: 'Sign in' }).tap()
+  await expect(account.getByRole('alert')).toHaveText('The sign-in could not be confirmed.')
+  await expect(account.getByRole('textbox')).toHaveCount(0)
+  reachable = true
+  await account.getByRole('button', { name: 'Try again' }).tap()
+  await expect(account.getByRole('button', { name: `Account: ${ACCOUNT}` })).toBeVisible()
 })
 
 test("a signed-in visitor's names come from the account and go to it; signed out, the browser's are back", async ({ page }) => {

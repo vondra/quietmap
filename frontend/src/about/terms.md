@@ -65,8 +65,8 @@ levels from it and read what you say in it, to improve the map. A photo is kept 
 metadata, the position among it: your phone redraws it, and our server removes any left.
 A recording you send without an account is given to us when you press record, with its place and
 nothing you wrote, and kept as long as it helps the map. We read what is said in it, and may show its
-levels and its sound on the map, with speech and anything personal taken out. Signing in on the same
-phone moves it into your account.
+levels and its sound on the map, with speech and anything personal taken out. Signing in where you
+recorded it moves it into your account.
 
 Questions: [info@quietmap.org](mailto:info@quietmap.org).
 

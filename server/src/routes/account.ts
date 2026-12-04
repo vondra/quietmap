@@ -1,15 +1,15 @@
 // The optional sign-in by a mailed link, and the signed-in visitor's places (../accounts). The link
 // carries its token after `#`, so no request line, log or referrer holds it; the map's /signin page
 // shows the account it signs in and signs in only at a press. The same mail carries the link's code,
-// which signs in the page that asked for it, typed there with its address: a phone's app added to the
-// Home Screen keeps its own cookies, apart from the browser that opens links. A request that changes
-// anything must come from the map's own origin, and one that changes an account must name it: a page
-// still showing another account (signed out and in again in another tab) is refused with 409. Without
-// the accounts' configuration every route answers 503.
+// which signs in the page that asked for it: that page alone holds the challenge the code is typed with,
+// as a phone's app added to the Home Screen keeps its own cookies, apart from the browser that opens
+// links. A request that changes anything must come from the map's own origin, and one that changes an
+// account must name it: a page still showing another account (signed out and in again in another tab)
+// is refused with 409. Without the accounts' configuration every route answers 503.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { SendLink } from '../accounts/mail.ts'
 import { parseRecent, parseTitle, parseTitles } from '../accounts/places.ts'
-import { HOUR_MS, SESSION_MS, type AccountStore, type SessionUser } from '../accounts/store.ts'
+import { CODE_FORM, HOUR_MS, SECRET_FORM, SESSION_MS, newSecret, type AccountStore, type SessionUser } from '../accounts/store.ts'
 
 export interface Accounts {
   store: AccountStore
@@ -53,7 +53,6 @@ const sessionCookie = (value: string, maxAgeMs: number) =>
 
 const body = (request: FastifyRequest) =>
   (typeof request.body === 'object' && request.body !== null ? request.body : {}) as Record<string, unknown>
-const emailOf = (request: FastifyRequest) => String(body(request).email ?? '').trim().toLowerCase()
 
 /** The accounts, once configured and, for a change, asked from the map's own pages; null after
  *  answering. */
@@ -89,11 +88,11 @@ export async function accountRoutes(app: FastifyInstance, { accounts }: { accoun
   }
 
   // The same answer whether the address has an account or not, and whether its three links of the
-  // hour ran out (../accounts/store.ts).
+  // hour ran out (../accounts/store.ts): a challenge, which then names no link.
   app.post('/api/auth/email', LINKS_A_CLIENT_AN_HOUR, async (request, reply) => {
     const ready = checked(accounts, request, reply, { change: true })
     if (!ready) return
-    const email = emailOf(request)
+    const email = String(body(request).email ?? '').trim().toLowerCase()
     if (email.length > EMAIL_MAX || !EMAIL.test(email)) return reply.status(400).send({ error: 'That is not an e-mail address' })
     const now = Date.now()
     if (now - mailed[0] >= DAY_MS) mailed = [now, 0]
@@ -102,17 +101,21 @@ export async function accountRoutes(app: FastifyInstance, { accounts }: { accoun
         .send({ error: 'Too many sign-in mails today. Try again tomorrow.' })
     }
     const link = ready.store.requestLink(email, now)
-    if (link == null) return reply.status(204).send()
+    if (link == null) return { challenge: newSecret() }
+    // Counted before the mail service answers, so that requests on their way at once cannot pass
+    // MAILS_A_DAY; a new day starts its own count.
+    const day = mailed
+    day[1]++
     try {
       await ready.sendLink(email, `${ready.origin}/signin#${link.token}`, link.code)
     } catch (error) {
-      // A link that was never mailed neither works nor counts against the address.
+      // A link that was never mailed neither works nor counts, against its address or its day.
+      day[1]--
       ready.store.forgetLink(link.token)
       request.log.error({ err: error }, 'sign-in mail not sent')
       return reply.status(502).send({ error: 'The mail could not be sent. Try again in a minute.' })
     }
-    mailed[1]++
-    return reply.status(204).send()
+    return { challenge: link.challenge }
   })
 
   app.post('/api/auth/link', LINK_USES_A_CLIENT_AN_HOUR, async (request, reply) => {
@@ -130,11 +133,16 @@ export async function accountRoutes(app: FastifyInstance, { accounts }: { accoun
     return reply.header('Set-Cookie', sessionCookie(session, SESSION_MS)).status(204).send()
   })
 
-  // One answer for a wrong code, an address without a link and a link ended or used.
+  // One answer for a wrong code, a challenge that names no link, and a code ended or used; what is not
+  // a challenge and six digits is refused before the database, and misses nothing.
   app.post('/api/auth/code', CODES_A_CLIENT_AN_HOUR, async (request, reply) => {
     const ready = checked(accounts, request, reply, { change: true })
     if (!ready) return
-    const session = ready.store.useCode(emailOf(request), String(body(request).code ?? ''), Date.now())
+    const { challenge, code } = body(request)
+    if (typeof challenge !== 'string' || !SECRET_FORM.test(challenge) || typeof code !== 'string' || !CODE_FORM.test(code)) {
+      return reply.status(400).send({ error: 'Type the six digits from the mail.' })
+    }
+    const session = ready.store.useCode(challenge, code, Date.now())
     if (!session) return reply.status(404).send({ error: 'Wrong or expired code.' })
     return reply.header('Set-Cookie', sessionCookie(session, SESSION_MS)).status(204).send()
   })

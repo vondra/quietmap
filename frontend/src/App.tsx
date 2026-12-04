@@ -97,9 +97,9 @@ export default function App() {
   // signed-in visitor's account's.
   const {
     account, sessionKnown, recent: recentPlaces, titles: placeTitles, notSaved, open: countOpening, answered, nameLate, forget: forgetPlace,
-    rename, signOut, deleteAccount, refresh: readSession, addBrowserPlaces,
+    rename, signOut, deleteAccount, confirmSignIn,
   } = usePlaces()
-  const accountPanel = { account, onSignOut: signOut, onDeleteAccount: deleteAccount, onSignedIn: readSession, onAddBrowserPlaces: addBrowserPlaces }
+  const accountPanel = { account, onSignOut: signOut, onDeleteAccount: deleteAccount, onSignedIn: confirmSignIn }
   const highlightedSource = highlighted?.startsWith('source:')
     ? noiseDetailData?.top_contributors.find(c => `source:${c.id}` === highlighted)
     : undefined

@@ -3,13 +3,14 @@
 // photos, whose files lie beside the database (`<database>-media/<account id>/<item id>.wav|.jpg`). A
 // take recorded without an account is an item without an owner, with its device's random id's SHA-256,
 // its file apart (`<database>-anonymous/<item id>.wav`) and staying there: an account signed in on that
-// device claims it by becoming its owner, and one nobody claims stays. Tokens are 32 random bytes and
-// only their SHA-256 is kept, so the database alone signs nobody in by a link or a session; a link's
-// six-digit code is kept as its SHA-256 too, which a million tries reverse, so a copy of the database
-// could use a code only within its link's 15 minutes. Every change that must not half happen is one
-// transaction, and a file is written before its row's: a crash leaves at most a file without a row,
-// which a sweep removes.
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
+// device claims it by becoming its owner, and one nobody claims stays. Tokens, and the challenge a page
+// that asked for a link types its code with, are 32 random bytes, and only their SHA-256 is kept, so the
+// database alone signs nobody in. A link's six-digit code, which a million tries would find from its
+// SHA-256, is kept as an HMAC under a key the server's process makes as the store opens and keeps in
+// memory alone: a copy of the database gives no code away, and a restart voids the codes on their way,
+// not their links. Every change that must not half happen is one transaction, and a file is written
+// before its row's: a crash leaves at most a file without a row, which a sweep removes.
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -22,11 +23,16 @@ import { MEDIA_KINDS, type MediaKind } from '../media/check.ts'
 export const LINK_MS = 15 * 60_000
 /** Links mailed to one address in an hour. */
 export const LINKS_AN_ADDRESS_AN_HOUR = 3
-/** Misses that end a link and its code. A wrong code is a miss for each link of its address, and a link
- *  ended still counts among the address's three of the hour: a guesser has 15 tries an hour at one
- *  address, right once in 67,000 hours, and all addresses together 250 a day under the server's 50 mails
- *  a day (MAILS_A_DAY), right once in 4,000 days. */
-export const WRONG_CODES_A_LINK = 5
+/** Wrong codes that end a code, typed only with its challenge, so only by the page that asked for it; its
+ *  link stays. A code is one of a million, so five guesses find one code in 200,000 attacked: one in 67,000
+ *  for a batch of an address's three links of an hour, one in 4,000 for the 50 mails of a day. Those
+ *  counters are softer than they read: a link used frees its address's place among the three, and the
+ *  day's mails are counted in the server's process, from zero again after a restart. */
+export const WRONG_CODES_A_CODE = 5
+/** A code as the page sends it: six ASCII digits. */
+export const CODE_FORM = /^[0-9]{6}$/
+/** A token or a challenge: 32 random bytes in base64url. */
+export const SECRET_FORM = /^[\w-]{43}$/
 /** A session lasts this long after the day it was last used. */
 export const SESSION_MS = 180 * 86_400_000
 /** An address that asked for a link is kept this long, to count its links. */
@@ -54,7 +60,8 @@ const DISK_FREE_MIN_BYTES = 100 * 1024 ** 3
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS login_links (token_sha256 TEXT PRIMARY KEY, email TEXT NOT NULL,
-  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, code_sha256 TEXT, wrong_codes INTEGER NOT NULL DEFAULT 0);
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, challenge_sha256 TEXT, code_hmac TEXT,
+  wrong_codes INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS login_links_email ON login_links (email, created_at);
 CREATE TABLE IF NOT EXISTS sessions (token_sha256 TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
@@ -100,7 +107,8 @@ function statQuietly(path: string) {
 }
 
 const sha256 = (token: string) => createHash('sha256').update(token).digest('hex')
-const newToken = () => randomBytes(32).toString('base64url')
+/** A token or a challenge, of SECRET_FORM. */
+export const newSecret = () => randomBytes(32).toString('base64url')
 const newCode = () => String(randomInt(1_000_000)).padStart(6, '0')
 
 export interface Places {
@@ -121,6 +129,7 @@ export class AccountStore {
   readonly #anonymous: string
   readonly #diskFreeMinBytes: number
   readonly #anonymousKeptBytesMax: number
+  readonly #codeKey = randomBytes(32)
   #swept = 0
 
   constructor(path: string, { diskFreeMinBytes = DISK_FREE_MIN_BYTES, anonymousKeptBytesMax = ANONYMOUS_KEPT_BYTES_MAX } = {}) {
@@ -161,9 +170,12 @@ export class AccountStore {
       })
     }
     // A database from before the codes: its links mailed without one work by the link alone.
-    if (!this.#db.prepare('PRAGMA table_info(login_links)').all().some(column => column.name === 'code_sha256')) {
-      this.#transaction(() => this.#db.exec('ALTER TABLE login_links ADD COLUMN code_sha256 TEXT; ALTER TABLE login_links ADD COLUMN wrong_codes INTEGER NOT NULL DEFAULT 0'))
-    }
+    const links = new Set(this.#db.prepare('PRAGMA table_info(login_links)').all().map(column => column.name))
+    this.#transaction(() => {
+      for (const [name, type] of [['challenge_sha256', 'TEXT'], ['code_hmac', 'TEXT'], ['wrong_codes', 'INTEGER NOT NULL DEFAULT 0']]) {
+        if (!links.has(name)) this.#db.exec(`ALTER TABLE login_links ADD COLUMN ${name} ${type}`)
+      }
+    })
     this.#transaction(() => {
       if (!this.#db.prepare('PRAGMA table_info(place_titles)').all().some(column => column.name === 'anchor_lat')) {
         this.#db.exec('ALTER TABLE place_titles ADD COLUMN anchor_lat REAL; ALTER TABLE place_titles ADD COLUMN anchor_lng REAL')
@@ -195,15 +207,20 @@ export class AccountStore {
     }
   }
 
-  /** A new link's token for `email` and its code, or null when the address had its links this hour. */
-  requestLink(email: string, now: number): { token: string, code: string } | null {
+  #codeHmac(code: string): string {
+    return createHmac('sha256', this.#codeKey).update(code).digest('hex')
+  }
+
+  /** A new link for `email`: its token and code for the mail, and the challenge its code is typed with on
+   *  the page that asked; null when the address had its links this hour. */
+  requestLink(email: string, now: number): { token: string, code: string, challenge: string } | null {
     return this.#transaction(() => {
       const { count } = this.#db.prepare('SELECT count(*) AS count FROM login_links WHERE email = ? AND created_at > ?')
         .get(email, now - HOUR_MS) as { count: number }
       if (count >= LINKS_AN_ADDRESS_AN_HOUR) return null
-      const link = { token: newToken(), code: newCode() }
-      this.#db.prepare('INSERT INTO login_links (token_sha256, email, created_at, expires_at, code_sha256) VALUES (?, ?, ?, ?, ?)')
-        .run(sha256(link.token), email, now, now + LINK_MS, sha256(link.code))
+      const link = { token: newSecret(), code: newCode(), challenge: newSecret() }
+      this.#db.prepare('INSERT INTO login_links (token_sha256, email, created_at, expires_at, challenge_sha256, code_hmac) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(sha256(link.token), email, now, now + LINK_MS, sha256(link.challenge), this.#codeHmac(link.code))
       return link
     })
   }
@@ -248,7 +265,7 @@ export class AccountStore {
   #newSession(email: string, now: number): string {
     this.#db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT (email) DO NOTHING').run(email, now)
     const { id } = this.#db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number }
-    const session = newToken()
+    const session = newSecret()
     this.#db.prepare('INSERT INTO sessions (token_sha256, user_id, expires_at) VALUES (?, ?, ?)')
       .run(sha256(session), id, now + SESSION_MS)
     return session
@@ -265,22 +282,22 @@ export class AccountStore {
     })
   }
 
-  /** Uses the link whose code `email` typed, once, as `useLink` does; else counts a miss for each of the
-   *  address's links that work, ending the links missed WRONG_CODES_A_LINK times. */
-  useCode(email: string, code: string, now: number): string | null {
+  /** Uses the link of `challenge` by its `code`, once, as `useLink` does: a new session's token, or null.
+   *  A wrong code is a miss of that link alone, whose WRONG_CODES_A_CODEth ends the code and leaves the
+   *  link. A challenge without a code that works takes no write lock. */
+  useCode(challenge: string, code: string, now: number): string | null {
+    const working = this.#db.prepare(`SELECT token_sha256 AS token, email, code_hmac AS hmac FROM login_links
+      WHERE challenge_sha256 = ? AND code_hmac IS NOT NULL AND expires_at > ?`)
+    if (!working.get(sha256(challenge), now)) return null
     return this.#transaction(() => {
-      const links = this.#db.prepare('SELECT token_sha256 AS token, code_sha256 AS code FROM login_links WHERE email = ? AND expires_at > ?')
-        .all(email, now) as { token: string, code: string | null }[]
-      const typed = Buffer.from(sha256(code), 'hex')
-      const link = links.find(link => link.code !== null && timingSafeEqual(typed, Buffer.from(link.code, 'hex')))
-      if (link) {
+      const link = working.get(sha256(challenge), now) as { token: string, email: string, hmac: string } | undefined
+      if (!link) return null
+      if (timingSafeEqual(Buffer.from(this.#codeHmac(code), 'hex'), Buffer.from(link.hmac, 'hex'))) {
         this.#db.prepare('DELETE FROM login_links WHERE token_sha256 = ?').run(link.token)
-        return this.#newSession(email, now)
+        return this.#newSession(link.email, now)
       }
-      // Ended, not deleted: the link still counts among its address's links of the hour.
-      this.#db.prepare(`UPDATE login_links SET wrong_codes = wrong_codes + 1,
-        expires_at = CASE WHEN wrong_codes + 1 < ? THEN expires_at ELSE ? END WHERE email = ? AND expires_at > ?`)
-        .run(WRONG_CODES_A_LINK, now, email, now)
+      this.#db.prepare('UPDATE login_links SET wrong_codes = wrong_codes + 1, code_hmac = CASE WHEN wrong_codes + 1 < ? THEN code_hmac ELSE NULL END WHERE token_sha256 = ?')
+        .run(WRONG_CODES_A_CODE, link.token)
       return null
     })
   }

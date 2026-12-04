@@ -35,24 +35,28 @@ export async function fetchAccount(): Promise<Account | null | 'unavailable' | u
   return response.ok ? await response.json().catch(() => undefined) as Account | undefined : undefined
 }
 
-/** null for a request done, else what to tell the visitor: `tooMany` past this connection's limit, the
- *  server's words, or that the map was not reached. */
-async function told(response: Response | null, tooMany: string): Promise<string | null> {
-  if (response?.ok) return null
+/** What to tell the visitor of a request not done: `tooMany` past this connection's limit, the server's
+ *  words, or that the map was not reached. */
+async function problemOf(response: Response | null, tooMany: string): Promise<string> {
   if (response?.status === 429) return tooMany
-  const answer = await response?.json().catch(() => null) as { error?: string } | null
+  const answer = response && !response.ok ? await response.json().catch(() => null) as { error?: string } | null : null
   return answer?.error ?? 'The map could not be reached. Try again in a minute.'
 }
 
-/** Mails a sign-in link and its code: null once sent, else what to tell the visitor. */
-export async function mailSignInLink(email: string): Promise<string | null> {
-  return told(await send('POST', '/api/auth/email', { body: { email } }), 'Too many links asked from here. Try again in an hour.')
+/** Mails a sign-in link and its code: the challenge this page types the code with, else what to tell the
+ *  visitor. */
+export async function mailSignInLink(email: string): Promise<{ challenge: string } | { problem: string }> {
+  const response = await send('POST', '/api/auth/email', { body: { email } })
+  const answer = response?.ok ? await response.json().catch(() => null) as { challenge?: unknown } | null : null
+  if (typeof answer?.challenge === 'string') return { challenge: answer.challenge }
+  return { problem: await problemOf(response, 'Too many links asked from here. Try again in an hour.') }
 }
 
-/** Signs this page in by the code mailed to `email`, which works once, as its link does: null once
- *  signed in, else what to tell the visitor. */
-export async function signInWithCode(email: string, code: string): Promise<string | null> {
-  return told(await send('POST', '/api/auth/code', { body: { email, code } }), 'Too many codes tried from here. Try again in an hour.')
+/** Signs this page in by the code mailed with its link, typed with the page's challenge; it works once,
+ *  as the link does: null once signed in, else what to tell the visitor. */
+export async function signInWithCode(challenge: string, code: string): Promise<string | null> {
+  const response = await send('POST', '/api/auth/code', { body: { challenge, code } })
+  return response?.ok ? null : problemOf(response, 'Too many codes tried from here. Try again in an hour.')
 }
 
 /** The address a link signs in; null when the link does not work; undefined when the map was not

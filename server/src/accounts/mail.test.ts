@@ -1,5 +1,6 @@
 // The sign-in mail: its links and its logo on the map's own origin, the link written out for a
-// client that drops the button, the code in one line, nothing embedded (Gmail drops data: images).
+// client that drops the button, the code in the subject and in one line, one instruction for both the
+// link and the code in both forms, nothing embedded (Gmail drops data: images).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { signInMail } from './mail.ts'
@@ -18,8 +19,13 @@ test('the sign-in mail links only its own origin, writes the link out and embeds
   for (const part of [html, text]) assert.ok(part.includes(`within ${LINK_MS / 60_000} minutes`))
 })
 
-test("the sign-in mail carries the link's code in one plain line, its six digits one word", () => {
-  const { html, text } = signInMail('https://quietmap.org/signin#AbC-123_x', '482915')
-  assert.ok(text.includes('\nOr type this code on the map: 482915\n'))
-  assert.match(html.replace(/<[^>]*>/g, ''), /\nOr type this code on the map: 482915\n/)
+test("the sign-in mail names the code in its subject and one line, and tells how the link and the code work alike", () => {
+  const { subject, html, text } = signInMail('https://quietmap.org/signin#AbC-123_x', '482915')
+  assert.match(subject, /\b482915\b/)
+  const words = html.replace(/<[^>]*>/g, '')
+  for (const part of [words, text]) {
+    assert.match(part, /\nCode: 482915\n/)
+    assert.ok(part.includes("Open the link, or type the code in the map's field: either signs you in once, within 15 minutes, and using one spends both."))
+    assert.ok(part.includes('no account is made unless its link or code is used'))
+  }
 })
