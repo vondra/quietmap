@@ -4,7 +4,7 @@ use super::network::{Edge, Network};
 use super::parallel_geometry::{same_line_limits, usage_family};
 use super::parallel_tracks::carries_passengers;
 use crate::osm::geometry::wrapped_longitude_delta;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// Cells of 0.001 degrees of latitude by 0.001 degrees of longitude times the latitude's cosine,
 /// about 110 m on a side anywhere: a point and its neighbouring cells hold every edge passing
@@ -41,8 +41,45 @@ struct Twin {
 
 pub struct TwinTracks<'a> {
     network: &'a Network,
-    cells: HashMap<(i32, i32), Vec<usize>>,
+    cells: EdgeCells,
     twins: HashMap<usize, Vec<Twin>>,
+}
+
+/// Edges by the cells their points pass through, to find the edges near another.
+pub(super) struct EdgeCells {
+    cells: HashMap<(i32, i32), Vec<usize>>,
+}
+
+impl EdgeCells {
+    pub(super) fn new(network: &Network, edges: impl Iterator<Item = usize>) -> Self {
+        let mut cells = HashMap::<(i32, i32), Vec<usize>>::new();
+        for index in edges {
+            for point in samples(&network.edges[index]) {
+                let bucket = cells.entry(cell(point)).or_default();
+                if bucket.last() != Some(&index) {
+                    bucket.push(index);
+                }
+            }
+        }
+        Self { cells }
+    }
+
+    /// The edges passing within the widest gate of a line's tracks of `track`, and some farther,
+    /// each once in index order.
+    pub(super) fn near(&self, track: &Edge) -> Vec<usize> {
+        let mut near: Vec<usize> = samples(track)
+            .flat_map(|point| {
+                let (y, x) = cell(point);
+                (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| (y + dy, x + dx)))
+            })
+            .filter_map(|key| self.cells.get(&key))
+            .flatten()
+            .copied()
+            .collect();
+        near.sort_unstable();
+        near.dedup();
+        near
+    }
 }
 
 fn cell(point: [f64; 2]) -> (i32, i32) {
@@ -152,24 +189,15 @@ impl<'a> TwinTracks<'a> {
     /// polygon takes for its own (`Network::yard_edges`), is no other track's twin and takes no
     /// share of its passage.
     pub fn new(network: &'a Network) -> Self {
-        let mut cells = HashMap::<(i32, i32), Vec<usize>>::new();
-        for (index, edge) in network.edges.iter().enumerate() {
-            if edge.traversal_only
-                || !carries_passengers(edge.traffic_mode)
-                || network.yard_edges.contains(&index)
-            {
-                continue;
-            }
-            for point in samples(edge) {
-                let bucket = cells.entry(cell(point)).or_default();
-                if bucket.last() != Some(&index) {
-                    bucket.push(index);
-                }
-            }
-        }
+        let takes_shares = (0..network.edges.len()).filter(|&index| {
+            let edge = &network.edges[index];
+            !edge.traversal_only
+                && carries_passengers(edge.traffic_mode)
+                && !network.yard_edges.contains(&index)
+        });
         Self {
             network,
-            cells,
+            cells: EdgeCells::new(network, takes_shares),
             twins: HashMap::new(),
         }
     }
@@ -184,18 +212,8 @@ impl<'a> TwinTracks<'a> {
         let cells = &self.cells;
         self.twins.entry(edge).or_insert_with(|| {
             let track = &network.edges[edge];
-            let mut candidates: Vec<usize> = samples(track)
-                .flat_map(|point| {
-                    let (y, x) = cell(point);
-                    (-1..=1).flat_map(move |dy| (-1..=1).map(move |dx| (y + dy, x + dx)))
-                })
-                .filter_map(|key| cells.get(&key))
-                .flatten()
-                .copied()
-                .collect();
-            candidates.sort_unstable();
-            candidates.dedup();
-            let mut twins: Vec<Twin> = candidates
+            let mut twins: Vec<Twin> = cells
+                .near(track)
                 .into_iter()
                 .filter_map(|other| {
                     let beside = &network.edges[other];
@@ -223,16 +241,6 @@ impl<'a> TwinTracks<'a> {
             twins.sort_by_key(key);
             twins
         })
-    }
-
-    /// Where any of `others` runs abreast of `edge` as one of its line's tracks, as fractions of
-    /// `edge`.
-    pub fn beside_any(&mut self, edge: usize, others: &HashSet<usize>) -> Vec<[f64; 2]> {
-        self.twins(edge)
-            .iter()
-            .filter(|twin| others.contains(&twin.edge))
-            .map(|twin| twin.abreast)
-            .collect()
     }
 
     /// The pieces of a passage over `from`..`to` of `edge`, cut where its line's twin tracks

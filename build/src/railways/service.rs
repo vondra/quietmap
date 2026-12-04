@@ -370,7 +370,6 @@ pub fn match_service(
         let run_count = runs.len();
         for (run_idx, run) in runs.into_iter().enumerate() {
             let walked = match matcher.walk(
-                twins,
                 run[0],
                 *run.last().unwrap(),
                 if shape.is_empty() { &[] } else { &run },
@@ -388,7 +387,7 @@ pub fn match_service(
                         run_idx,
                         run_count,
                     ) {
-                        matcher.walk(twins, adj[0], *adj.last().unwrap(), &adj)
+                        matcher.walk(adj[0], *adj.last().unwrap(), &adj)
                     } else {
                         Err("snap")
                     }

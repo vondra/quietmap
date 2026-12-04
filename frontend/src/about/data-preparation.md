@@ -456,7 +456,8 @@ beside it: a track with the same line number, or the same name where either has 
 and none mapped for freight only unless it is the nearest. Between stops it takes the
 shortest way, kept to its trip's drawn path where the timetable draws one. Where the timetable draws
 no path and a second way at most a fifth longer parts from the first, the train counts only where
-the two ways run side by side on one line's tracks. Where what it counts is longer than two and a
+the two run side by side, within 50 m and 20 degrees whichever line each is on: there either makes
+nearly the same noise. Where what it counts is longer than two and a
 half times the distance between the stops (along the drawn path, where there is one) plus 2 km, the
 train stays off the map there rather than counting on another line. At each point of its way a
 passage is shared equally among its line's tracks there, the track it runs on and those beside it

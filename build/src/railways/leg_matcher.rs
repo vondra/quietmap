@@ -3,7 +3,6 @@ use super::{
     network::Network,
     route::{self, Visit},
     search::Search,
-    twin_tracks::TwinTracks,
 };
 use std::collections::HashMap;
 
@@ -30,7 +29,6 @@ impl<'a> LegMatcher<'a> {
     }
     pub fn walk(
         &mut self,
-        twins: &mut TwinTracks,
         from: [f64; 2],
         to: [f64; 2],
         shape: &[[f64; 2]],
@@ -43,7 +41,7 @@ impl<'a> LegMatcher<'a> {
             self.hits += 1;
             return result.clone();
         }
-        let result = route::walk(self.network, &mut self.search, twins, from, to, shape);
+        let result = route::walk(self.network, &mut self.search, from, to, shape);
         self.paths.insert(key, result.clone());
         result
     }

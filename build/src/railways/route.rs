@@ -3,7 +3,6 @@ use super::{
     network::{Edge, Network, detour_bound_m, distance_to_line, project},
     parallel_geometry::same_line_limits,
     search::{Search, shared_stretches},
-    twin_tracks::TwinTracks,
 };
 use std::collections::HashMap;
 
@@ -329,7 +328,6 @@ fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
 fn shortest_between(
     network: &Network,
     search: &mut Search,
-    twins: &mut TwinTracks,
     (starts, ends): (&[Snap], &[Snap]),
     shape: &[[f64; 2]],
     corridor: &impl Fn(&Edge) -> bool,
@@ -427,7 +425,7 @@ fn shortest_between(
     if shape.is_empty()
         && let Some(alternative) = search.alternative(network, u, v, &path, &allowed)
     {
-        let shared = shared_stretches(twins, &path, &alternative);
+        let shared = shared_stretches(network, &path, &alternative);
         visits = visits
             .into_iter()
             .flat_map(|visit| {
@@ -453,7 +451,6 @@ fn shortest_between(
 pub fn walk(
     network: &Network,
     search: &mut Search,
-    twins: &mut TwinTracks,
     from: [f64; 2],
     to: [f64; 2],
     shape: &[[f64; 2]],
@@ -483,7 +480,6 @@ pub fn walk(
     match shortest_between(
         network,
         search,
-        twins,
         (start, end),
         shape,
         &corridor,
@@ -497,7 +493,6 @@ pub fn walk(
             shortest_between(
                 network,
                 search,
-                twins,
                 (&[start], &[end]),
                 shape,
                 &corridor,
@@ -566,18 +561,11 @@ mod tests {
             }
             net.index();
             let mut search = Search::new(net.nodes.len());
-            walk(
-                &net,
-                &mut search,
-                &mut TwinTracks::new(&net),
-                [45.00005, 4.0],
-                [45.00005, 4.02],
-                &[],
-            )
-            .expect("a line")
-            .iter()
-            .map(|visit| net.edges[visit.edge].way)
-            .collect::<Vec<i64>>()
+            walk(&net, &mut search, [45.00005, 4.0], [45.00005, 4.02], &[])
+                .expect("a line")
+                .iter()
+                .map(|visit| net.edges[visit.edge].way)
+                .collect::<Vec<i64>>()
         };
         assert_eq!(walked([0, 1]), walked([1, 0]));
     }
@@ -601,22 +589,9 @@ mod tests {
         net.index();
         let mut search = Search::new(net.nodes.len());
         let (from, to) = ([42.4801, 3.12], [42.4801, 3.1267]);
-        assert_eq!(
-            walk(&net, &mut search, &mut TwinTracks::new(&net), from, to, &[]).err(),
-            Some("detour")
-        );
+        assert_eq!(walk(&net, &mut search, from, to, &[]).err(), Some("detour"));
         let north = ([42.5299, 3.12], [42.5299, 3.1267]);
-        assert!(
-            walk(
-                &net,
-                &mut search,
-                &mut TwinTracks::new(&net),
-                north.0,
-                north.1,
-                &[]
-            )
-            .is_ok()
-        );
+        assert!(walk(&net, &mut search, north.0, north.1, &[]).is_ok());
     }
 
     /// A double line whose tracks, 5.6 m apart, meet only 8 and 9 km away from two stations 3 km
@@ -639,15 +614,8 @@ mod tests {
         }
         net.index();
         let mut search = Search::new(net.nodes.len());
-        let visits = walk(
-            &net,
-            &mut search,
-            &mut TwinTracks::new(&net),
-            [44.99999, 4.101],
-            [45.00006, 4.139],
-            &[],
-        )
-        .expect("a walk along the line");
+        let visits = walk(&net, &mut search, [44.99999, 4.101], [45.00006, 4.139], &[])
+            .expect("a walk along the line");
         let walked: f64 = visits
             .iter()
             .map(|visit| (visit.to - visit.from).abs() * net.edges[visit.edge].length)
@@ -693,7 +661,6 @@ mod tests {
         let visits = walk(
             &net,
             &mut search,
-            &mut TwinTracks::new(&net),
             [44.99999, 4.0003],
             [44.99999, 4.0023],
             &[],
@@ -719,7 +686,6 @@ mod tests {
         let visits = walk(
             &net,
             &mut search,
-            &mut TwinTracks::new(&net),
             [44.99999, 4.0003],
             [44.99999, 4.0023],
             &[],
@@ -772,15 +738,8 @@ mod tests {
         }
         net.index();
         let mut search = Search::new(net.nodes.len());
-        let visits = walk(
-            &net,
-            &mut search,
-            &mut TwinTracks::new(&net),
-            [45.00001, 4.002],
-            [45.00001, 4.018],
-            &[],
-        )
-        .expect("a walk along the Frankston line");
+        let visits = walk(&net, &mut search, [45.00001, 4.002], [45.00001, 4.018], &[])
+            .expect("a walk along the Frankston line");
         assert!(visits.iter().all(|visit| net.edges[visit.edge].way == 1));
     }
 
@@ -827,7 +786,6 @@ mod tests {
         let visits = walk(
             net,
             &mut search,
-            &mut TwinTracks::new(net),
             [44.99999, 3.9995],
             [45.00001, 4.0315],
             &[],
@@ -859,14 +817,17 @@ mod tests {
         assert_eq!(kept_ways(&net), [10, 11, 15, 50]);
     }
 
-    /// Two lines of different refs 30 m apart for 1.6 km: a train on one is not on the other, so
-    /// where the routes take either the leg keeps neither, where two routes within 50 m ran
-    /// together whatever their lines and the leg kept the kilometres on the one that won.
+    /// Two lines of different refs, and a line's two unnamed tracks, 20 m apart for 1.6 km: either
+    /// way the routes run together within 50 m, which makes nearly the same noise whichever track
+    /// carries the train, so the leg keeps the stretch, where keeping only one line's tracks took
+    /// the trains off both (4.7 % of India's ambiguous legs' train-km and 9.9 % of Europe's; the
+    /// coordinator's decision of 2026-12-04).
     #[test]
-    fn an_ambiguous_leg_keeps_no_stretch_of_another_line_beside_it() {
-        let net = two_lines_then_two_approaches(0.00027, 0.005, ["A", "B"]);
-        let ways = kept_ways(&net);
-        assert!(!ways.contains(&11) && !ways.contains(&21), "{ways:?}");
+    fn an_ambiguous_leg_keeps_tracks_running_together_whatever_their_lines() {
+        for refs in [["A", "B"], ["", ""]] {
+            let net = two_lines_then_two_approaches(0.00018, 0.005, refs);
+            assert_eq!(kept_ways(&net), [10, 11, 15, 50], "{refs:?}");
+        }
     }
 
     /// Two mirrored routes between two stations whose middle edges cross in an X at 51 degrees:
@@ -902,7 +863,6 @@ mod tests {
         let visits = walk(
             &net,
             &mut search,
-            &mut TwinTracks::new(&net),
             [44.99999, 3.9995],
             [44.99999, 4.0205],
             &[],
@@ -950,7 +910,6 @@ mod tests {
         let visits = walk(
             &net,
             &mut search,
-            &mut TwinTracks::new(&net),
             [0.00001, -0.0005],
             [0.00001, 0.0903],
             &[],
@@ -1004,15 +963,7 @@ mod tests {
         let to = [0.00008, 0.02];
         let shape = [[0.00005, 0.0], [0.00005, 0.02]];
         let mut search = Search::new(net.nodes.len());
-        let visits = walk(
-            &net,
-            &mut search,
-            &mut TwinTracks::new(&net),
-            from,
-            to,
-            &shape,
-        )
-        .expect("parallel track fallback");
+        let visits = walk(&net, &mut search, from, to, &shape).expect("parallel track fallback");
         assert_eq!(visits.len(), 3);
         let ways: Vec<i64> = visits.iter().map(|v| net.edges[v.edge].way).collect();
         assert!(

@@ -15,6 +15,13 @@ pub(super) const MIN_OVERLAP_FRACTION: f64 = 0.3;
 const TOKENLESS_HEADING_DEG: f64 = 10.0;
 const SAME_TOKEN_LATERAL_M: f64 = 50.0;
 const SAME_TOKEN_HEADING_DEG: f64 = 20.0;
+/// The widest gate of a line's tracks, laterally and in heading, within which two routes run
+/// together whatever their lines' names: two routes within 50 m make nearly the same noise at a
+/// receiver whichever line carries the train, while dropping the stretch takes the trains off
+/// both lines, which then read the prior, the larger error (the coordinator's decision of
+/// 2026-12-04, after the partition alone dropped 4.7 % of India's ambiguous legs' train-km and
+/// 9.9 % of Europe's).
+pub(super) const RUNNING_TOGETHER: (f64, f64) = (SAME_TOKEN_LATERAL_M, SAME_TOKEN_HEADING_DEG);
 
 pub(super) struct Track {
     start: [f64; 2],
