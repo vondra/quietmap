@@ -60,7 +60,7 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
 /** How to hold the phone, said before a take, which lasts `length`; not signed in (or not known yet),
  *  once, where a take without an account goes and for how long, or, in a browser that keeps nothing, that
  *  it cannot be claimed: told once shown. */
-export function HowToRecord({ length, signedOut }: { length: string, signedOut: boolean }) {
+export function HowToRecord({ signedOut }: { signedOut: boolean }) {
   const [due] = useState(() => signedOut ? withoutAccountNoteDue() : null)
   useEffect(() => {
     if (due) toldWithoutAccount()
@@ -68,13 +68,13 @@ export function HowToRecord({ length, signedOut }: { length: string, signedOut: 
   return (
     <>
       <p className="text-foreground">
-        Stand still and hold the phone as you read it, at arm&apos;s length, your fingers on its sides and off
-        its bottom edge, where the microphone is. {length}, voices nearby too.
+        It hears the noise around you, and wind spoils it: hold the phone by its sides, its microphones free.
+        Say anything about this place or the map, we read it, then let it be quiet for a while. It records until Stop.
       </p>
       {due && (
-        <p data-testid="without-account-note" className="text-xs">
-          Without an account, the take is sent to Quiet Map with its place and kept a year
-          {due === 'claimable' ? ', unless you sign in on this phone to claim it.' : '. This browser keeps nothing that could claim it later.'}
+        <p data-testid="without-account-note">
+          {due === 'claimable' ? 'Sent with its place and kept a year; sign in on this phone to keep it with your places.'
+            : 'Sent with its place and kept a year; this browser cannot claim it later.'}
         </p>
       )}
     </>
@@ -136,7 +136,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
       {shown.asking && (
         <div className="flex flex-col gap-2">
-          <HowToRecord length="It records until you press Stop" signedOut={typeof shown.account !== 'string'} />
+          <HowToRecord signedOut={typeof shown.account !== 'string'} />
           <div className="flex justify-end gap-2">
             <button className={BUTTON} onClick={() => media.ask(false)}>Cancel</button>
             <button className={PRIMARY_BUTTON} onClick={() => media.record()}>OK, record</button>

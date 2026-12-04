@@ -1,7 +1,7 @@
 // The address that records where the visitor stands, /?record, which the map added to a phone's home
 // screen opens, in a real browser with Chromium's fake microphone and position, the server mocked: on an
 // iPhone's and a Pixel's screen, signed in or out, it opens the place where the phone stands with no take
-// started, and one tap records 30 s there; a position refused or too coarse is told and the map stays as
+// started, and one tap records there until Stop; a position refused or too coarse is told and the map stays as
 // it is. A desktop opens the address as any link.
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
@@ -17,8 +17,7 @@ const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 test.describe('phone', () => {
   test.use({ ...PHONE, permissions: ['microphone', 'geolocation'], geolocation: STANDING })
 
-  test('signed in, one tap records 30 s where the phone stands and keeps it with the account', async ({ page, context }) => {
-    // The take lasts its 30 s of samples, which the page's clock cannot hasten.
+  test('signed in, one tap records where the phone stands until Stop and keeps it with the account', async ({ page, context }) => {
     test.setTimeout(120_000)
     // How often the page asks where the phone stands: once, whatever the page draws anew.
     await page.addInitScript(() => {
@@ -42,7 +41,7 @@ test.describe('phone', () => {
       const here = page.getByTestId('record-here')
       const button = here.getByRole('button', { name: 'Record here' })
       await expect(button).toBeVisible()
-      await expect(here).toContainText('It records 30 seconds, voices nearby too.')
+      await expect(here).toContainText('It records until Stop.')
       await expect(page.getByTestId('open-place')).toBeVisible()
       // The word left the address: a reload or a copied link does not record again.
       expect(new URL(page.url()).search).toBe('')
@@ -59,9 +58,11 @@ test.describe('phone', () => {
       expect(await page.evaluate(() => (window as unknown as { positionWatches: number }).positionWatches)).toBe(1)
       await button.tap()
       const media = page.getByTestId('place-media')
-      await expect(media.getByTestId('recording-time')).toHaveText(/^0:[0-2]\d left$/)
+      // It counts up, with no end of its own: the visitor stops it.
+      await expect(media.getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
       await expect(here).toHaveCount(0)
       await page.screenshot(shot('recording-here-phone'))
+      await media.getByRole('button', { name: 'Stop' }).tap()
       await expect(media.getByTestId('media-item')).toHaveCount(1, { timeout: 60_000 })
       await page.screenshot(shot('kept-here-phone'))
     } finally {
@@ -71,8 +72,8 @@ test.describe('phone', () => {
     const [take] = sent
     expect(take.about.lat).toBeCloseTo(POINT.lat, 3)
     expect(take.about.lng).toBeCloseTo(POINT.lng, 3)
-    expect(take.body.readUInt32LE(40) / 2 / take.body.readUInt32LE(24)).toBe(30)
-    expect(take.about.details).toMatchObject({ ended: 'limit' })
+    expect(take.body.readUInt32LE(40) / 2 / take.body.readUInt32LE(24)).toBeGreaterThan(1)
+    expect(take.about.details).toMatchObject({ ended: 'stopped' })
   })
 
   test('a microphone refused at the first tap leaves the button for the next', async ({ page }) => {
@@ -94,7 +95,7 @@ test.describe('phone', () => {
     await expect(page.getByText('The microphone is not allowed for the map')).toBeVisible()
     await expect(button).toBeVisible()
     await button.tap()
-    await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:[0-2]\d left$/)
+    await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:\d\d$/)
     await expect(page.getByTestId('record-here')).toHaveCount(0)
   })
 })

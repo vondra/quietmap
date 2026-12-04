@@ -1,6 +1,6 @@
 // The page opened to record where the visitor stands (lib/record-here.ts), as the map added to a phone's
 // home screen opens, on a touch screen, under the search field: it finds the phone's position, opens the
-// place there and shows how to hold the phone with one large button, whose tap records 30 s there, kept
+// place there and shows what a take hears with one large button, whose tap records there until Stop, kept
 // as every take (lib/media-keeper.ts), with the account or, signed out, on the phone until a sign-in; a
 // position refused or coarser than a street block is said, and the map stays as it is for the place's
 // own microphone. A desktop opens the address as any.
@@ -8,7 +8,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { X } from 'lucide-react'
 import type { MediaKeeper } from '../lib/media-keeper'
 import { SAME_PLACE_M, samePlace } from '../lib/place-rules'
-import { RECORD_HERE_S, recordHere } from '../lib/record-here'
+import { recordHere } from '../lib/record-here'
 import type { Position } from '../lib/url-state'
 import { HowToRecord } from './PlaceMedia'
 import { ICON_BUTTON, LARGE_PRIMARY_BUTTON } from './ui/button'
@@ -50,11 +50,11 @@ export default function RecordHere({ media, onOpen }: {
   return (
     <div data-testid="record-here" className={`${CARD} flex-col`}>
       {found.accuracyM > SAME_PLACE_M && <p>Your position is known to within {Math.round(found.accuracyM)} m.</p>}
-      <HowToRecord length={`It records ${RECORD_HERE_S} seconds`} signedOut={typeof shown.account !== 'string'} />
+      <HowToRecord signedOut={typeof shown.account !== 'string'} />
       {/* A browser starts a microphone only in a tap: this is the one. */}
       <button
         className={LARGE_PRIMARY_BUTTON}
-        onClick={() => media.record(RECORD_HERE_S)}
+        onClick={() => media.record()}
       >
         Record here
       </button>

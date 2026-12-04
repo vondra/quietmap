@@ -26,7 +26,7 @@ test('a recording at the open place goes to the account as a WAV; one not kept w
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
   // How to record, in two sentences; nothing is recorded before its OK, and Cancel takes it away.
-  await expect(media).toContainText('until you press Stop')
+  await expect(media).toContainText('It records until Stop.')
   await media.getByRole('button', { name: 'Cancel' }).tap()
   await expect(media).toHaveCount(0)
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
@@ -399,7 +399,7 @@ test.describe('signed out, the session, the claims and the limits', () => {
     const media = page.getByTestId('place-media')
     const note = media.getByTestId('without-account-note')
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(note).toHaveText('Without an account, the take is sent to Quiet Map with its place and kept a year, unless you sign in on this phone to claim it.')
+    await expect(note).toHaveText('Sent with its place and kept a year; sign in on this phone to keep it with your places.')
     await page.screenshot({ path: test.info().outputPath('without-account-note.png') })
     await media.getByRole('button', { name: 'OK, record' }).tap()
     await expect(media.getByTestId('recording-time')).toHaveText('0:01')
@@ -510,7 +510,7 @@ test.describe('signed out, the session, the claims and the limits', () => {
     await signedInMap(page, { signedIn: false })
     await openPoint(page)
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(page.getByTestId('without-account-note')).toHaveText('Without an account, the take is sent to Quiet Map with its place and kept a year. This browser keeps nothing that could claim it later.')
+    await expect(page.getByTestId('without-account-note')).toHaveText('Sent with its place and kept a year; this browser cannot claim it later.')
   })
 })
 

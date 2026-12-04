@@ -5,9 +5,6 @@
 import { position, type Position } from './url-state.ts'
 import { SAME_PLACE_M } from './place-rules.ts'
 
-/** The take the address makes, stopped by itself: long enough for a level, short enough to stand still
- *  for before the phone goes back into a pocket; a longer one is the place's own microphone's. */
-export const RECORD_HERE_S = 30
 /** How long the phone is given, from its first answer, to find its position to within SAME_PLACE_M: a
  *  phone's GPS fixes outdoors within seconds once on, its first fixes from Wi-Fi or the cell coarser. */
 const POSITION_WAIT_MS = 20_000
