@@ -326,7 +326,7 @@ export default function App() {
         onForget={forgetPlace}
         onSignIn={account === null ? () => setCardTab('account') : undefined}
         // The microphone and the camera where a visitor records, on a touch screen, by the place's name;
-        // under the row the take, the how-to before it, and the place's recordings and photos. Made anew
+        // under the row the take while it runs, and the place's recordings and photos. Made anew
         // for each place and account under its key (what was open belongs to them): siblings under one
         // key once left a name field behind.
         openAction={<MediaButtons media={media} />}

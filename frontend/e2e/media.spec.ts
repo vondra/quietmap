@@ -1,6 +1,6 @@
 // Recordings and photos of a place in a real browser with Chromium's fake microphone, the server
-// mocked: on a phone the open place's row under the search field carries the microphone, which says how
-// to record and starts at its OK, asking a microphone the camera still holds again until it comes, else
+// mocked: on a phone the open place's row under the search field carries the microphone, which records at
+// its tap and says how to help the take, asking a microphone the camera still holds again until it comes, else
 // telling to try again in a moment, and a person's no at once; the take shows its level, runs until
 // Stop and goes to the account as the WAV the server takes, under an id of its own, with the place, the
 // time of its first sound and how it was recorded, unless its first seconds carry no sound; one the
@@ -21,7 +21,7 @@ const PHOTO = readFileSync(new URL('../../server/src/media/photo-with-gps.jpg', 
 
 test('wind on the microphone is told while it blows and not for a steady hum, then no more', async ({ page }) => {
   // The microphone starts silent, then hears a steady low hum (as a road's) with a faint hiss; the test
-  // blows it in gusts, as wind on a microphone sounds, and stops them.
+  // blows it in gusts, as wind on a microphone sounds, then silences it, which must not hold the word.
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       const context = new AudioContext()
@@ -45,7 +45,10 @@ test('wind on the microphone is told while it blows and not for a steady hum, th
       const depth = context.createGain()
       depth.gain.value = 0
       gust.connect(depth).connect(hum.gain)
-      Object.assign(window, { gusts: (blowing: boolean) => depth.gain.setValueAtTime(blowing ? 0.22 : 0, context.currentTime) })
+      Object.assign(window, {
+        gusts: (blowing: boolean) => depth.gain.setValueAtTime(blowing ? 0.22 : 0, context.currentTime),
+        silence: () => started.gain.setValueAtTime(0, context.currentTime),
+      })
       gust.start()
       const noise = context.createBuffer(1, context.sampleRate, context.sampleRate)
       noise.getChannelData(0).forEach((_, k, samples) => { samples[k] = (Math.random() * 2 - 1) * 0.002 })
@@ -61,16 +64,30 @@ test('wind on the microphone is told while it blows and not for a steady hum, th
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
   const word = media.getByTestId('wind')
-  const gusts = (blowing: boolean) => page.evaluate(on => (window as unknown as { gusts: (blowing: boolean) => void }).gusts(on), blowing)
+  const gusts = () => page.evaluate(() => (window as unknown as { gusts: (blowing: boolean) => void }).gusts(true))
+  const silence = () => page.evaluate(() => (window as unknown as { silence: () => void }).silence())
   await expect(media.getByTestId('recording-time')).toHaveText('0:02')
   expect(await word.textContent()).toBe('Record the noise, not the wind')
-  await gusts(true)
+  await gusts()
   await expect(word).toHaveText('Wind: turn your back to it')
   await page.screenshot({ path: test.info().outputPath('recording-wind.png') })
-  await gusts(false)
+  // Silence after the gusts is no wind: the word goes after its hold.
+  await silence()
   await expect(word).toHaveText('Record the noise, not the wind')
   await media.getByRole('button', { name: 'Stop' }).tap()
   await expect(word).toHaveCount(0)
+})
+
+test('a tap not meant is undone: a take discarded while it records is sent nowhere', async ({ page }) => {
+  const { sent } = await signedInMap(page)
+  const row = await openPoint(page)
+  const media = page.getByTestId('place-media')
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+  await media.getByRole('button', { name: 'Discard this recording' }).tap()
+  await expect(media).toHaveCount(0)
+  await page.waitForTimeout(1500)
+  expect(sent).toHaveLength(0)
 })
 
 test('a recording at the open place goes to the account as a WAV; one not kept waits and is sent again under its id at a tap', async ({ page }) => {
@@ -276,8 +293,9 @@ test('a take\'s time is its first sound\'s, not the tap before a minute of the p
   await page.clock.install()
   const row = await openPoint(page)
   const media = page.getByTestId('place-media')
-  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  // Read before the tap, which now starts the take and its dialog's wait.
   const tapped = await page.evaluate(() => Date.now())
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
   await page.clock.fastForward(70_000)
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
   const stopped = await page.evaluate(() => Date.now())

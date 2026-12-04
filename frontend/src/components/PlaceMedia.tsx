@@ -6,7 +6,7 @@
 // one's takes, and the place's items, each opened by a tap to play or look at, from the page until the
 // account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Camera, CircleStop, Clock, Ear, Image as ImageIcon, LoaderCircle, MessageCircle, Mic, Play, UserRound, Wind, X } from 'lucide-react'
+import { Camera, CircleStop, Clock, Ear, Image as ImageIcon, LoaderCircle, MessageCircle, Mic, Play, Trash2, UserRound, Wind, X } from 'lucide-react'
 import { mediaUrl } from '../lib/media'
 import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
@@ -76,11 +76,11 @@ function HeldBySides() {
 function WhileRecording({ windy }: { windy: boolean }) {
   const ROW = 'flex items-center gap-2'
   return (
-    <ul className="flex flex-col gap-1 text-foreground">
+    <ul role="list" className="flex flex-col gap-1 text-foreground">
       <li className={`${ROW} ${windy ? 'font-medium text-destructive' : ''}`}>
         {windy ? <Wind className="size-4 shrink-0" aria-hidden="true" /> : <Ear className="size-4 shrink-0" aria-hidden="true" />}
         {/* A status from the take's start, so that a screen reader hears the wind come. */}
-        <span data-testid="wind" role="status">{windy ? 'Wind: turn your back to it' : 'Record the noise, not the wind'}</span>
+        <span data-testid="wind" role="status" aria-atomic="true">{windy ? 'Wind: turn your back to it' : 'Record the noise, not the wind'}</span>
       </li>
       <li className={ROW}><HeldBySides />Hold it by the sides</li>
       <li className={ROW}><MessageCircle className="size-4 shrink-0" aria-hidden="true" />Say anything about this place or the map</li>
@@ -153,9 +153,13 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
           {recording.phase === 'recording' && (
             <span data-testid="recording-time" className="flex flex-1 items-center gap-2 font-medium text-foreground tabular-nums">
               <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true"><span className="size-2.5 animate-pulse rounded-full bg-red-600" /></span>
-              {recording.secondsMax === null ? clock(recording.seconds) : `${clock(recording.secondsMax - recording.seconds)} left`}
+              {clock(recording.seconds)}
               <SoundLevels levels={recording.levels} />
             </span>
+          )}
+          {/* A tap records at once, so a tap not meant is undone here, before the take is kept. */}
+          {recording.phase === 'recording' && (
+            <button aria-label="Discard this recording" className={ICON_BUTTON} onClick={media.discardRecording}><Trash2 className="size-4" /></button>
           )}
           <button className={PRIMARY_BUTTON} onClick={media.stopRecording}>
             <CircleStop className="size-4" /> {recording.phase === 'recording' ? 'Stop' : 'Cancel'}
@@ -195,10 +199,12 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
         </p>
       )}
       {sentWithoutAccount && (
-        <button className="flex min-h-11 w-full items-center gap-2 text-left text-foreground" onClick={onSignIn}>
-          <UserRound className="size-4 shrink-0" aria-hidden="true" />
-          <span>Keep your recordings and places: <span className={TEXT_LINK}>sign in</span></span>
-        </button>
+        <div role="status">
+          <button className="flex min-h-11 w-full items-center gap-2 text-left text-foreground" onClick={onSignIn}>
+            <UserRound className="size-4 shrink-0" aria-hidden="true" />
+            <span>Keep your recordings and places: <span className={TEXT_LINK}>sign in</span></span>
+          </button>
+        </div>
       )}
       {/* Always there, so that a tap can start it. */}
       <audio ref={player} controls preload="none" hidden={shownKind !== 'sound'} className="h-9 w-full" />

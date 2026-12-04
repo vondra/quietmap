@@ -45,8 +45,8 @@ export interface MediaShown {
   /** Recordings and photos not yet kept, of every place and account. */
   pending: Pending[]
   /** The take while it runs: its phase, seconds taken, the last blocks' levels (dBFS, recorder.ts),
-   *  whether wind blows on the microphone, and the seconds it stops at by itself, if any. */
-  recording: { phase: RecordingPhase, seconds: number, levels: number[], windy: boolean, secondsMax: number | null } | null
+   *  and whether wind blows on the microphone. */
+  recording: { phase: RecordingPhase, seconds: number, levels: number[], windy: boolean } | null
   /** What went wrong with the last recording or photo before it could be sent. */
   problem: string | null
   /** A take of this page went without an account. */
@@ -225,21 +225,21 @@ export function createMediaKeeper(start: typeof startRecording) {
       listItems(account, place)
     },
 
-    /** Shows how to record, or takes it back. */
-    /** Records at the open place until stopped, or `secondsMax` passed; called in a tap. */
-    record(secondsMax: number | null = null) {
+    /** Records at the open place until stopped; called in a tap. */
+    record() {
       if (recorder || !shown.place) return
       const at = { account: shown.account, place: shown.place }
       show({ problem: null })
-      recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy, secondsMax } }), (take: Take | null, problem?: string) => {
+      recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy } }), (take: Take | null, problem?: string) => {
         recorder = null
         show({ recording: null, problem: problem ?? null })
         // An account that appeared while it recorded takes it.
         const account = at.account ?? shown.account
         if (take) queueUpload({ ...at, account }, { kind: 'sound', takenAt: take.takenAt, body: take.wav, durationS: take.durationS, details: take.details })
-      }, secondsMax)
+      })
     },
     stopRecording: () => recorder?.stop(),
+    discardRecording: () => recorder?.discard(),
     resumeRecording: () => recorder?.resume(),
 
     /** Keeps a photo the visitor took or chose at the open place. */

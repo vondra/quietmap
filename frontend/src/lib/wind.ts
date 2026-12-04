@@ -14,16 +14,16 @@ export function windListener(rate: number, blocksASecond: number): (block: Float
   const lows: number[] = []
   const bands: number[] = []
   let blocksLeft = 0
-  let spectrum: { re: Float64Array, im: Float64Array, window: Float64Array } | null = null
+  let spectrum: Spectrum | null = null
   return block => {
     // The block's latest power of two of samples, through a Blackman window.
     let size = 1
     while (size * 2 <= block.length) size *= 2
-    if (spectrum?.re.length !== size) spectrum = { re: new Float64Array(size), im: new Float64Array(size), window: blackman(size) }
+    if (spectrum?.re.length !== size) spectrum = spectrumOf(size)
     const { re, im, window } = spectrum
     for (let k = 0; k < size; k++) re[k] = block[block.length - size + k] * window[k]
     im.fill(0)
-    fft(re, im)
+    fft(spectrum)
     let low = 0
     let band = 0
     for (let bin = 1; bin * rate < WIND.bandHz[1] * size; bin++) {
@@ -31,6 +31,8 @@ export function windListener(rate: number, blocksASecond: number): (block: Float
       if (bin * rate < WIND.lowHz * size) low += power
       else if (bin * rate >= WIND.bandHz[0] * size) band += power
     }
+    // Judged anew only on a block heard: a silent one would judge the last second again and hold the word.
+    let blows = false
     if (low > 0 && band > 0) {
       lows.push(low)
       bands.push(band)
@@ -38,8 +40,8 @@ export function windListener(rate: number, blocksASecond: number): (block: Float
         lows.shift()
         bands.shift()
       }
+      blows = lows.length === blocksASecond && windIn(lows, bands)
     }
-    const blows = lows.length === blocksASecond && windIn(lows, bands)
     blocksLeft = blows ? WIND.toldS * blocksASecond : Math.max(0, blocksLeft - 1)
     return blocksLeft > 0
   }
@@ -58,13 +60,21 @@ function windIn(lows: number[], bands: number[]): boolean {
   return 10 * Math.log10(sum(lows) / sum(bands)) > WIND.overDb && (percentile(0.75) - percentile(0.25)) / 1.349 > WIND.gustDb
 }
 
-/** NumPy's `blackman(size)`, which the thresholds were measured with. */
-function blackman(size: number): Float64Array {
-  return Float64Array.from({ length: size }, (_, k) => 0.42 - 0.5 * Math.cos(2 * Math.PI * k / (size - 1)) + 0.08 * Math.cos(4 * Math.PI * k / (size - 1)))
+/** A transform's buffers for `size` samples, with NumPy's `blackman(size)`, which the thresholds were measured
+ *  with, and the roots of unity its butterflies take, made once. */
+type Spectrum = { re: Float64Array, im: Float64Array, window: Float64Array, cos: Float64Array, sin: Float64Array }
+function spectrumOf(size: number): Spectrum {
+  return {
+    re: new Float64Array(size),
+    im: new Float64Array(size),
+    window: Float64Array.from({ length: size }, (_, k) => 0.42 - 0.5 * Math.cos(2 * Math.PI * k / (size - 1)) + 0.08 * Math.cos(4 * Math.PI * k / (size - 1))),
+    cos: Float64Array.from({ length: size / 2 }, (_, k) => Math.cos(-2 * Math.PI * k / size)),
+    sin: Float64Array.from({ length: size / 2 }, (_, k) => Math.sin(-2 * Math.PI * k / size)),
+  }
 }
 
-/** The discrete Fourier transform in place, `re.length` a power of two (iterative radix 2). */
-function fft(re: Float64Array, im: Float64Array) {
+/** The discrete Fourier transform of `re` + i `im` in place, their length a power of two (iterative radix 2). */
+function fft({ re, im, cos, sin }: Spectrum) {
   const n = re.length
   for (let k = 1, j = 0; k < n; k++) {
     let bit = n >> 1
@@ -79,8 +89,8 @@ function fft(re: Float64Array, im: Float64Array) {
     const half = length / 2
     for (let start = 0; start < n; start += length) {
       for (let k = 0; k < half; k++) {
-        const wr = Math.cos(-2 * Math.PI * k / length)
-        const wi = Math.sin(-2 * Math.PI * k / length)
+        const wr = cos[k * n / length]
+        const wi = sin[k * n / length]
         const [a, b] = [start + k, start + k + half]
         const vr = re[b] * wr - im[b] * wi
         const vi = re[b] * wi + im[b] * wr

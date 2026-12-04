@@ -56,6 +56,8 @@ export interface Take {
 
 export interface Recorder {
   stop(): void
+  /** Ends the take and keeps nothing: a tap the visitor did not mean. */
+  discard(): void
   /** Starts the audio the browser held back; called in a tap. */
   resume(): void
 }
@@ -99,20 +101,19 @@ async function device(): Promise<Record<string, unknown> | null> {
   return data ? data.getHighEntropyValues(['model', 'platformVersion']).catch(() => null) : null
 }
 
-/** Starts a recording, in the tap that asked for it, of at most `secondsMax`. `onPhase` hears its phase,
+/** Starts a recording, in the tap that asked for it, of at most what the server keeps. `onPhase` hears its phase,
  *  the seconds taken, the last LEVELS_SHOWN blocks' levels (dBFS, oldest first) and whether wind blows
  *  on the microphone; `onEnd` gets the take,
  *  or null and what went wrong when nothing was taken. */
 export function startRecording(
   onPhase: (phase: RecordingPhase, seconds: number, levels: number[], windy: boolean) => void,
   onEnd: (take: Take | null, problem?: string) => void,
-  secondsMax: number | null = null,
 ): Recorder {
   const context = new AudioContext()
   void context.resume()
   const rate = context.sampleRate
   // At most what the server keeps: ten minutes, and its samples at 48 kHz.
-  const samplesMax = Math.min(RECORDING_SAMPLES_MAX, Math.round(Math.min(secondsMax ?? Infinity, RECORDING_SECONDS_MAX) * rate))
+  const samplesMax = Math.min(RECORDING_SAMPLES_MAX, Math.round(RECORDING_SECONDS_MAX * rate))
   const blocks: Int16Array<ArrayBuffer>[] = []
   let taken = 0
   let takenAt: number | null = null
@@ -245,6 +246,7 @@ export function startRecording(
 
   return {
     stop: () => end('stopped'),
+    discard: () => end(null),
     resume: () => void context.resume(),
   }
 }
