@@ -9,7 +9,7 @@
 // microphone, it ends with what it has. A take whose first seconds carry no sound at all (an input that
 // gives zeros, as a Bluetooth headset's may) ends with nothing, as a paused microphone's does.
 import workletUrl from './recorder-worklet.ts?worker&url'
-import { RECORDING_SAMPLES_MAX, pcm16, wavFile } from './wav.ts'
+import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX, pcm16, wavFile } from './wav.ts'
 
 /** The voice processing asked off: requests, which a browser may not grant; what it did is kept. */
 const MICROPHONE = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
@@ -105,8 +105,8 @@ export function startRecording(
   const context = new AudioContext()
   void context.resume()
   const rate = context.sampleRate
-  // At most what the server keeps: ten minutes at 48 kHz.
-  const samplesMax = Math.min(RECORDING_SAMPLES_MAX, secondsMax === null ? Infinity : Math.round(secondsMax * rate))
+  // At most what the server keeps: ten minutes, and its samples at 48 kHz.
+  const samplesMax = Math.min(RECORDING_SAMPLES_MAX, Math.round(Math.min(secondsMax ?? Infinity, RECORDING_SECONDS_MAX) * rate))
   const blocks: Int16Array<ArrayBuffer>[] = []
   let taken = 0
   let takenAt: number | null = null

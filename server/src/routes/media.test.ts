@@ -4,14 +4,18 @@
 // another account's items out of reach; an upload refused before its body is read when signed out,
 // from another site or for another account; a wrong body, type, point, time or id refused, a
 // half-minute recording at 48 kHz taken; a photo kept without its EXIF; an account's 200 items and
-// the disk's free space; everything deleted with the account. A take without an account kept apart,
-// shown to nobody and claimed by an account signed in on its device; refused unless the page's WAV with
-// its point and time alone, from the map, with its device; a device's, every device's and a
-// connection's limits said.
+// the disk's free space; everything deleted with the account. A take without an account kept with no
+// owner, its file where it was written, shown to nobody, and owned by an account signed in on its
+// device, one take under its id whichever way it came; refused unless the page's WAV of at most ten
+// minutes with its point and time alone, from the map, with its device, its headers before its body; a
+// device's, every device's and a connection's limits said with when they reopen, counted in a ledger a
+// claim does not shrink; a claim's checks before any body; a year's keeping, a ceiling, and files
+// without rows swept.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
@@ -19,7 +23,7 @@ import Fastify from 'fastify'
 import compress from '@fastify/compress'
 import rateLimit from '@fastify/rate-limit'
 import { RECORDING_SAMPLES_MAX, pcm16, wavHeader } from '../../../frontend/src/lib/wav.ts'
-import { ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
+import { ANONYMOUS_KEPT_MS, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
 import { accountRoutes } from './account.ts'
 import { mediaRoutes } from './media.ts'
 
@@ -40,10 +44,10 @@ const DEVICE = 'd'.repeat(32)
 
 /** The routes on a fresh database, the disk deemed to have room unless `diskFreeMinBytes` says, each
  *  client's requests limited as the map's when `limited`. */
-async function server(t: test.TestContext, { diskFreeMinBytes = 0, limited = false } = {}) {
+async function server(t: test.TestContext, { diskFreeMinBytes = 0, limited = false, anonymousKeptBytesMax = undefined as number | undefined } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'qm-media-'))
   const database = join(directory, 'accounts.sqlite')
-  const store = new AccountStore(database, { diskFreeMinBytes })
+  const store = new AccountStore(database, { diskFreeMinBytes, anonymousKeptBytesMax })
   const app = Fastify()
   await app.register(compress)
   if (limited) await app.register(rateLimit, { global: false })
@@ -66,7 +70,9 @@ async function server(t: test.TestContext, { diskFreeMinBytes = 0, limited = fal
   const sendAnonymous = (k: number, body: Buffer, { type = 'audio/wav', device = DEVICE, origin = ORIGIN, header = pointAndTime() } = {}) =>
     app.inject({ method: 'PUT', url: `/api/media/anonymous/${id(k)}`, payload: body,
       headers: { origin, 'content-type': type, 'x-quietmap-device': device, 'x-quietmap-media': header } })
-  return { app, store, signIn, upload, sendAnonymous, media: `${database}-media`, anonymous: `${database}-anonymous` }
+  const claim = (headers: Record<string, string>, device = DEVICE) =>
+    app.inject({ method: 'POST', url: '/api/media/claim', headers: { ...headers, 'x-quietmap-device': device } })
+  return { app, store, signIn, upload, sendAnonymous, claim, media: `${database}-media`, anonymous: `${database}-anonymous` }
 }
 
 test('a recording uploaded under its id is listed at its place, read whole and in ranges, and deleted with its file', async (t) => {
@@ -207,31 +213,53 @@ test('an upload waits while the disk keeping it has less than its floor free', a
   assert.match(refused.json().error, /no room/)
 })
 
-test('a take without an account is kept apart, shown to nobody, and becomes the items of an account signed in on its device', async (t) => {
-  const { app, signIn, sendAnonymous, media, anonymous } = await server(t)
+test('a take without an account has no owner, is shown to nobody, and an account signed in on its device owns it where its file lies', async (t) => {
+  const { app, signIn, sendAnonymous, claim, media, anonymous } = await server(t)
   const recording = wav(2)
   const sent = await sendAnonymous(1, recording)
   assert.equal(sent.statusCode, 200)
   assert.deepEqual(sent.json(), { id: id(1), kind: 'sound', ...PLACE, takenAt: TAKEN_AT, bytes: recording.length, durationS: 2 })
   assert.deepEqual(readFileSync(join(anonymous, `${id(1)}.wav`)), recording)
-  assert.deepEqual(readdirSync(media), [])
-  // A retry of its bytes from its device answers the take; its id from another device is refused.
-  assert.equal((await sendAnonymous(1, recording)).statusCode, 200)
-  assert.equal((await sendAnonymous(1, recording, { device: 'e'.repeat(32) })).statusCode, 409)
+  // A retry of its bytes answers the take; other bytes under its id are refused.
+  assert.equal((await sendAnonymous(1, recording, { device: 'e'.repeat(32) })).statusCode, 200)
+  assert.equal((await sendAnonymous(1, wav(2, 0.5))).statusCode, 409)
 
   const owner = signIn('owner@example.org')
   const listed = () => app.inject({ url: `/api/media?lat=${PLACE.lat}&lng=${PLACE.lng}`, headers: { cookie: owner.cookie } })
+  const read = () => app.inject({ url: `/api/media/${id(1)}`, headers: { cookie: owner.cookie } })
   assert.deepEqual((await listed()).json(), { items: [] })
-  assert.equal((await app.inject({ url: `/api/media/${id(1)}`, headers: { cookie: owner.cookie } })).statusCode, 404)
-  const claim = (headers: Record<string, string>, device = DEVICE) =>
-    app.inject({ method: 'POST', url: '/api/media/claim', headers: { ...headers, 'x-quietmap-device': device } })
+  assert.equal((await read()).statusCode, 404)
   assert.equal((await claim({ origin: ORIGIN })).statusCode, 401)
-  assert.deepEqual((await claim(owner, 'e'.repeat(32))).json(), { claimed: 0 })
-  assert.deepEqual((await claim(owner)).json(), { claimed: 1 })
+  assert.deepEqual((await claim(owner, 'e'.repeat(32))).json(), { claimed: 0, left: 0 })
+  assert.deepEqual((await claim(owner)).json(), { claimed: 1, left: 0 })
   assert.deepEqual((await listed()).json().items.map((item: { id: string }) => item.id), [id(1)])
-  assert.deepEqual(readFileSync(join(media, '1', `${id(1)}.wav`)), recording)
+  // Owned, its file stays where it was written, read and deleted by its account.
+  assert.deepEqual((await read()).rawPayload, recording)
+  assert.deepEqual(readdirSync(media), [])
+  assert.deepEqual((await claim(owner)).json(), { claimed: 0, left: 0 })
+  assert.equal((await app.inject({ method: 'DELETE', url: `/api/media/${id(1)}`, headers: owner })).statusCode, 204)
   assert.deepEqual(readdirSync(anonymous), [])
-  assert.deepEqual((await claim(owner)).json(), { claimed: 0 })
+})
+
+test('one id is one take, sent without an account or with one, whichever came first', async (t) => {
+  const { app, store, signIn, upload, sendAnonymous, claim } = await server(t)
+  const owner = signIn('owner@example.org')
+  const recording = wav(1)
+  // Sent without an account, its answer lost, then sent again by its account: the account owns it.
+  assert.equal((await sendAnonymous(1, recording)).statusCode, 200)
+  assert.equal((await upload(owner, 1, recording)).statusCode, 200)
+  assert.deepEqual((await claim(owner)).json(), { claimed: 0, left: 0 })
+  const listed = await app.inject({ url: `/api/media?lat=${PLACE.lat}&lng=${PLACE.lng}`, headers: { cookie: owner.cookie } })
+  assert.deepEqual(listed.json().items.map((item: { id: string }) => item.id), [id(1)])
+  // Sent by an account, then again without one: the same take; other bytes are refused either way.
+  assert.equal((await upload(owner, 2, recording)).statusCode, 200)
+  assert.equal((await sendAnonymous(2, recording)).statusCode, 200)
+  assert.equal((await sendAnonymous(2, wav(1, 0.5))).statusCode, 409)
+  assert.equal((await sendAnonymous(3, recording, { device: 'e'.repeat(32) })).statusCode, 200)
+  assert.equal((await upload(owner, 3, wav(1, 0.5))).statusCode, 409)
+  // A claim takes what the account's room takes, and says what is left.
+  for (let k = 4; k < MEDIA_ITEMS_MAX + 2; k++) assert.equal((await upload(owner, k, wav(0.01))).statusCode, 200)
+  assert.deepEqual(store.claimAnonymousTakes(1, 'e'.repeat(32)), { claimed: 0, left: 1 })
 })
 
 test("a take without an account is refused unless it is the page's WAV with its point and time alone, from the map, with its device", async (t) => {
@@ -244,15 +272,28 @@ test("a take without an account is refused unless it is the page's WAV with its 
   assert.match(written.json().error, /point and time alone/)
   assert.equal((await sendAnonymous(5, wav(1), { origin: 'https://evil.test' })).statusCode, 403)
   assert.equal((await sendAnonymous(6, wav(1), { device: 'not a device' })).statusCode, 400)
+  // Every header is checked before the body is read: a body over the most is never reached.
+  const overLimit = Buffer.alloc(44 + RECORDING_SAMPLES_MAX * 2 + 2)
+  assert.equal((await sendAnonymous(7, overLimit, { device: 'not a device' })).statusCode, 400)
+  assert.equal((await sendAnonymous(8, overLimit, { header: 'not json' })).statusCode, 400)
+  // At most ten minutes at any rate: an hour at 8 kHz fits within the samples, not the minutes.
+  const hour = await sendAnonymous(9, wav(601))
+  assert.equal(hour.statusCode, 400)
+  assert.match(hour.json().error, /at most 10 minutes/)
   assert.deepEqual(readdirSync(anonymous), [])
 })
 
 test("a device's takes without an account of the day, then every device's, are refused with what to do", async (t) => {
   const { store, sendAnonymous } = await server(t)
   for (let k = 0; k < ANONYMOUS_TAKES_A_DEVICE_A_DAY; k++) assert.equal((await sendAnonymous(k, wav(0.01))).statusCode, 200)
+  // Claimed, the day's takes still count: the ledger of receipts does not shrink.
+  assert.deepEqual(store.claimAnonymousTakes(Number(store.useLink(store.requestLink('owner@example.org', Date.now())!, Date.now()) && 1), DEVICE),
+    { claimed: ANONYMOUS_TAKES_A_DEVICE_A_DAY, left: 0 })
   const device = await sendAnonymous(ANONYMOUS_TAKES_A_DEVICE_A_DAY, wav(0.01))
   assert.equal(device.statusCode, 429)
   assert.match(device.json().error, /This phone sent its recordings without an account for today\. Sign in/)
+  const reopens = Number(device.headers['retry-after'])
+  assert.ok(reopens > 86_000 && reopens <= 86_400, String(reopens))
   for (let k = ANONYMOUS_TAKES_A_DEVICE_A_DAY; k < ANONYMOUS_TAKES_A_DAY; k++) {
     const take = { id: id(10_000 + k), ...PLACE, takenAt: TAKEN_AT, durationS: 0.01 }
     assert.notEqual(typeof store.addAnonymousTake(id(Math.floor(k / ANONYMOUS_TAKES_A_DEVICE_A_DAY)), take, wav(0.01), Date.now()), 'string')
@@ -268,4 +309,64 @@ test("a connection's takes without an account of the hour are refused with what 
   const refused = await sendAnonymous(10, wav(0.01))
   assert.equal(refused.statusCode, 429)
   assert.match(refused.json().error, /from this connection this hour/)
+})
+
+test("a claim's own checks come before any body, and a client's claims are limited", async (t) => {
+  const { app, signIn, claim } = await server(t, { limited: true })
+  const huge = { 'content-type': 'audio/wav', 'content-length': String(44 + RECORDING_SAMPLES_MAX * 2 + 2) }
+  const unsigned = await app.inject({ method: 'POST', url: '/api/media/claim', headers: { origin: ORIGIN, ...huge, 'x-quietmap-device': DEVICE }, payload: '' })
+  assert.equal(unsigned.statusCode, 401)
+  const owner = signIn('owner@example.org')
+  const withBody = await app.inject({ method: 'POST', url: '/api/media/claim', headers: { ...owner, 'content-type': 'audio/wav', 'x-quietmap-device': DEVICE }, payload: wav(1) })
+  assert.equal(withBody.statusCode, 400)
+  assert.equal((await claim({ ...owner, origin: 'https://evil.test' })).statusCode, 403)
+  const limited = await server(t, { limited: true })
+  const other = limited.signIn('other@example.org')
+  for (let k = 0; k < 30; k++) assert.equal((await limited.claim(other)).statusCode, 200)
+  assert.equal((await limited.claim(other)).statusCode, 429)
+})
+
+test('a take nobody claims goes after a year with its file, those kept take at most their ceiling, and files without rows are swept', async (t) => {
+  const { store, sendAnonymous, anonymous } = await server(t, { anonymousKeptBytesMax: 3 * wav(1).length })
+  const now = Date.now()
+  const take = (k: number) => ({ id: id(k), ...PLACE, takenAt: TAKEN_AT, durationS: 1 })
+  assert.equal(typeof store.addAnonymousTake(DEVICE, take(1), wav(1), now - ANONYMOUS_KEPT_MS - 1000), 'object')
+  assert.equal(typeof store.addAnonymousTake(DEVICE, take(2), wav(1), now), 'object')
+  assert.equal((await sendAnonymous(3, wav(1))).statusCode, 200)
+  const full = await sendAnonymous(4, wav(1))
+  assert.equal(full.statusCode, 507)
+  assert.match(full.json().error, /keeps no more recordings without an account now/)
+  const orphan = join(anonymous, `${id(9)}.wav`)
+  const part = join(anonymous, `${id(10)}.wav.0123456789ab.part`)
+  const fresh = join(anonymous, `${id(11)}.wav`)
+  for (const path of [orphan, part, fresh]) writeFileSync(path, 'x')
+  // The sweep runs a day after the last, the one as the store opened.
+  const sweptAt = now + 86_400_000
+  const written = (path: string, ago: number) => utimesSync(path, new Date(sweptAt - ago), new Date(sweptAt - ago))
+  written(orphan, 2 * 3_600_000)
+  written(part, 2 * 3_600_000)
+  written(fresh, 600_000)
+  store.forgetEnded(sweptAt)
+  assert.deepEqual(readdirSync(anonymous).sort(), [`${id(2)}.wav`, `${id(3)}.wav`, `${id(11)}.wav`])
+  assert.equal(existsSync(fresh), true)
+})
+
+test("a database from before takes without an account keeps its items, their owners and files", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'qm-media-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const database = join(directory, 'accounts.sqlite')
+  const old = new DatabaseSync(database)
+  old.exec(`CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
+    CREATE TABLE media (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+      kind TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, taken_at INTEGER NOT NULL, bytes INTEGER NOT NULL,
+      duration_s REAL, sha256 TEXT NOT NULL, details TEXT NOT NULL);
+    CREATE INDEX media_user ON media (user_id);
+    INSERT INTO users VALUES (1, 'owner@example.org', 0);`)
+  old.prepare(`INSERT INTO media VALUES (?, 1, 'sound', ?, ?, ?, 4, 1, 'hash', '{}')`).run(id(1), PLACE.lat, PLACE.lng, TAKEN_AT)
+  old.close()
+  const store = new AccountStore(database, { diskFreeMinBytes: 0 })
+  t.after(() => store.close())
+  assert.deepEqual(store.mediaNear(1, PLACE).map(item => item.id), [id(1)])
+  assert.equal(store.mediaFile(1, id(1))?.directory, join(`${database}-media`, '1'))
+  assert.deepEqual(store.claimAnonymousTakes(1, DEVICE), { claimed: 0, left: 0 })
 })

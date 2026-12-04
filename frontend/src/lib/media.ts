@@ -32,6 +32,7 @@ export interface Upload extends Omit<MediaItem, 'bytes'> {
 export const newMediaId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 
 const DEVICE_KEY = 'quietmap.device'
+const TOLD_KEY = 'quietmap.told-without-account'
 /** This browser's random id, made with its first take sent without an account; null before one was. */
 function deviceId(make: boolean): string | null {
   try {
@@ -41,8 +42,28 @@ function deviceId(make: boolean): string | null {
     localStorage.setItem(DEVICE_KEY, made)
     return made
   } catch {
-    // Without storage the takes still go; no account can claim them.
+    // Without storage the takes still go; no account can claim them, which the page says.
     return make ? newMediaId() : null
+  }
+}
+
+/** What the page says once before a visitor's first take without an account: 'claimable' when this
+ *  browser keeps what claims it, 'unclaimable' when it cannot (said every time), null once told. */
+export function withoutAccountNoteDue(): 'claimable' | 'unclaimable' | null {
+  try {
+    localStorage.setItem(`${TOLD_KEY}.probe`, '1')
+    localStorage.removeItem(`${TOLD_KEY}.probe`)
+    return localStorage.getItem(TOLD_KEY) ? null : 'claimable'
+  } catch {
+    return 'unclaimable'
+  }
+}
+
+export function toldWithoutAccount() {
+  try {
+    localStorage.setItem(TOLD_KEY, '1')
+  } catch {
+    // Without storage it is said again.
   }
 }
 
@@ -57,10 +78,11 @@ export async function listMedia(at: { lat: number, lng: number }): Promise<Media
 
 /** Why an upload was not kept, and whether the server refused it: then sending it unchanged again
  *  meets the same answer, while no answer, or a server that could not keep it then (5xx, 408, too many
- *  uploads), may keep it later. */
+ *  uploads), may keep it later, from when a limit reopens if the server says (ms). */
 export interface NotKept {
   problem: string
   refused: boolean
+  retryAt?: number
 }
 
 /** Keeps `upload` with its account, or without one, until `signal` aborts it: the item kept, else why
@@ -86,17 +108,18 @@ export async function uploadMedia({ account, body, details, id, lat, lng, takenA
   if (response.status === 401 || response.status === 409) return { problem: 'Signed out, or in as another account.', refused }
   if (response.status === 413) return { problem: 'Too large to keep.', refused }
   const answer = await response.json().catch(() => null) as { error?: string } | null
-  return { problem: answer?.error ?? 'The map could not keep it.', refused }
+  const retryAfterS = Number(response.headers.get('Retry-After'))
+  return { problem: answer?.error ?? 'The map could not keep it.', refused, ...(retryAfterS > 0 ? { retryAt: Date.now() + retryAfterS * 1000 } : {}) }
 }
 
-/** The takes this browser sent without an account become `account`'s items: how many did; 0 when it
- *  sent none, null when the map was not reached. */
-export async function claimAnonymousTakes(account: string): Promise<number | null> {
+/** The takes this browser sent without an account become `account`'s items, as many as its room takes:
+ *  how many did and how many are left; none when it sent none, null when the map was not reached. */
+export async function claimAnonymousTakes(account: string): Promise<{ claimed: number, left: number } | null> {
   const device = deviceId(false)
-  if (!device) return 0
+  if (!device) return { claimed: 0, left: 0 }
   const response = await fetch('/api/media/claim', { method: 'POST', headers: { 'X-Quietmap-Account': account, 'X-Quietmap-Device': device } }).catch(() => null)
   if (!response?.ok) return null
-  return ((await response.json().catch(() => null)) as { claimed: number } | null)?.claimed ?? null
+  return (await response.json().catch(() => null)) as { claimed: number, left: number } | null
 }
 
 /** Deletes the account's item `id`: whether it is gone. */

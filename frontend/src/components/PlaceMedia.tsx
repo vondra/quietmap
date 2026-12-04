@@ -7,7 +7,7 @@
 // until the account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Camera, CircleStop, Clock, Image as ImageIcon, LoaderCircle, Mic, Play, X } from 'lucide-react'
-import { mediaUrl } from '../lib/media'
+import { mediaUrl, withoutAccountNoteDue } from '../lib/media'
 import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
 import { BUTTON, ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
@@ -57,13 +57,23 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
   )
 }
 
-/** How to hold the phone, said before a take, which lasts `length`. */
-export function HowToRecord({ length }: { length: string }) {
+/** How to hold the phone, said before a take, which lasts `length`; signed out, once before the first
+ *  take, where it goes and for how long, or, in a browser that keeps nothing, that it cannot be claimed. */
+export function HowToRecord({ length, signedOut }: { length: string, signedOut: boolean }) {
+  const due = signedOut ? withoutAccountNoteDue() : null
   return (
-    <p className="text-foreground">
-      Stand still and hold the phone as you read it, at arm&apos;s length, your fingers on its sides and off
-      its bottom edge, where the microphone is. {length}, voices nearby too.
-    </p>
+    <>
+      <p className="text-foreground">
+        Stand still and hold the phone as you read it, at arm&apos;s length, your fingers on its sides and off
+        its bottom edge, where the microphone is. {length}, voices nearby too.
+      </p>
+      {due && (
+        <p data-testid="without-account-note" className="text-xs">
+          Without an account, the take is sent to Quiet Map with its place and kept a year
+          {due === 'claimable' ? ', unless you sign in on this phone to claim it.' : '. This browser keeps nothing that could claim it later.'}
+        </p>
+      )}
+    </>
   )
 }
 
@@ -94,7 +104,8 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
   const pending = shown.pending.filter(upload => upload.account === shown.account && samePlace(upload, place))
   const items = shown.items ?? []
   const sentWithoutAccount = shown.sentWithoutAccount && !shown.account
-  if (!shown.asking && !recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount) return null
+  const unclaimed = shown.account ? shown.unclaimed : 0
+  if (!shown.asking && !recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount && !unclaimed) return null
   const upload = pending.find(each => each.id === opened?.id)
   const item = upload ? undefined : items.find(each => each.id === opened?.id)
   const close = () => {
@@ -119,7 +130,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
       {shown.asking && (
         <div className="flex flex-col gap-2">
-          <HowToRecord length="It records until you press Stop" />
+          <HowToRecord length="It records until you press Stop" signedOut={shown.account === null} />
           <div className="flex justify-end gap-2">
             <button className={BUTTON} onClick={() => media.ask(false)}>Cancel</button>
             <button className={PRIMARY_BUTTON} onClick={() => media.record()}>OK, record</button>
@@ -164,6 +175,11 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
             </button>
           ))}
         </div>
+      )}
+      {unclaimed > 0 && (
+        <p role="alert" className="text-xs text-destructive">
+          {unclaimed === 1 ? 'A recording' : `${unclaimed} recordings`} this phone sent without an account could not be added: your account is full.
+        </p>
       )}
       {sentWithoutAccount && (
         <p role="status" className="text-xs">

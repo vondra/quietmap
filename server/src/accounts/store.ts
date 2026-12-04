@@ -1,13 +1,15 @@
 // The accounts in SQLite (node:sqlite): the sign-in links mailed, the sessions, each account's place
 // names and recent places (frontend/src/lib/place-rules.ts), and its recordings and photos, whose
-// files lie beside the database (`<database>-media/<account id>/<item id>.wav|.jpg`); and apart, the
-// takes recorded without an account (`<database>-anonymous/<item id>.wav`), each with its device's
-// random id's SHA-256, until an account signed in on that device claims them. Tokens are 32 random
-// bytes and only their SHA-256 is kept, so the database alone signs nobody in. Every change that must
-// not half happen is one transaction.
+// files lie beside the database (`<database>-media/<account id>/<item id>.wav|.jpg`). A take recorded
+// without an account is an item without an owner, with its device's random id's SHA-256, its file
+// apart (`<database>-anonymous/<item id>.wav`) and staying there: an account signed in on that device
+// claims it by becoming its owner, and one nobody claims goes after a year. Tokens are 32 random bytes
+// and only their SHA-256 is kept, so the database alone signs nobody in. Every change that must not
+// half happen is one transaction, and a file is written before its row's: a crash leaves at most a
+// file without a row, which a sweep removes.
 import { createHash, randomBytes } from 'node:crypto'
-import { mkdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { bindPlaceTitles, historyOrder, mergedTitles, nearestPlace, readPointLevels, samePlace, withTitleAt, type PlaceTitle, type RecentPlace } from '../../../frontend/src/lib/place-rules.ts'
 import type { Point } from '../../../frontend/src/lib/coordinates.ts'
@@ -27,11 +29,19 @@ const DAY_MS = 86_400_000
  *  or 700 of half a minute. */
 export const MEDIA_ITEMS_MAX = 200
 export const MEDIA_BYTES_MAX = 2 * 1024 ** 3
-/** Takes recorded without an account a day: one device's, and every device's with their bytes (one
- *  account's room), so that nobody fills the disk or the listening with them. */
+/** Takes recorded without an account received a day, counted in a ledger that claims and deletions do
+ *  not shrink: one device's, and every device's with their bytes (one account's room), so that nobody
+ *  fills the disk or the listening with them. */
 export const ANONYMOUS_TAKES_A_DEVICE_A_DAY = 20
 export const ANONYMOUS_TAKES_A_DAY = 500
 export const ANONYMOUS_BYTES_A_DAY = 2 * 1024 ** 3
+/** A take nobody claimed goes after this long (the terms say so), and those kept take at most this. */
+export const ANONYMOUS_KEPT_MS = 365 * DAY_MS
+const ANONYMOUS_KEPT_BYTES_MAX = 20 * 1024 ** 3
+/** A file without a row, from a write cut short, is swept this long after it was written, and the sweep
+ *  runs at most this often. */
+const FILE_WITHOUT_ROW_MS = HOUR_MS
+const SWEEP_MS = DAY_MS
 /** Uploads stop while the disk keeping them has less free: the heatmap and the builds share it. */
 const DISK_FREE_MIN_BYTES = 100 * 1024 ** 3
 
@@ -48,17 +58,24 @@ CREATE TABLE IF NOT EXISTS place_titles (user_id INTEGER NOT NULL REFERENCES use
 CREATE TABLE IF NOT EXISTS recent_places (user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   position INTEGER NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, place TEXT, sone REAL, lden REAL,
   opened_at INTEGER NOT NULL DEFAULT 0, level_lat REAL, level_lng REAL, PRIMARY KEY (user_id, position));
-CREATE TABLE IF NOT EXISTS media (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS anonymous_receipts (received_at INTEGER NOT NULL, device_sha256 TEXT NOT NULL, bytes INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS anonymous_receipts_time ON anonymous_receipts (received_at);
+`
+/** The items, a take sent without an account among them with no owner and its device; an older
+ *  database, whose items all had owners, is rebuilt to it (SQLite cannot drop a NOT NULL). */
+const MEDIA_SCHEMA = `
+CREATE TABLE media (id TEXT PRIMARY KEY, user_id INTEGER REFERENCES users (id) ON DELETE CASCADE,
   kind TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL, taken_at INTEGER NOT NULL, bytes INTEGER NOT NULL,
-  duration_s REAL, sha256 TEXT NOT NULL, details TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS media_user ON media (user_id);
-CREATE TABLE IF NOT EXISTS anonymous_takes (id TEXT PRIMARY KEY, device_sha256 TEXT NOT NULL, lat REAL NOT NULL,
-  lng REAL NOT NULL, taken_at INTEGER NOT NULL, received_at INTEGER NOT NULL, bytes INTEGER NOT NULL,
-  duration_s REAL NOT NULL, sha256 TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS anonymous_takes_device ON anonymous_takes (device_sha256, received_at);
-CREATE INDEX IF NOT EXISTS anonymous_takes_received ON anonymous_takes (received_at);
+  duration_s REAL, sha256 TEXT NOT NULL, details TEXT NOT NULL, device_sha256 TEXT, received_at INTEGER);
+CREATE INDEX media_user ON media (user_id);
+CREATE INDEX media_device ON media (device_sha256);
 `
 const MEDIA_COLUMNS = 'id, kind, lat, lng, taken_at AS takenAt, bytes, duration_s AS durationS'
+/** An item's row as the store reads it: its owner (null before a claim) and its device (a take sent
+ *  without an account), which says where its file lies. */
+type MediaRow = MediaItem & { userId: number | null, device: string | null, sha256: string }
+const MEDIA_ROW = `user_id AS userId, device_sha256 AS device, sha256, ${MEDIA_COLUMNS}`
+const itemOf = ({ id, kind, lat, lng, takenAt, bytes, durationS }: MediaRow): MediaItem => ({ id, kind, lat, lng, takenAt, bytes, durationS })
 
 const sha256 = (token: string) => createHash('sha256').update(token).digest('hex')
 const newToken = () => randomBytes(32).toString('base64url')
@@ -80,11 +97,14 @@ export class AccountStore {
   readonly #media: string
   readonly #anonymous: string
   readonly #diskFreeMinBytes: number
+  readonly #anonymousKeptBytesMax: number
+  #swept = 0
 
-  constructor(path: string, { diskFreeMinBytes = DISK_FREE_MIN_BYTES } = {}) {
+  constructor(path: string, { diskFreeMinBytes = DISK_FREE_MIN_BYTES, anonymousKeptBytesMax = ANONYMOUS_KEPT_BYTES_MAX } = {}) {
     this.#media = `${path}-media`
     this.#anonymous = `${path}-anonymous`
     this.#diskFreeMinBytes = diskFreeMinBytes
+    this.#anonymousKeptBytesMax = anonymousKeptBytesMax
     mkdirSync(this.#media, { recursive: true, mode: 0o700 })
     mkdirSync(this.#anonymous, { recursive: true, mode: 0o700 })
     this.#db = new DatabaseSync(path)
@@ -93,6 +113,17 @@ export class AccountStore {
     // journal, unlike a write-ahead log, keeps no older page in the files after the commit.
     this.#db.exec('PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;')
     this.#db.exec(SCHEMA)
+    const media = new Set(this.#db.prepare('PRAGMA table_info(media)').all().map(column => column.name))
+    if (!media.has('device_sha256')) {
+      this.#transaction(() => {
+        if (media.size) this.#db.exec('ALTER TABLE media RENAME TO media_owned; DROP INDEX IF EXISTS media_user')
+        this.#db.exec(MEDIA_SCHEMA)
+        if (media.size) {
+          this.#db.exec(`INSERT INTO media (id, user_id, kind, lat, lng, taken_at, bytes, duration_s, sha256, details)
+            SELECT id, user_id, kind, lat, lng, taken_at, bytes, duration_s, sha256, details FROM media_owned; DROP TABLE media_owned`)
+        }
+      })
+    }
     // A database from before the recent places had times reads each opened at no known time; one from
     // when they were counted (until 2026-10-30) loses the count. In one transaction: a start cut short
     // changes both or neither.
@@ -117,6 +148,7 @@ export class AccountStore {
         this.#writeTitles(id, bindPlaceTitles(titles, recent))
       }
     })
+    this.forgetEnded(Date.now())
   }
 
   close(): void {
@@ -159,6 +191,27 @@ export class AccountStore {
   forgetEnded(now: number): void {
     this.#db.prepare('DELETE FROM login_links WHERE created_at <= ?').run(now - HOUR_MS)
     this.#db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now)
+    this.#db.prepare('DELETE FROM anonymous_receipts WHERE received_at <= ?').run(now - DAY_MS)
+    // The rows first: a file whose row went is swept when its own removal fails.
+    const expired = this.#db.prepare('DELETE FROM media WHERE user_id IS NULL AND received_at <= ? RETURNING id')
+      .all(now - ANONYMOUS_KEPT_MS) as { id: string }[]
+    for (const { id } of expired) rmSync(join(this.#anonymous, id + MEDIA_KINDS.sound.extension), { force: true })
+    if (now - this.#swept >= SWEEP_MS) this.#sweepFilesWithoutRows(now)
+  }
+
+  /** Removes the files no row names, written at least FILE_WITHOUT_ROW_MS ago: a write cut short before
+   *  its row was kept. Uploads write and keep within one synchronous call, so none is caught between. */
+  #sweepFilesWithoutRows(now: number): void {
+    this.#swept = now
+    const named = new Set((this.#db.prepare('SELECT id, user_id AS userId, device_sha256 AS device, kind FROM media').all() as unknown as MediaRow[])
+      .map(row => this.#itemPath(row)))
+    const directories = [this.#anonymous, ...readdirSync(this.#media).map(name => join(this.#media, name))]
+    for (const directory of directories) {
+      for (const name of readdirSync(directory)) {
+        const path = join(directory, name)
+        if (!named.has(path) && now - statSync(path).mtimeMs >= FILE_WITHOUT_ROW_MS) rmSync(path, { force: true })
+      }
+    }
   }
 
   /** The address a link signs in, while it works. */
@@ -204,6 +257,9 @@ export class AccountStore {
   /** The account and everything it keeps: its recordings and photos, sessions, places and links not
    *  yet used. The files go first: when they cannot, the account stays, to be deleted again. */
   deleteUser(id: number): void {
+    for (const { id: item } of this.#db.prepare('SELECT id FROM media WHERE user_id = ? AND device_sha256 IS NOT NULL').all(id) as { id: string }[]) {
+      rmSync(join(this.#anonymous, item + MEDIA_KINDS.sound.extension), { force: true })
+    }
     rmSync(this.#mediaDirectory(id), { recursive: true, force: true })
     this.#transaction(() => {
       this.#db.prepare('DELETE FROM login_links WHERE email = (SELECT email FROM users WHERE id = ?)').run(id)
@@ -278,40 +334,67 @@ export class AccountStore {
     return join(this.#media, String(userId))
   }
 
-  #mediaPath(userId: number, item: { id: string, kind: MediaKind }): string {
-    return join(this.#mediaDirectory(userId), item.id + MEDIA_KINDS[item.kind].extension)
+  /** Where an item's file lies: a take sent without an account in the folder apart, for good. */
+  #itemPath(item: { id: string, kind: MediaKind, userId: number | null, device: string | null }): string {
+    return item.device ? join(this.#anonymous, item.id + MEDIA_KINDS.sound.extension)
+      : join(this.#mediaDirectory(item.userId!), item.id + MEDIA_KINDS[item.kind].extension)
+  }
+
+  /** Writes `file` beside where `path` will be, before the row is kept in `keep`, which renames it there
+   *  when it keeps a new row: the transaction holds the metadata alone, and a crash leaves at most a file
+   *  without a row. The written file goes when `keep` keeps none or throws. */
+  #writeThenKeep<T>(path: string, file: Buffer, keep: (place: () => void) => T): T {
+    const part = `${path}.${randomBytes(6).toString('hex')}.part`
+    writeFileSync(part, file, { mode: 0o600 })
+    let placed = false
+    try {
+      return this.#transaction(() => keep(() => {
+        renameSync(part, path)
+        placed = true
+      }))
+    } catch (error) {
+      if (placed) rmSync(path, { force: true })
+      throw error
+    } finally {
+      rmSync(part, { force: true })
+    }
+  }
+
+  /** The account's room for one more item of `bytes`. */
+  #roomFor(userId: number, bytes: number): boolean {
+    const used = this.#db.prepare('SELECT count(*) AS count, coalesce(sum(bytes), 0) AS bytes FROM media WHERE user_id = ?')
+      .get(userId) as { count: number, bytes: number }
+    return used.count < MEDIA_ITEMS_MAX && used.bytes + bytes <= MEDIA_BYTES_MAX
+  }
+
+  #diskHasRoom(directory: string, bytes: number): boolean {
+    const disk = statfsSync(directory)
+    return disk.bavail * disk.bsize - bytes >= this.#diskFreeMinBytes
   }
 
   /** Keeps `file`, already checked, as the account's item, with `details` (JSON): the item kept under
-   *  its id already when this repeats its bytes (a retry after a lost answer), 'taken' when the id
-   *  holds other bytes, 'full' when the account has no room, 'disk full'. The file is written within
-   *  the transaction, all of it synchronous: a row never names a missing file, and an account's
-   *  deletion never runs in between. */
+   *  its id already when this repeats its bytes (a retry after a lost answer, or the same take sent before
+   *  without an account, which the account then claims), 'taken' when the id holds other bytes or
+   *  another's take, 'full' when the account has no room, 'disk full'. */
   addMedia(userId: number, item: Omit<MediaItem, 'bytes'>, details: string, file: Buffer): MediaItem | 'taken' | 'full' | 'disk full' {
     const hash = createHash('sha256').update(file).digest('hex')
-    return this.#transaction(() => {
-      const kept = this.#db.prepare(`SELECT user_id AS userId, sha256, ${MEDIA_COLUMNS} FROM media WHERE id = ?`)
-        .get(item.id) as (MediaItem & { userId: number, sha256: string }) | undefined
+    mkdirSync(this.#mediaDirectory(userId), { recursive: true, mode: 0o700 })
+    return this.#writeThenKeep(this.#itemPath({ ...item, userId, device: null }), file, place => {
+      const kept = this.#db.prepare(`SELECT ${MEDIA_ROW} FROM media WHERE id = ?`).get(item.id) as MediaRow | undefined
       if (kept) {
-        const { userId: owner, sha256, ...keptItem } = kept
-        return owner === userId && sha256 === hash ? keptItem : 'taken'
+        if (kept.sha256 !== hash || (kept.userId !== userId && kept.userId !== null)) return 'taken'
+        if (kept.userId === null) {
+          if (!this.#roomFor(userId, kept.bytes)) return 'full'
+          this.#db.prepare('UPDATE media SET user_id = ? WHERE id = ?').run(userId, item.id)
+        }
+        return itemOf(kept)
       }
-      const used = this.#db.prepare('SELECT count(*) AS count, coalesce(sum(bytes), 0) AS bytes FROM media WHERE user_id = ?')
-        .get(userId) as { count: number, bytes: number }
-      if (used.count >= MEDIA_ITEMS_MAX || used.bytes + file.length > MEDIA_BYTES_MAX) return 'full'
-      const disk = statfsSync(this.#media)
-      if (disk.bavail * disk.bsize - file.length < this.#diskFreeMinBytes) return 'disk full'
+      if (!this.#roomFor(userId, file.length)) return 'full'
+      if (!this.#diskHasRoom(this.#media, file.length)) return 'disk full'
       this.#db.prepare(`INSERT INTO media (id, user_id, kind, lat, lng, taken_at, bytes, duration_s, sha256, details)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(item.id, userId, item.kind, item.lat, item.lng, item.takenAt, file.length, item.durationS, hash, details)
-      mkdirSync(this.#mediaDirectory(userId), { recursive: true, mode: 0o700 })
-      const path = this.#mediaPath(userId, item)
-      try {
-        writeFileSync(path, file, { mode: 0o600 })
-      } catch (error) {
-        rmSync(path, { force: true })
-        throw error
-      }
+      place()
       return { ...item, bytes: file.length }
     })
   }
@@ -325,84 +408,65 @@ export class AccountStore {
 
   /** The account's item `id` and where its file is, or null. */
   mediaFile(userId: number, id: string): { kind: MediaKind, directory: string, name: string } | null {
-    const row = this.#db.prepare('SELECT kind FROM media WHERE id = ? AND user_id = ?').get(id, userId) as { kind: MediaKind } | undefined
-    return row ? { kind: row.kind, directory: this.#mediaDirectory(userId), name: id + MEDIA_KINDS[row.kind].extension } : null
+    const row = this.#db.prepare(`SELECT ${MEDIA_ROW} FROM media WHERE id = ? AND user_id = ?`).get(id, userId) as MediaRow | undefined
+    if (!row) return null
+    const path = this.#itemPath(row)
+    return { kind: row.kind, directory: dirname(path), name: basename(path) }
   }
 
   /** Deletes the account's item `id` with its file: false when the account has no such item. */
   deleteMedia(userId: number, id: string): boolean {
     return this.#transaction(() => {
-      const row = this.#db.prepare('DELETE FROM media WHERE id = ? AND user_id = ? RETURNING kind').get(id, userId) as { kind: MediaKind } | undefined
-      if (row) rmSync(this.#mediaPath(userId, { id, kind: row.kind }), { force: true })
+      const row = this.#db.prepare('DELETE FROM media WHERE id = ? AND user_id = ? RETURNING id, kind, user_id AS userId, device_sha256 AS device')
+        .get(id, userId) as MediaRow | undefined
+      if (row) rmSync(this.#itemPath(row), { force: true })
       return row != null
     })
   }
   /** Keeps `file`, a recording already checked, sent without an account from `device` (its random id),
-   *  apart from every account's items: the take kept already when this repeats its bytes from that
-   *  device, 'taken' when its id holds another, 'device' when the device sent its takes of the day,
-   *  'day' when every device's are in, 'disk full'. */
+   *  as an item without an owner: the take kept already when its id holds these bytes, 'taken' when it
+   *  holds others; a limit of the day with when it reopens; 'kept full' past the bytes every unclaimed
+   *  take may take; 'disk full'. */
   addAnonymousTake(device: string, take: Omit<MediaItem, 'kind' | 'bytes'> & { durationS: number }, file: Buffer, now: number):
-    MediaItem | 'taken' | 'device' | 'day' | 'disk full' {
+    MediaItem | 'taken' | { limit: 'device' | 'day', reopensAt: number } | 'kept full' | 'disk full' {
     const hash = createHash('sha256').update(file).digest('hex')
     const deviceHash = sha256(device)
     const item: MediaItem = { ...take, kind: 'sound', bytes: file.length }
-    return this.#transaction(() => {
-      const kept = this.#db.prepare('SELECT device_sha256 AS device, sha256 FROM anonymous_takes WHERE id = ? UNION ALL SELECT NULL, sha256 FROM media WHERE id = ?')
-        .get(take.id, take.id) as { device: string | null, sha256: string } | undefined
-      if (kept) return kept.device === deviceHash && kept.sha256 === hash ? item : 'taken'
+    return this.#writeThenKeep(this.#itemPath({ ...item, userId: null, device: deviceHash }), file, place => {
+      const kept = this.#db.prepare(`SELECT ${MEDIA_ROW} FROM media WHERE id = ?`).get(take.id) as MediaRow | undefined
+      if (kept) return kept.sha256 === hash ? itemOf(kept) : 'taken'
       const day = now - DAY_MS
-      const fromDevice = this.#db.prepare('SELECT count(*) AS count FROM anonymous_takes WHERE device_sha256 = ? AND received_at > ?')
-        .get(deviceHash, day) as { count: number }
-      if (fromDevice.count >= ANONYMOUS_TAKES_A_DEVICE_A_DAY) return 'device'
-      const all = this.#db.prepare('SELECT count(*) AS count, coalesce(sum(bytes), 0) AS bytes FROM anonymous_takes WHERE received_at > ?')
-        .get(day) as { count: number, bytes: number }
-      if (all.count >= ANONYMOUS_TAKES_A_DAY || all.bytes + file.length > ANONYMOUS_BYTES_A_DAY) return 'day'
-      const disk = statfsSync(this.#anonymous)
-      if (disk.bavail * disk.bsize - file.length < this.#diskFreeMinBytes) return 'disk full'
-      this.#db.prepare(`INSERT INTO anonymous_takes (id, device_sha256, lat, lng, taken_at, received_at, bytes, duration_s, sha256)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(take.id, deviceHash, take.lat, take.lng, take.takenAt, now, file.length, take.durationS, hash)
-      const path = join(this.#anonymous, take.id + MEDIA_KINDS.sound.extension)
-      try {
-        writeFileSync(path, file, { mode: 0o600 })
-      } catch (error) {
-        rmSync(path, { force: true })
-        throw error
-      }
+      const fromDevice = this.#db.prepare('SELECT count(*) AS count, min(received_at) AS first FROM anonymous_receipts WHERE device_sha256 = ? AND received_at > ?')
+        .get(deviceHash, day) as { count: number, first: number | null }
+      if (fromDevice.count >= ANONYMOUS_TAKES_A_DEVICE_A_DAY) return { limit: 'device', reopensAt: fromDevice.first! + DAY_MS }
+      const all = this.#db.prepare('SELECT count(*) AS count, coalesce(sum(bytes), 0) AS bytes, min(received_at) AS first FROM anonymous_receipts WHERE received_at > ?')
+        .get(day) as { count: number, bytes: number, first: number | null }
+      if (all.count >= ANONYMOUS_TAKES_A_DAY || all.bytes + file.length > ANONYMOUS_BYTES_A_DAY) return { limit: 'day', reopensAt: (all.first ?? now) + DAY_MS }
+      const unclaimed = this.#db.prepare('SELECT coalesce(sum(bytes), 0) AS bytes FROM media WHERE user_id IS NULL').get() as { bytes: number }
+      if (unclaimed.bytes + file.length > this.#anonymousKeptBytesMax) return 'kept full'
+      if (!this.#diskHasRoom(this.#anonymous, file.length)) return 'disk full'
+      this.#db.prepare(`INSERT INTO media (id, user_id, kind, lat, lng, taken_at, bytes, duration_s, sha256, details, device_sha256, received_at)
+        VALUES (?, NULL, 'sound', ?, ?, ?, ?, ?, ?, '{}', ?, ?)`)
+        .run(take.id, take.lat, take.lng, take.takenAt, file.length, take.durationS, hash, deviceHash, now)
+      this.#db.prepare('INSERT INTO anonymous_receipts (received_at, device_sha256, bytes) VALUES (?, ?, ?)').run(now, deviceHash, file.length)
+      place()
       return item
     })
   }
 
-  /** The takes `device` sent without an account become the account's items, as many as its room takes,
-   *  their files moved beside its own: how many did. */
-  claimAnonymousTakes(userId: number, device: string): number {
+  /** The account becomes the owner of the takes `device` sent without an account, those its room takes,
+   *  their files staying where they are: how many it took and how many are left. */
+  claimAnonymousTakes(userId: number, device: string): { claimed: number, left: number } {
     return this.#transaction(() => {
-      const takes = this.#db.prepare(`SELECT id, lat, lng, taken_at AS takenAt, bytes, duration_s AS durationS, sha256
-        FROM anonymous_takes WHERE device_sha256 = ? ORDER BY taken_at`).all(sha256(device)) as unknown as (MediaItem & { sha256: string })[]
-      const used = this.#db.prepare('SELECT count(*) AS count, coalesce(sum(bytes), 0) AS bytes FROM media WHERE user_id = ?')
-        .get(userId) as { count: number, bytes: number }
-      const moved: [string, string][] = []
-      try {
-        for (const take of takes) {
-          if (used.count >= MEDIA_ITEMS_MAX || used.bytes + take.bytes > MEDIA_BYTES_MAX) break
-          this.#db.prepare(`INSERT INTO media (id, user_id, kind, lat, lng, taken_at, bytes, duration_s, sha256, details)
-            VALUES (?, ?, 'sound', ?, ?, ?, ?, ?, ?, '{}')`)
-            .run(take.id, userId, take.lat, take.lng, take.takenAt, take.bytes, take.durationS, take.sha256)
-          this.#db.prepare('DELETE FROM anonymous_takes WHERE id = ?').run(take.id)
-          mkdirSync(this.#mediaDirectory(userId), { recursive: true, mode: 0o700 })
-          const from = join(this.#anonymous, take.id + MEDIA_KINDS.sound.extension)
-          const to = this.#mediaPath(userId, { id: take.id, kind: 'sound' })
-          renameSync(from, to)
-          moved.push([from, to])
-          used.count++
-          used.bytes += take.bytes
-        }
-      } catch (error) {
-        // The rows roll back: the files they named go back too.
-        for (const [from, to] of moved) renameSync(to, from)
-        throw error
+      const takes = this.#db.prepare('SELECT id, bytes FROM media WHERE device_sha256 = ? AND user_id IS NULL ORDER BY taken_at')
+        .all(sha256(device)) as { id: string, bytes: number }[]
+      let claimed = 0
+      for (const take of takes) {
+        if (!this.#roomFor(userId, take.bytes)) continue
+        this.#db.prepare('UPDATE media SET user_id = ? WHERE id = ?').run(userId, take.id)
+        claimed++
       }
-      return moved.length
+      return { claimed, left: takes.length - claimed }
     })
   }
 }

@@ -5,6 +5,8 @@ const HEADER_BYTES = 44
 /** The most samples a recording keeps: ten minutes at 48 kHz, 57.6 MB, the length statistical
  *  levels (L50, L90) are measured over. */
 export const RECORDING_SAMPLES_MAX = 28_800_000
+/** And its most seconds at any rate: a slower one would hold more within those samples. */
+export const RECORDING_SECONDS_MAX = 600
 
 /** `samples` (each within ±1, beyond it clipped) as 16-bit PCM. */
 export function pcm16(samples: Float32Array): Int16Array<ArrayBuffer> {

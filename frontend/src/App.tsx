@@ -179,9 +179,9 @@ export default function App() {
     searchedName.current = null
     if (detailPosition) countOpening(detailPosition, searched && samePlace(searched.at, detailPosition) ? searched.name : null)
   }, [detailPosition, countOpening])
-  // The signed-in visitor's recordings and photos of the open place.
+  // The visitor's recordings and photos of the open place, nothing sent before the session is known.
   const [media] = useState(() => createMediaKeeper(startRecording))
-  useEffect(() => media.open(isSignedIn(account) ? account.email : null, detailPosition), [media, account, detailPosition])
+  useEffect(() => media.open(account === 'unknown' ? undefined : isSignedIn(account) ? account.email : null, detailPosition), [media, account, detailPosition])
   // The keeper outlives the page's components: a take still running when the page fails to draw
   // (AppErrorBoundary) ends then, and its write into the browser starts before the message is drawn
   // (a layout effect's cleanup runs within the commit), so the message's Reload waits for it.

@@ -11,8 +11,8 @@
 // account, carrying nothing written, claimed once signed in on the phone, its refusals said plainly. On
 // a desktop without touch the place has no such buttons.
 import { readFileSync } from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
-import { ACCOUNT, json, signedInMap } from './media-server'
+import { expect, test, type Page, type Route } from '@playwright/test'
+import { ACCOUNT, json, signedInMap, type SentWithoutAccount } from './media-server'
 import { IPHONE, PHONE, POINT, canvasCenter, mapUrl, openPoint } from './support'
 
 test.use({ ...PHONE, permissions: ['microphone'] })
@@ -306,6 +306,115 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) te
     await recordASecond(page)
     await media.getByRole('button', { name: 'Waiting' }).tap()
     await expect(media).toContainText(`Waiting to be sent: ${limit}`)
+  })
+})
+
+test.describe('signed out, the session, the claims and the limits', () => {
+  /** A take at the open place, its first second recorded. */
+  const recordASecond = async (page: Page) => {
+    const media = page.getByTestId('place-media')
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
+    await media.getByRole('button', { name: 'OK, record' }).tap()
+    await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+    await media.getByRole('button', { name: 'Stop' }).tap()
+  }
+  const keep = (route: Route, take: SentWithoutAccount) => json(route, { id: take.id, kind: 'sound', ...take.about, bytes: take.body.length, durationS: 1 })
+
+  test('nothing is sent before the session answers: a take left by a signed-out page goes to the account', async ({ page }) => {
+    const { sent, anonymous, answerAnonymous, signIn, holdMe } = await signedInMap(page, { signedIn: false })
+    answerAnonymous(route => route.fulfill({ status: 503 }))
+    await openPoint(page)
+    await recordASecond(page)
+    await expect.poll(() => anonymous.length).toBe(1)
+    signIn()
+    const release = holdMe()
+    await page.reload()
+    await expect(page.getByTestId('open-place')).toBeVisible()
+    await page.waitForTimeout(1000)
+    expect(anonymous).toHaveLength(1)
+    release()
+    await expect.poll(() => sent.length).toBe(1)
+    expect(anonymous).toHaveLength(1)
+  })
+
+  test('a take without an account that lands after the sign-in is claimed again', async ({ page }) => {
+    const { anonymous, claims, answerAnonymous, signIn } = await signedInMap(page, { signedIn: false })
+    let land!: () => void
+    const landed = new Promise<void>(resolve => { land = resolve })
+    answerAnonymous(async (route, take) => { await landed; return keep(route, take) })
+    await openPoint(page)
+    await recordASecond(page)
+    await expect.poll(() => anonymous.length).toBe(1)
+    signIn()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect.poll(() => claims.length).toBe(1)
+    land()
+    await expect.poll(() => claims.length).toBe(2)
+  })
+
+  test('takes the account has no room for are said', async ({ page }) => {
+    const { anonymous, answerClaim, signIn } = await signedInMap(page, { signedIn: false })
+    await openPoint(page)
+    await recordASecond(page)
+    await expect.poll(() => anonymous.length).toBe(1)
+    answerClaim(route => json(route, { claimed: 0, left: 1 }))
+    signIn()
+    await page.reload()
+    await expect(page.getByTestId('place-media')).toContainText('A recording this phone sent without an account could not be added: your account is full.')
+  })
+
+  test('a take goes on when the account appears, and is the account\'s', async ({ page }) => {
+    const { sent, anonymous, signIn } = await signedInMap(page, { signedIn: false })
+    await openPoint(page)
+    const media = page.getByTestId('place-media')
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
+    await media.getByRole('button', { name: 'OK, record' }).tap()
+    await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+    signIn()
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(media.getByTestId('recording-time')).toHaveText('0:03')
+    await media.getByRole('button', { name: 'Stop' }).tap()
+    await expect.poll(() => sent.length).toBe(1)
+    expect(anonymous).toHaveLength(0)
+  })
+
+  test('a limit refused with when it reopens is not tried again before then', async ({ page }) => {
+    const { anonymous, answerAnonymous } = await signedInMap(page, { signedIn: false })
+    answerAnonymous(route => route.fulfill({ status: 429, contentType: 'application/json', headers: { 'Retry-After': '3600' },
+      body: JSON.stringify({ error: 'This phone sent its recordings without an account for today. Sign in to send more, or try tomorrow.' }) }))
+    await page.clock.install()
+    await openPoint(page)
+    await recordASecond(page)
+    await expect.poll(() => anonymous.length).toBe(1)
+    await page.clock.fastForward(600_000)
+    await page.waitForTimeout(500)
+    expect(anonymous).toHaveLength(1)
+  })
+
+  test('before a first take without an account the page says once where it goes and for how long', async ({ page }) => {
+    await signedInMap(page, { signedIn: false })
+    await openPoint(page)
+    const media = page.getByTestId('place-media')
+    const note = media.getByTestId('without-account-note')
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
+    await expect(note).toHaveText('Without an account, the take is sent to Quiet Map with its place and kept a year, unless you sign in on this phone to claim it.')
+    await page.screenshot({ path: test.info().outputPath('without-account-note.png') })
+    await media.getByRole('button', { name: 'OK, record' }).tap()
+    await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+    await media.getByRole('button', { name: 'Stop' }).tap()
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
+    await expect(media.getByRole('button', { name: 'OK, record' })).toBeVisible()
+    await expect(note).toHaveCount(0)
+  })
+
+  test('a browser that keeps nothing is told its take without an account cannot be claimed later', async ({ page }) => {
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => { throw new DOMException('Storage is off', 'SecurityError') }
+    })
+    await signedInMap(page, { signedIn: false })
+    await openPoint(page)
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
+    await expect(page.getByTestId('without-account-note')).toHaveText('Without an account, the take is sent to Quiet Map with its place and kept a year. This browser keeps nothing that could claim it later.')
   })
 })
 

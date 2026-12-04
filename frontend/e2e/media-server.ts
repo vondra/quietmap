@@ -1,6 +1,7 @@
 // The map's server for the recording specs, answered in the page: an account, signed in or not, whose
 // server keeps the recordings and photos sent to it and plays them back, the takes sent without an
-// account, as `answerAnonymous` answers them, and the claims of an account signed in on the phone.
+// account, as `answerAnonymous` answers them, and the claims of an account signed in on the phone, as
+// `answerClaim` answers them; `holdMe` keeps the session's answer until its release.
 import type { Page, Route } from '@playwright/test'
 import { POINT, installHermeticMap } from './support'
 
@@ -16,9 +17,11 @@ export interface SentWithoutAccount { id: string, type: string, device: string, 
  *  `reachable`. */
 export async function signedInMap(page: Page, { refuseFirst = false, reachable = true, signedIn = true } = {}) {
   await installHermeticMap(page, POINT)
-  await page.route('**/api/me', route => signedIn
-    ? json(route, { email: ACCOUNT, titles: [], recent: [] })
-    : json(route, { error: 'Not signed in' }, 401))
+  let meHeld: Promise<void> | null = null
+  await page.route('**/api/me', async route => {
+    await meHeld
+    return signedIn ? json(route, { email: ACCOUNT, titles: [], recent: [] }) : json(route, { error: 'Not signed in' }, 401)
+  })
   const kept: object[] = []
   const sent: Sent[] = []
   await page.route('**/api/media?**', route => json(route, { items: kept }))
@@ -55,12 +58,20 @@ export async function signedInMap(page: Page, { refuseFirst = false, reachable =
     return answerAnonymous(route, take)
   })
   const claims: string[] = []
+  let answerClaim = (route: Route) => json(route, { claimed: anonymous.length, left: 0 })
   await page.route('**/api/media/claim', route => {
     claims.push(route.request().headers()['x-quietmap-device'])
-    return json(route, { claimed: anonymous.length })
+    return answerClaim(route)
   })
   return {
     sent, anonymous, claims, reach: () => { reachable = true }, signIn: () => { signedIn = true },
     answerAnonymous: (answer: typeof answerAnonymous) => { answerAnonymous = answer },
+    answerClaim: (answer: typeof answerClaim) => { answerClaim = answer },
+    /** Holds the session's answer until the returned release. */
+    holdMe() {
+      let release!: () => void
+      meHeld = new Promise(resolve => { release = resolve })
+      return () => { meHeld = null; release() }
+    },
   }
 }

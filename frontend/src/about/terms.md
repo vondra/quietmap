@@ -63,9 +63,9 @@ from the backup copies within five weeks. A
 recording keeps everything it heard, voices nearby too, with the browser, screen size, microphone name
 and sound processing the browser reports, to compute its levels later. A photo is kept without its
 camera metadata, the position among it: your phone redraws it, and our server removes any left.
-A recording you send without an account is given to us with your pressing of record, and kept apart
-on our server, with no account and nothing you wrote, shown to nobody but us, until an account you
-sign in to on the same phone claims it.
+A recording you send without an account is given to us with your pressing of record, with its place
+and nothing you wrote, and kept on our server for a year, shown to nobody but us, unless you sign in on
+the same phone to claim it for your account.
 
 Questions: [info@quietmap.org](mailto:info@quietmap.org).
 
