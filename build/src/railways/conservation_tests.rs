@@ -49,7 +49,8 @@ fn allocated(tracks: &[Track]) -> Vec<(i64, f64, f64, f64)> {
     allocated_tagged(tracks, &vec![("R", "", 0); tracks.len()])
 }
 
-fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<(i64, f64, f64, f64)> {
+/// Each track's network edge, tagged, and its topology piece.
+fn network(tracks: &[Track], tags: &[Tags]) -> (Network, HashMap<(i64, i16), Piece>) {
     let mut net = Network::default();
     let mut pieces = HashMap::new();
     for (&(way, offset, west, east), &(reference, name, traffic_mode)) in tracks.iter().zip(tags) {
@@ -76,6 +77,32 @@ fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<(i64, f64, f64, f64)
         pieces.insert((way, 0i16), Piece::new(0.0, 0.0, length, vec![a, b]));
     }
     net.index();
+    (net, pieces)
+}
+
+/// A claim of one passenger train a day over `from_m`..`to_m` of `way`, shared by `share`.
+fn claim(way: i64, from_m: f64, to_m: f64, share: f64) -> Interval {
+    Interval {
+        missing_calendar_estimate: [0.0; 2],
+        osm_id: way,
+        segment_idx: 0,
+        from_m,
+        to_m,
+        country: *b"CZ",
+        source_id: 1,
+        passenger: 1.0,
+        freight: 0.0,
+        passenger_status: 1,
+        freight_status: 0,
+        matching: 2,
+        stop: 0,
+        resolved_section: None,
+    }
+    .shared(share)
+}
+
+fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<(i64, f64, f64, f64)> {
+    let (net, _) = network(tracks, tags);
     let (west, east) = (tracks[0].2, tracks[0].3);
     let stop = |id: &str, longitude: f64| Stop {
         source_id: String::new(),
@@ -97,26 +124,24 @@ fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<(i64, f64, f64, f64)
         intervals
             .entry((passage.way, passage.segment))
             .or_default()
-            .push(
-                Interval {
-                    missing_calendar_estimate: [0.0; 2],
-                    osm_id: passage.way,
-                    segment_idx: passage.segment,
-                    from_m: passage.from.min(passage.to),
-                    to_m: passage.from.max(passage.to),
-                    country: *b"CZ",
-                    source_id: 1,
-                    passenger: 1.0,
-                    freight: 0.0,
-                    passenger_status: 1,
-                    freight_status: 0,
-                    matching: matched.matching,
-                    stop: 0,
-                    resolved_section: None,
-                }
-                .shared(passage.share),
-            );
+            .push(claim(
+                passage.way,
+                passage.from.min(passage.to),
+                passage.from.max(passage.to),
+                passage.share,
+            ));
     }
+    expand(tracks, tags, &intervals)
+}
+
+/// The tracks' rows cut at `intervals` and allocated over their cross-sections in square
+/// 256:256: each row's (way, western and eastern longitude, passenger trains a day).
+fn expand(
+    tracks: &[Track],
+    tags: &[Tags],
+    intervals: &HashMap<(i64, i16), Vec<Interval>>,
+) -> Vec<(i64, f64, f64, f64)> {
+    let (net, pieces) = network(tracks, tags);
     let ends: Vec<[(i32, i32); 2]> = tracks
         .iter()
         .map(|&(_, offset, west, east)| {
@@ -176,7 +201,7 @@ fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<(i64, f64, f64, f64)
     let expanded = super::write::expand_rows(
         &model(),
         &batch,
-        &intervals,
+        intervals,
         &pieces,
         &Default::default(),
         crate::osm::geometry::Square { x: 256, y: 256 },
@@ -305,4 +330,27 @@ fn a_freight_only_track_takes_no_passenger_share() {
         assert!((at(&rows, longitude) - 1.0).abs() < 1e-6, "{rows:?}");
         assert_eq!(on(&rows, &[3], longitude), 0.0, "{rows:?}");
     }
+}
+
+/// A piece of a double line's track 3 m long between two of its claims, which neither covers,
+/// joins the line's other track: alone in its cross-section, a piece under 30 m read the line's
+/// whole prior, 80 trains on one track beside tracks carrying one.
+#[test]
+fn a_sliver_between_two_claims_joins_its_lines_cross_section() {
+    let tracks = [(1, 0.0, 0.10, 0.11), (2, 5.6, 0.10, 0.11)];
+    let tags = [("R", "", 0); 2];
+    let length = flat_dist(latitude(0.0), 0.10, latitude(0.0), 0.11);
+    let middle = 0.5 * length;
+    let intervals = HashMap::from([
+        (
+            (1, 0),
+            vec![
+                claim(1, 0.0, middle - 1.5, 1.0),
+                claim(1, middle + 1.5, length, 1.0),
+            ],
+        ),
+        ((2, 0), vec![claim(2, 0.0, length, 1.0)]),
+    ]);
+    let rows = expand(&tracks, &tags, &intervals);
+    assert!(on(&rows, &[1], 0.105) < 2.0, "{rows:?}");
 }

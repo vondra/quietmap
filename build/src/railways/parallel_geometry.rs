@@ -195,6 +195,13 @@ fn way_overlap_m(
     total + open.map_or(0.0, |(from, to)| to - from)
 }
 
+/// The shortest run another way must share beside a track of `span_m` metres to stand in its
+/// cross-section: 30 m or 0.3 of the span, whichever is greater, but never more than the whole
+/// span, so a piece shorter than 30 m between two cuts joins the tracks it lies beside.
+fn shortest_shared_run_m(span_m: f64) -> f64 {
+    MIN_OVERLAP_M.max(MIN_OVERLAP_FRACTION * span_m).min(span_m)
+}
+
 pub(super) fn cross_sections(rows: &[Expanded], tracks: &[Option<Track>]) -> Vec<Vec<usize>> {
     let cell = |value: f64| (value / SAME_TOKEN_LATERAL_M).floor() as i64;
     let mut buckets: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
@@ -249,7 +256,7 @@ pub(super) fn cross_sections(rows: &[Expanded], tracks: &[Option<Track>]) -> Vec
             }
             let mut siblings: Vec<_> = nearest.into_values().map(|(_, _, other)| other).collect();
             let span_m = (track.end[0] - track.start[0]).hypot(track.end[1] - track.start[1]);
-            let min_overlap = MIN_OVERLAP_M.max(MIN_OVERLAP_FRACTION * span_m);
+            let min_overlap = shortest_shared_run_m(span_m);
             siblings.retain(|&other| {
                 way_overlap_m(
                     &rows[index],
@@ -283,7 +290,7 @@ pub(super) fn cross_sections(rows: &[Expanded], tracks: &[Option<Track>]) -> Vec
             let own = tracks[index].as_ref();
             let min_overlap = own.map(|track| {
                 let span_m = (track.end[0] - track.start[0]).hypot(track.end[1] - track.start[1]);
-                MIN_OVERLAP_M.max(MIN_OVERLAP_FRACTION * span_m)
+                shortest_shared_run_m(span_m)
             });
             while let Some(member) = queue.pop() {
                 for &other in &sections[member] {
