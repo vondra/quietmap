@@ -1,7 +1,7 @@
 // The map: basemap, noise heatmap, quiet zones, places to stay, hover readout, search flight, the
 // click popup and the track of the loudest flight highlighted in it.
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
-import Map, { NavigationControl, GeolocateControl, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
+import Map, { NavigationControl, GeolocateControl, type MapRef, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
 import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance } from 'maplibre-gl'
 // The package's exports name its ES module only; MapLibre's workers load this script file.
 import rtlTextPlugin from '../../node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url'
@@ -29,6 +29,7 @@ import { pixelPadding, type MapCamera } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
 import type { SegmentFan } from '../types/noise'
 import { POSITION_OPTIONS, cancelOpeningWhereStanding, openWhereStandingOnce } from '../lib/record-here'
+import { SEARCH_FLIGHT_ZOOM } from '../lib/search-flight'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 // Arabic and Hebrew names need MapLibre's text-shaping plugin: without it the base map's style falls
@@ -96,7 +97,18 @@ export default function MapView({
   // its Wi-Fi's, its cell's or a remembered one, hundreds of metres off. The visitor moving the map or
   // opening a place before that position comes, or the position refused or the control ended, cancels
   // it, the opening /?record began as the page started too.
-  const openPlaceWhereStanding = useCallback(() => void openWhereStandingOnce(at => setFlyToPos({ ...at }), 'locate'), [])
+  // The map goes to the place it opens: the control moves the camera only on its own positions, which
+  // may never come (an iPhone opened the place and stayed at the country's zoom).
+  const mapRef = useRef<MapRef>(null)
+  const openPlaceWhereStanding = useCallback(() => void openWhereStandingOnce(at => {
+    setFlyToPos({ ...at })
+    const map = mapRef.current
+    map?.easeTo({
+      center: [at.lng, at.lat],
+      zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM),
+      padding: { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 },
+    })
+  }, 'locate'), [])
   // The control marks its own camera moves; a resize of the map's box (a phone turned) is no move of the
   // visitor's either, and MapLibre's follow skips it the same way, by the entries it carries.
   const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, 0?: unknown }) => {
@@ -137,6 +149,7 @@ export default function MapView({
 
   const map = (
     <Map
+      ref={mapRef}
       initialViewState={{
         latitude: view.lat,
         longitude: view.lng,

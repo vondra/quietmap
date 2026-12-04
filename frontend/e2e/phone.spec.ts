@@ -24,8 +24,8 @@ test.use(PHONE)
  *  last found (Chromium gives its emulated position only to the watches open when it is set), every
  *  answer waits while `held` is a list (from the page's start when `heldFromStart`), `fail(code)` gives
  *  the open watches an error, and `watching` counts the watches open. */
-async function emulatePhonePosition(page: Page, { heldFromStart = false } = {}) {
-  await page.addInitScript(heldFromStart => {
+async function emulatePhonePosition(page: Page, { heldFromStart = false, silentWatch = 0 } = {}) {
+  await page.addInitScript(({ heldFromStart, silentWatch }) => {
     const geolocation = navigator.geolocation
     const watch = geolocation.watchPosition.bind(geolocation)
     const clearWatch = geolocation.clearWatch.bind(geolocation)
@@ -38,7 +38,10 @@ async function emulatePhonePosition(page: Page, { heldFromStart = false } = {}) 
     phone.answered = 0
     phone.last = null
     phone.fail = code => failures.forEach(failed => failed({ code, message: 'emulated', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError))
+    let watches = 0
     geolocation.watchPosition = (answer, failed, options) => {
+      // The watch numbered `silentWatch` (from 1) never answers, as a control whose position never comes.
+      if (++watches === silentWatch) return watch(() => {}, () => {}, options)
       const give = (position: GeolocationPosition) => {
         const deliver = () => { phone.answered++; answer(position) }
         if (phone.held) phone.held.push(deliver)
@@ -56,7 +59,7 @@ async function emulatePhonePosition(page: Page, { heldFromStart = false } = {}) 
       phone.watching--
       clearWatch(id)
     }
-  }, heldFromStart)
+  }, { heldFromStart, silentWatch })
 }
 const watching = (page: Page) => page.evaluate(() => (window as unknown as { watching: number }).watching)
 const holdPositions = (page: Page) => page.evaluate(() => { (window as unknown as { held: (() => void)[] }).held = [] })
@@ -177,6 +180,23 @@ test('the locate button opens the popup where the visitor stands, again from a m
   await page.getByRole('button', { name: 'Show my location' }).tap()
   await expect.poll(() => popupRequests(page)).toEqual([here, here])
   await expect(sheet).toBeVisible()
+})
+
+test('a locate press takes the map to the place it opens, though the control never gets a position', async ({ page, context }) => {
+  // The press's own watch comes first, the control's second.
+  await emulatePhonePosition(page, { silentWatch: 2 })
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 })
+  await installHermeticMap(page, POINT)
+  await page.goto(`/#lat=${POINT.lat + 0.3}&lng=${POINT.lng + 0.3}&z=8&panel=none`)
+  await canvasCenter(page)
+  await page.getByRole('button', { name: 'Show my location' }).tap()
+  await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+  const view = () => page.evaluate(() => Object.fromEntries(new URLSearchParams(location.hash.slice(1))))
+  await expect.poll(async () => Number((await view()).z), { timeout: 10_000 }).toBeGreaterThanOrEqual(14)
+  const { lat, lng } = await view()
+  expect(Math.abs(Number(lat) - POINT.lat)).toBeLessThan(0.01)
+  expect(Math.abs(Number(lng) - POINT.lng)).toBeLessThan(0.01)
 })
 
 test('a locate press opens one place, where the phone stands to within 30 m, and none over a place opened since', async ({ page, context }) => {
