@@ -5,8 +5,6 @@ use physics::bands::PERIODS;
 
 const OBSERVED: u16 = 100;
 const GUESSED: u16 = 0;
-/// Timetabled rows within a tenth of their national train-km.
-const SPREAD: Option<f64> = Some(0.1);
 /// A row: its length (km), run trains and TEN-T tier.
 type Row = (f64, Trains, Tier);
 
@@ -105,11 +103,11 @@ fn two_countries_take_their_hand_computed_factors() {
     assert_eq!(aa_mapped.passenger, [200.0, 0.0, 1200.0]);
     assert_eq!(aa_mapped.freight_observed, 40.0);
     assert_eq!(aa_mapped.freight_guessed, [400.0, 200.0, 100.0]);
-    let aa_value = fitted(&aa_mapped, &aa_national, TEN_T_FREIGHT_WEIGHTS, SPREAD);
+    let aa_value = fitted(&aa_mapped, &aa_national, TEN_T_FREIGHT_WEIGHTS);
     assert!((aa_value.scales[0] - 0.96).abs() < 1e-12);
     assert!((aa_value.scales[1] - 800.0 / 1200.0).abs() < 1e-12);
     assert_eq!(aa_value.tier_weights, TEN_T_FREIGHT_WEIGHTS);
-    let bb_value = fitted(&mapped(&bb), &bb_national, [1.0; 3], SPREAD);
+    let bb_value = fitted(&mapped(&bb), &bb_national, [1.0; 3]);
     assert_eq!(bb_value.scales, [0.5, 1.0]);
     // Scaled as the sources scale them, AA runs its national train-km.
     let (passenger, freight) = scaled_train_km(&aa, &aa_value);
@@ -121,7 +119,7 @@ fn two_countries_take_their_hand_computed_factors() {
 #[test]
 fn the_ten_t_weights_move_freight_onto_the_corridors() {
     let [(aa, national), _] = network();
-    let value = fitted(&mapped(&aa), &national, TEN_T_FREIGHT_WEIGHTS, SPREAD);
+    let value = fitted(&mapped(&aa), &national, TEN_T_FREIGHT_WEIGHTS);
     let freight = |tier| {
         train_scales(
             Some(&value),
@@ -138,36 +136,34 @@ fn the_ten_t_weights_move_freight_onto_the_corridors() {
         freight: None,
         ..national
     };
-    let kept = fitted(&mapped(&aa), &unpublished, TEN_T_FREIGHT_WEIGHTS, SPREAD);
+    let kept = fitted(&mapped(&aa), &unpublished, TEN_T_FREIGHT_WEIGHTS);
     assert!((scaled_train_km(&aa, &kept).1 - 740.0).abs() < 1e-9);
 }
 
-/// The passenger factor is continuous: a residual beyond the timetables' spread sets the guessed
-/// trains, one nearer zero gives them the middle of what the spread allows, so timetables that
-/// alone reach the national total leave them few trains, and none past one spread; without
-/// timetables the national total sets them, without a measured spread the defaults stand.
-/// Counted freight above the goods total silences guessed freight.
+/// The defaults never pass the national total: 400 guessed train-km beside 900 timetabled carry
+/// what the national figure leaves, none where the timetables reach or pass it, where they
+/// carried the middle of the timetables' error (45 at a national 900, 20 at 850) or, without a
+/// measured error, all 400 on top of the total. Without timetables the national total sets
+/// them. Counted freight above the goods total silences guessed freight.
 #[test]
-fn the_factors_are_bounded_and_the_passenger_factor_continuous() {
+fn the_defaults_never_pass_the_national_total() {
     let mapped = MappedTrainKm {
         passenger: [900.0, 0.0, 400.0],
         freight_observed: 50.0,
         freight_guessed: [100.0, 0.0, 0.0],
     };
-    let factors = |passenger: f64, spread| {
+    let factors = |passenger: f64| {
         let national = NationalTrainKm {
             passenger: Some((2024, passenger)),
             freight: Some((2024, 40.0)),
         };
-        fitted(&mapped, &national, [1.0; 3], spread).scales
+        fitted(&mapped, &national, [1.0; 3]).scales
     };
-    // The spread's 90 train-km bound what 400 guessed train-km carry where 900 are timetabled.
-    assert_eq!(factors(800.0, SPREAD), [0.0, 0.0]);
-    assert!((factors(900.0, SPREAD)[1] - 45.0 / 400.0).abs() < 1e-12);
-    assert!((factors(909.0, SPREAD)[1] - 49.5 / 400.0).abs() < 1e-12);
-    assert!((factors(990.0, SPREAD)[1] - 90.0 / 400.0).abs() < 1e-12);
-    assert!((factors(1000.0, SPREAD)[1] - 0.25).abs() < 1e-12);
-    assert_eq!(factors(1000.0, None)[1], 1.0, "no measured spread");
+    assert_eq!(factors(800.0), [0.0, 0.0]);
+    assert_eq!(factors(850.0)[1], 0.0);
+    assert_eq!(factors(900.0)[1], 0.0);
+    assert!((factors(909.0)[1] - 9.0 / 400.0).abs() < 1e-12);
+    assert!((factors(1000.0)[1] - 0.25).abs() < 1e-12);
     let untimetabled = MappedTrainKm {
         passenger: [0.0, 0.0, 400.0],
         ..mapped
@@ -176,10 +172,7 @@ fn the_factors_are_bounded_and_the_passenger_factor_continuous() {
         passenger: Some((2024, 100.0)),
         freight: None,
     };
-    assert_eq!(
-        fitted(&untimetabled, &national, [1.0; 3], None).scales[1],
-        0.25
-    );
+    assert_eq!(fitted(&untimetabled, &national, [1.0; 3]).scales[1], 0.25);
 }
 
 /// The spread is the median deviation of the countries the timetables cover; a country run on
@@ -310,7 +303,7 @@ fn emitted_passenger_train_km(
         passenger: Some((2024, passenger)),
         freight: None,
     };
-    let value = fitted(&mapped, &national, [1.0; 3], SPREAD);
+    let value = fitted(&mapped, &national, [1.0; 3]);
     let code = String::from_utf8_lossy(&country).into_owned();
     let tables = SourceTables {
         train_scales: CountryTable::fixture(
@@ -359,7 +352,7 @@ fn a_guessed_line_on_a_passenger_route_keeps_its_default() {
 /// line goes silent: 300 routed and 400 unrouted against a national 200 carry 200/700 each, where
 /// the unrouted carried none and the routed 300. With timetables, routed defaults past the
 /// remainder are scaled down to it: 900 timetabled, 300 routed and 400 unrouted against 1,150
-/// leave the middle of 250 and 250 plus one spread, 250, all to the routed lines.
+/// leave 250, all to the routed lines.
 #[test]
 fn the_defaults_take_the_national_total_where_timetables_leave_it() {
     use crate::railways::encode::MATCHING_PASSENGER_ROUTE;
@@ -460,7 +453,7 @@ fn the_fit_counts_only_the_guessed_freight_the_sources_emit() {
         passenger: None,
         freight: Some((2024, 10.0)),
     };
-    assert_eq!(fitted(&mapped, &national, [1.0; 3], SPREAD).scales[0], 1.0);
+    assert_eq!(fitted(&mapped, &national, [1.0; 3]).scales[0], 1.0);
 }
 
 /// A missing year takes the nearest earlier published year within the manifest's interval, recorded
@@ -761,7 +754,7 @@ fn joined_passenger_only_segment_does_not_inflate_fitted_freight_scale() {
         passenger: None,
         freight: Some((2024, 28.0)),
     };
-    assert_eq!(fitted(&de, &national, [1.0; 3], SPREAD).scales[0], 1.0);
+    assert_eq!(fitted(&de, &national, [1.0; 3]).scales[0], 1.0);
 
     // Conventional 80 km/h connector joined to 300 km/h mode=0 keeps its 20.0 guessed freight.
     let at = countries[b"AT"];

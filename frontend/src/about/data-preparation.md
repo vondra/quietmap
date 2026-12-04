@@ -486,15 +486,14 @@ the one its trains run on is counted as that track's (St. Louis files MetroLink 
   <abbr title="Trans-European Transport Network, the EU's main transport corridors">TEN-T</abbr>
   maps, a line takes the tier of its own country's TEN-T line, and freight is weighted 4 on a core
   corridor, 2 on another TEN-T line and 0.5 off them within the country's total. Default passenger
-  trains are lowered, never raised, to the passenger train-kilometres the timetables leave. A
-  remainder nearer zero than the timetables' own error is known only to that error, so the
-  defaults carry the middle of what it allows; on the 2026 network the timetables of the median
-  country they cover run within 8 % of its national total (11 % on the 2024 network across the 14
-  countries where timetables cover at least three quarters of mapped passenger train-kilometres).
-  Where the timetables run at least three quarters of a country's passenger train-kilometres, a
-  line that a passenger train route mapped in OpenStreetMap runs on takes that remainder first, up
-  to its default, and the lines no such route runs on take the rest; elsewhere every line without
-  a timetable takes the same factor. The 2026 factors
+  trains are lowered, never raised, to the passenger train-kilometres the timetables leave of the
+  national total, and carry none where the timetables reach it; on the 2026 network the timetables
+  of the median country they cover run within 8 % of its national total (11 % on the 2024 network
+  across the 14 countries where timetables cover at least three quarters of mapped passenger
+  train-kilometres). Where the timetables run at least three quarters of a country's passenger
+  train-kilometres, a line that a passenger train route mapped in OpenStreetMap runs on takes that
+  remainder first, up to its default, and the lines no such route runs on take the rest; elsewhere
+  every line without a timetable takes the same factor. The 2026 factors
   were fitted before this, on the earlier prepared network, to 1.2 times the passenger
   train-kilometres and without Switzerland. In the EU, Switzerland, Norway and Great Britain
   37.6 % of freight runs between 22 and 06 h, as counted at the German monitors (36.8 % between 23
@@ -522,8 +521,8 @@ Where no count or national estimate exists, tracks start from the world defaults
 2026 map, six countries have main-line freight defaults of their own (Germany 24.5 trains a day,
 Switzerland 31.4), while on the 2024 map every country starts from the world 20. The country
 factors above then scale them: on the 2026 map, a French main line carries 23 passenger trains a
-day; on the 2024 map, where France's timetables pass its national total, 46 on a line a passenger
-route runs on and none on a line no route runs on. A German main line carries 7 to 54 freight
+day; on the 2024 map, where France's timetables pass its national total, a French line without a
+timetable carries no default passenger trains. A German main line carries 7 to 54 freight
 trains by its TEN-T tier (7 to 55 on the 2024 map). Main, branch
 and industrial use must be mapped; other lines take the unclassified row. Parallel tracks share
 their line's count.
