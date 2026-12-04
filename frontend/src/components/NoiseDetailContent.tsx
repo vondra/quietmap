@@ -6,7 +6,6 @@ import { HoverText } from './ui/info-tip'
 import { restSources, shownRows, type HiddenRow } from './noise/rest'
 import { Chevron } from './noise/shared'
 import { AircraftLayerRow, ContributorRow, RestRow, rowRank } from './noise/source/ContributorRow'
-import { UnmodelledSection } from './noise/source/UnmodelledSection'
 import type { Metric } from '../lib/hm3-decoder'
 import type { PopupUpdate, SegmentFan } from '../types/noise'
 
@@ -186,10 +185,6 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
             : 'No modelled noise source reaches this point.'}
         </div>
       )}
-      <UnmodelledSection
-        sites={data.unmodelled}
-        onHighlight={id => onHighlight(id === null ? null : `source:${id}`)}
-      />
       {data.total_lden != null && answered && onCalculationToggle && (
         <>
           <button

@@ -724,8 +724,7 @@ read that same facility input.
   are carried through the facility input into `source-outlines.sqlite` and `unmodelled-sites` with
   zero emission. Weapon mix, annual round counts and firing positions are not published globally,
   and large-calibre blasts are assessed with C-weighted peak metrics rather than A-weighted annual
-  Lden, so the popup names nearby ranges without inventing a level (within 3 km under 5 km², 10 km
-  at 5 km² or above; inner holes are preserved so enclaved villages are not marked inside). Bare
+  Lden, so no level is invented for them and the popup does not list them. Bare
   `landuse=military` polygons without a range, training or danger tag — including large estates
   mapped only as military land — stay unflagged so quiet barracks and depots are not mislabelled.
 

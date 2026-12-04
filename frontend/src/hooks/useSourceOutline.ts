@@ -1,5 +1,4 @@
-// Load an opened industrial site's or unmodelled range's boundary; a late response never replaces
-// another selection.
+// Load an opened industrial site's boundary; a late response never replaces another selection.
 import { useEffect, useState } from 'react'
 import { MAP_YEAR } from '../lib/map-year'
 
