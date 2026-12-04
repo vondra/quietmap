@@ -2,7 +2,7 @@
 use super::{
     movements::{Location, Movement},
     network::{Edge, Network, detour_bound_m, distance, project},
-    search::{Path, Search},
+    search::{Path, Search, shared_stretches},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -113,8 +113,10 @@ fn quarantine_alternatives(
     );
 }
 
+/// The station pairs' counts by edge, each over a stretch of the edge (fractions) its pairs keep,
+/// and the edges a failed or ambiguous pair keeps out of residual priors.
 pub struct MatchedPairs {
-    pub edges: HashMap<usize, Movement>,
+    pub edges: HashMap<usize, Vec<(Movement, [f64; 2])>>,
     pub quarantine: HashSet<usize>,
 }
 
@@ -198,27 +200,45 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
             continue;
         };
         let allowed = |edge: &Edge| edge.traversal_only || edge.family() == family;
-        if let Some(alternative) = search.alternative(network, from, to, &path, &allowed) {
-            failed += 1;
-            quarantine_alternatives(
-                network,
-                &mut search,
-                [from, to],
-                &path,
-                &alternative,
-                &allowed,
-                &mut result.quarantine,
-            );
-            continue;
-        }
-        for edge in path.edges {
+        // Where a second route nearly as short parts from this one, a pair counts only where the
+        // two run together (`search::shared_stretches`), as a timetable's leg does, and the edges
+        // where they part keep out residual priors: refused whole, a pair on a double line lost
+        // its trains wherever the other track was a second route (Czechia's pairs failed 84 -> 304
+        // once the parallel-twin shortcut went; review of 2026-12-04).
+        let kept: Vec<(usize, [f64; 2])> =
+            match search.alternative(network, from, to, &path, &allowed) {
+                None => path.edges.iter().map(|&edge| (edge, [0.0, 1.0])).collect(),
+                Some(alternative) => {
+                    quarantine_alternatives(
+                        network,
+                        &mut search,
+                        [from, to],
+                        &path,
+                        &alternative,
+                        &allowed,
+                        &mut result.quarantine,
+                    );
+                    let shared = shared_stretches(network, &path, &alternative);
+                    path.edges
+                        .iter()
+                        .flat_map(|&edge| {
+                            shared
+                                .get(&edge)
+                                .into_iter()
+                                .flatten()
+                                .map(move |&stretch| (edge, stretch))
+                        })
+                        .collect()
+                }
+            };
+        for (edge, stretch) in kept {
             if network.edges[edge].traversal_only {
                 continue;
             }
-            if let Some(old) = result.edges.get_mut(&edge) {
-                add_counts(old, movement);
-            } else {
-                result.edges.insert(edge, movement.clone());
+            let entries = result.edges.entry(edge).or_default();
+            match entries.iter_mut().find(|(_, kept)| *kept == stretch) {
+                Some((old, _)) => add_counts(old, movement),
+                None => entries.push((movement.clone(), stretch)),
             }
         }
     }
@@ -229,4 +249,80 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
         result.quarantine.len()
     );
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::railways::movements::Stop;
+
+    /// A station pair between two junctions of a double line 5.6 m wide: the other track is a
+    /// second route as short, and the pair counts where the two run together, all of the line,
+    /// where a pair with a second route failed whole and its trains were lost.
+    #[test]
+    fn a_station_pair_on_a_double_line_counts_where_its_routes_run_together() {
+        let mut net = Network::default();
+        net.nodes = vec![[50.0, 14.899], [50.0, 14.951]];
+        for latitude in [50.0, 50.00005] {
+            let first = net.nodes.len();
+            net.nodes
+                .extend((0..=5).map(|step| [latitude, 14.9 + 0.01 * f64::from(step)]));
+            for (a, b) in std::iter::once((0, first))
+                .chain((first..first + 5).map(|node| (node, node + 1)))
+                .chain(std::iter::once((first + 5, 1)))
+            {
+                let length = distance(net.nodes[a], net.nodes[b]);
+                net.edges.push(Edge {
+                    nodes: [a, b],
+                    points: [net.nodes[a], net.nodes[b]],
+                    length,
+                    way: first as i64,
+                    segment: net.edges.len() as i16,
+                    square: [278, 172],
+                    extent: [0.0, length],
+                    rail_type: 0,
+                    usage: 0,
+                    traffic_mode: 0,
+                    country: *b"CZ",
+                    corridor: String::new(),
+                    corridor_name: String::new(),
+                    traversal_only: false,
+                });
+            }
+        }
+        net.index();
+        let stop = |id: &str, point: [f64; 2]| Stop {
+            source_id: id.into(),
+            id: id.into(),
+            latitude: point[0],
+            longitude: point[1],
+        };
+        let movement = Movement {
+            id: "cz/1".into(),
+            source_id: 110,
+            country: "CZ".into(),
+            passenger: Some(10.0),
+            freight: None,
+            passenger_status: 2,
+            freight_status: 0,
+            matching: 2,
+            rail_types: vec![0],
+            coverage: Default::default(),
+            missing_calendar_estimate: [0.0, 0.0],
+            attributes: Default::default(),
+            location: Location::StationPair {
+                from: stop("A", net.nodes[0]),
+                to: stop("B", net.nodes[1]),
+            },
+        };
+        let matched = match_pairs(&net, &[movement]);
+        // The walked route's seven edges, each kept whole.
+        let kept: f64 = matched
+            .edges
+            .values()
+            .flatten()
+            .map(|(_, kept)| kept[1] - kept[0])
+            .sum();
+        assert!((kept - 7.0).abs() < 1e-9, "{kept} edges kept");
+    }
 }

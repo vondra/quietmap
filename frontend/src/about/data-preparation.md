@@ -468,8 +468,8 @@ half its trains on each track and a line's tracks carry exactly the trains that 
 step spreads them again. A track mapped for freight only, or taken by a yard's outline, takes no
 share of another track's passage; a passage over a track mapped for freight only goes to its line's
 tracks beside it, and stays on it only where it runs alone.
-Station-to-station counts are shared the same way, their freight trains among the tracks that take
-freight, and a counted crossing keeps each track's share. The annual sum retains repeated passages and
+Station-to-station counts are routed and shared the same way, their freight trains among the
+tracks that take freight, and a counted crossing keeps each track's share. The annual sum retains repeated passages and
 changes of direction. Trams, light
 rail and metros are not routed: each track within 500 m of a station takes the station's
 departures in both directions (a station is a stop's topmost parent in the timetable, else the

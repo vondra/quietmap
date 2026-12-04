@@ -358,43 +358,46 @@ pub fn read(
                     if in_yard_bounds(edge.square) {
                         yard_direct_claims.insert((edge.square, edge.way, edge.segment));
                     }
-                    let kinds: [(&mut TwinTracks, SharedClaim); 2] = [
-                        (&mut passenger_twins, Interval::shared_passengers),
-                        (&mut freight_twins, Interval::shared_freight),
-                    ];
-                    for (twins, shared) in kinds {
-                        for piece in twins.share(index, 0.0, 1.0) {
-                            let walked = piece.walked.then_some(TwinStretch {
-                                edge: index,
-                                from: piece.from,
-                                to: piece.to,
-                            });
-                            for stretch in walked.into_iter().chain(piece.twins) {
-                                let track = &graph.edges[stretch.edge];
-                                let at = |fraction: f64| {
-                                    track.extent[0] + fraction * (track.extent[1] - track.extent[0])
-                                };
-                                if in_yard_bounds(track.square) {
-                                    yard_direct_claims.insert((
-                                        track.square,
-                                        track.way,
-                                        track.segment,
-                                    ));
-                                }
-                                if claim_squares.contains(&track.square) {
-                                    let claim = interval(
-                                        observed,
-                                        track.way,
-                                        track.segment,
-                                        at(stretch.from),
-                                        at(stretch.to),
-                                        2,
-                                    );
-                                    result
-                                        .claims
-                                        .entry(track.square)
-                                        .or_default()
-                                        .push((shared(claim, piece.share), 0));
+                    for (movement, kept) in observed {
+                        let kinds: [(&mut TwinTracks, SharedClaim); 2] = [
+                            (&mut passenger_twins, Interval::shared_passengers),
+                            (&mut freight_twins, Interval::shared_freight),
+                        ];
+                        for (twins, shared) in kinds {
+                            for piece in twins.share(index, kept[0], kept[1]) {
+                                let walked = piece.walked.then_some(TwinStretch {
+                                    edge: index,
+                                    from: piece.from,
+                                    to: piece.to,
+                                });
+                                for stretch in walked.into_iter().chain(piece.twins) {
+                                    let track = &graph.edges[stretch.edge];
+                                    let at = |fraction: f64| {
+                                        track.extent[0]
+                                            + fraction * (track.extent[1] - track.extent[0])
+                                    };
+                                    if in_yard_bounds(track.square) {
+                                        yard_direct_claims.insert((
+                                            track.square,
+                                            track.way,
+                                            track.segment,
+                                        ));
+                                    }
+                                    if claim_squares.contains(&track.square) {
+                                        let claim = interval(
+                                            movement,
+                                            track.way,
+                                            track.segment,
+                                            at(stretch.from),
+                                            at(stretch.to),
+                                            2,
+                                        );
+                                        result
+                                            .claims
+                                            .entry(track.square)
+                                            .or_default()
+                                            .push((shared(claim, piece.share), 0));
+                                    }
                                 }
                             }
                         }
