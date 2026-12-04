@@ -69,12 +69,9 @@ fn abreast_distance_m(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> Option
         .then(|| (point[0] - start[0] - t * dx).hypot(point[1] - start[1] - t * dy))
 }
 
-/// A track's line tokens from its tags: its ref and its name, the name dropped where it repeats
-/// the ref.
+/// A track's line tokens from its tags: its ref and its name.
 pub(crate) fn line_tokens(reference: &str, name: &str) -> (String, String) {
-    let (reference, name) = (reference.trim(), name.trim());
-    let name = if name == reference { "" } else { name };
-    (reference.to_owned(), name.to_owned())
+    (reference.trim().to_owned(), name.trim().to_owned())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -21,7 +21,7 @@ pub struct Edge {
     pub traffic_mode: u8,
     pub country: [u8; 2],
     pub corridor: String,
-    /// Trimmed `name`, empty where it repeats `ref` (`parallel_geometry::line_tokens`).
+    /// Trimmed `name` (`parallel_geometry::line_tokens`).
     pub corridor_name: String,
     pub traversal_only: bool,
 }

@@ -398,6 +398,18 @@ fn a_bend_shares_each_point_of_its_twin_once() {
     }
 }
 
+/// A track whose ref and name are both `兰新线` beside one named `兰新线` alone is the line's other
+/// track: dropping a name that repeated its ref left a ref to set against a name, and each track
+/// read the line's whole prior.
+#[test]
+fn a_name_repeating_its_ref_still_pairs_with_a_name() {
+    let rows = allocated_tagged(
+        &[straight(1, 0.0, 0.10, 0.11), straight(2, 5.6, 0.10, 0.11)],
+        &[("兰新线", "兰新线", 0), ("", "兰新线", 0)],
+    );
+    assert_conserved(&rows, &[0.102, 0.108]);
+}
+
 /// A track with ref `Coast` beside the walked track with ref `R1` named `Coast` is another line:
 /// the walked track keeps its train, where a ref matched the other's name and the two shared it.
 #[test]
