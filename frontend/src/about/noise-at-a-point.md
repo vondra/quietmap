@@ -198,9 +198,14 @@ stay. When one map record groups separate buildings, each has its own façades, 
 courtyard walls, and keeps any other building's emission. A building with no exposed façade gets no
 building level. No indoor attenuation is applied.
 
+### The most exposed façade
+
 The END assesses a dwelling at its building's most exposed façade. The map and the popup show the
-façades' mean; the popup's level opens to the most and the least exposed façade, and the
+façades' mean. To see the most and the least exposed façade, click a building and point at its level
+at the top of the popup (tap it on a phone): the last line gives both in Lden. The
 [API](/about/api#building-and-point-answers) gives both façade points with their levels.
+
+![A building clicked, then its level pointed at: the most and the least exposed façade](loudest-facade.gif)
 
 Every click also shows **Surroundings (200 m)**: the outdoor noise within 200 m of the clicked point
 — or of the building's boundary, courtyards included — with all buildings masked out, weighted more

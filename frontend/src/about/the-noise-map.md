@@ -36,7 +36,12 @@ stays clear when quiet zones are switched on. Click or tap either place for the 
 ### Lden
 
 The switch Noise in, under Advanced in the layers, shows everything in Lden instead: the map, its
-hover, the quiet zones, the popup's level and its sources' shares, and the places you opened. Lden is
+hover, the quiet zones, the popup's level and its sources' shares, and the places you opened. Open
+Layers, then Advanced, and choose Lden dB; Nden sone switches back.
+
+![Layers, then Advanced, then Lden dB](lden-db.gif)
+
+Lden is
 the EU's day-evening-night level, the sound's energy averaged over the day with the evening 5 dB and
 the night 10 dB louder. A short loud event weighs more in it than in sone: a few loud flights a day raise
 Lden far more than they raise how loud the place sounds over the day. The same colours stand at decibels the EU's noise maps and the
