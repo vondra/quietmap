@@ -97,8 +97,9 @@ export default function App() {
   // signed-in visitor's account's.
   const {
     account, sessionKnown, recent: recentPlaces, titles: placeTitles, notSaved, open: countOpening, answered, nameLate, forget: forgetPlace,
-    rename, signOut, deleteAccount,
+    rename, signOut, deleteAccount, refresh: readSession, addBrowserPlaces,
   } = usePlaces()
+  const accountPanel = { account, onSignOut: signOut, onDeleteAccount: deleteAccount, onSignedIn: readSession, onAddBrowserPlaces: addBrowserPlaces }
   const highlightedSource = highlighted?.startsWith('source:')
     ? noiseDetailData?.top_contributors.find(c => `source:${c.id}` === highlighted)
     : undefined
@@ -331,7 +332,7 @@ export default function App() {
         // key once left a name field behind.
         openAction={<MediaButtons media={media} />}
         fieldAction={isochronOrigin ? isochronButton : undefined}
-        accountAction={<AccountButton account={account} onSignOut={signOut} onDeleteAccount={deleteAccount} open={cardTab === 'account' && !desktop} onOpenChange={setAccountOpen} />}
+        accountAction={<AccountButton {...accountPanel} open={cardTab === 'account' && !desktop} onOpenChange={setAccountOpen} />}
       >
         {isochronPanel}
         {detailPosition && <PlaceMedia key={`${isSignedIn(account) ? account.email : ''}@${detailPosition.lat},${detailPosition.lng}`} media={media} onSignIn={() => setAccountOpen(true)} />}
@@ -347,9 +348,7 @@ export default function App() {
           <ControlCard
             tab={desktop ? cardTab : null}
             onTabChange={setCardTab}
-            account={account}
-            onSignOut={signOut}
-            onDeleteAccount={deleteAccount}
+            {...accountPanel}
             surroundings={surroundings}
             onSurroundingsChange={handleSurroundingsChange}
             quietClustersEnabled={quietClustersEnabled}

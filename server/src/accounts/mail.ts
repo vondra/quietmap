@@ -1,12 +1,12 @@
-// The sign-in mail, sent through Resend's HTTP API from the map's domain: the logo, one button and the
-// link written out, with the same words as plain text. Resend rewrites a mail's links only while
-// click tracking is on, a setting of the domain that must stay off for quietmap.org: each sign-in
-// link would otherwise pass through Resend's redirect.
+// The sign-in mail, sent through Resend's HTTP API from the map's domain: the logo, one button, the
+// link's code to type on the map instead, and the link written out, with the same words as plain text.
+// Resend rewrites a mail's links only while click tracking is on, a setting of the domain that must stay
+// off for quietmap.org: each sign-in link would otherwise pass through Resend's redirect.
 import { readFileSync } from 'node:fs'
 import { LINK_MS } from './store.ts'
 
-/** Sends a sign-in link; throws when the mail could not be handed over. */
-export type SendLink = (to: string, url: string) => Promise<void>
+/** Sends a sign-in link and its code; throws when the mail could not be handed over. */
+export type SendLink = (to: string, url: string, code: string) => Promise<void>
 
 const RESEND_URL = 'https://api.resend.com/emails'
 const TIMEOUT_MS = 10_000
@@ -18,10 +18,14 @@ const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, 
 
 const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** The mail for a sign-in `url` on the map's origin; its logo is that origin's icon. */
-export function signInMail(url: string): { subject: string, html: string, text: string } {
+/** The mail for a sign-in `url` on the map's origin and its six-digit `code`; its logo is that origin's
+ *  icon. */
+export function signInMail(url: string, code: string): { subject: string, html: string, text: string } {
   const origin = new URL(url).origin
   const link = escape(url)
+  const typed = 'Or type this code on the map:'
+  // The digits stay one word, for a phone's code AutoFill and a copy; the gap between the halves only shows.
+  const digits = `<span style="font-weight:600;white-space:nowrap;">${code.slice(0, 3)}<span style="padding-left:0.3em;">${code.slice(3)}</span></span>`
   const expiry = `The link works once, within ${LINK_MS / 60_000} minutes.`
   const purpose = 'Your named places and the places you opened then follow you to every device you sign in on.'
   const ignore = "Didn't ask for it? Ignore this mail: no account is made until its link is used."
@@ -64,6 +68,7 @@ export function signInMail(url: string): { subject: string, html: string, text: 
     </td>
   </tr></table>
 </td></tr>
+<tr><td class="ink" style="padding:20px 32px 0 32px;font:400 15px/1.55 ${FONT};color:#171717;">${typed} ${digits}</td></tr>
 <tr><td class="muted" style="padding:20px 32px 0 32px;font:400 13px/1.55 ${FONT};color:#737373;">${expiry} If the button does nothing, paste this into your browser:<br>
   <a href="${link}" style="color:#737373;word-break:break-all;">${link}</a></td></tr>
 <tr><td style="padding:24px 32px 0 32px;"><div class="rule" style="border-top:1px solid #e7e7e7;font-size:0;line-height:0;">&nbsp;</div></td></tr>
@@ -78,18 +83,18 @@ export function signInMail(url: string): { subject: string, html: string, text: 
 </body>
 </html>
 `
-  const text = `Sign in to Quiet Map\n\nOpen this link to sign in:\n\n${url}\n\n${expiry} ${purpose}\n\n${ignore}\n\n`
+  const text = `Sign in to Quiet Map\n\nOpen this link to sign in:\n\n${url}\n\n${typed} ${code}\n\n${expiry} ${purpose}\n\n${ignore}\n\n`
     + `This mail: 0 sone.\nQuiet Map, ${origin}/\n`
   return { subject: 'Your Quiet Map sign-in link', html, text }
 }
 
 export function resendSender(keyFile: string, from: string): SendLink {
   const key = readFileSync(keyFile, 'utf8').trim()
-  return async (to, url) => {
+  return async (to, url, code) => {
     const response = await fetch(RESEND_URL, {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to: [to], ...signInMail(url) }),
+      body: JSON.stringify({ from, to: [to], ...signInMail(url, code) }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
     // The status alone: an answer may quote the mail, and so the link.

@@ -16,7 +16,7 @@ import { ICON_BUTTON } from './ui/button'
 
 export type CardTab = 'layers' | 'account'
 
-export default function ControlCard({ tab, onTabChange, account, onSignOut, onDeleteAccount, ...layers }: LayerControlsBodyProps & AccountProps & {
+export default function ControlCard({ tab, onTabChange, account, onSignOut, onDeleteAccount, onSignedIn, onAddBrowserPlaces, ...layers }: LayerControlsBodyProps & AccountProps & {
   /** The tab open, or null while the card is folded. */
   tab: CardTab | null
   onTabChange: (tab: CardTab | null) => void
@@ -78,7 +78,7 @@ export default function ControlCard({ tab, onTabChange, account, onSignOut, onDe
       )}
       {open === 'account' && (
         <div role="tabpanel" id="card-panel" aria-labelledby="card-tab-account" className="border-t border-border p-3">
-          <AccountPanel account={account} onSignOut={onSignOut} onDeleteAccount={onDeleteAccount} />
+          <AccountPanel account={account} onSignOut={onSignOut} onDeleteAccount={onDeleteAccount} onSignedIn={onSignedIn} onAddBrowserPlaces={onAddBrowserPlaces} />
         </div>
       )}
     </FloatingCard>

@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from 'react'
 import { importPlaces, linkEmail, signInWithLink } from '../lib/account'
 import { loadBrowserPlaces } from '../lib/browser-places'
 import { setDocumentTitle } from '../utils/page-title'
-import { BUTTON, PRIMARY_BUTTON } from './ui/button'
+import AddBrowserPlaces, { keptInBrowser, type KeptInBrowser } from './AddBrowserPlaces'
+import { PRIMARY_BUTTON } from './ui/button'
 import { PageCard } from './ui/page-card'
 
 /** The link's token, read once as the page opens, before it leaves the address bar. */
@@ -16,14 +17,12 @@ type Step =
   | { kind: 'checking' }
   | { kind: 'confirm', email: string }
   | { kind: 'busy' }
-  | { kind: 'add', email: string, titles: number, recent: number }
+  | { kind: 'add', email: string, kept: KeptInBrowser }
   | { kind: 'not-added' }
   | { kind: 'expired' }
   | { kind: 'unreachable' }
 
-
 const openMap = () => window.location.replace('/')
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
 export default function SignInPage() {
   const [step, setStep] = useState<Step>({ kind: 'checking' })
@@ -52,9 +51,9 @@ export default function SignInPage() {
     setStep({ kind: 'busy' })
     const signedIn = await signInWithLink(TOKEN)
     if (!signedIn) return setStep({ kind: signedIn === false ? 'expired' : 'unreachable' })
-    const { titles, recent } = loadBrowserPlaces()
-    if (titles.length + recent.length === 0) return openMap()
-    setStep({ kind: 'add', email, titles: titles.length, recent: recent.length })
+    const kept = keptInBrowser()
+    if (!kept) return openMap()
+    setStep({ kind: 'add', email, kept })
   }
   const add = async (email: string) => {
     setStep({ kind: 'busy' })
@@ -75,14 +74,7 @@ export default function SignInPage() {
       ) : step.kind === 'add' ? (
         <>
           <h1 className="text-xl font-semibold text-foreground">You are signed in.</h1>
-          <p className="text-muted-foreground">
-            This browser keeps {[step.titles && plural(step.titles, 'named place'), step.recent && `${plural(step.recent, 'place')} you opened`].filter(Boolean).join(' and ')}.
-            Add them to your account?
-          </p>
-          <div className="flex gap-2">
-            <button className={PRIMARY_BUTTON} onClick={() => add(step.email)}>Add them</button>
-            <button className={BUTTON} onClick={openMap}>Keep them apart</button>
-          </div>
+          <AddBrowserPlaces kept={step.kept} onAdd={() => add(step.email)} onKeepApart={openMap} />
         </>
       ) : step.kind === 'not-added' ? (
         <>

@@ -2,13 +2,16 @@
 // asked only from the map's own pages for a plain address, the same answer for any address, three
 // links an address an hour, fifty mails a day and ten requests a client an hour, a mail that failed
 // neither working nor counting; a link checked without being used, used once within its 15 minutes;
-// the session's cookie, renewed at most daily and ended after 180 days unused; a change refused for
+// its code signing in its own address alone, once, the link and the code using each other up, five
+// wrong codes ending each link of the address, ten codes a client an hour, a database from before the
+// codes; the session's cookie, renewed at most daily and ended after 180 days unused; a change refused for
 // a page that names another account; names under the 30 m rule and the later time, recent places
 // replaced one per place with their times, a database from before the times or from the counts read
 // without counts, a longitude from a repeated world wrapped, a browser's places added at the visitor's word;
 // addresses and sessions forgotten when they end; everything deleted with the account; what is sent
 // checked; a server without accounts that answers 503, and the four values configured all or none.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,7 +20,7 @@ import test from 'node:test'
 import Fastify from 'fastify'
 import rateLimit from '@fastify/rate-limit'
 import { readConfig } from '../config.ts'
-import { AccountStore, HOUR_MS, LINK_MS, SESSION_MS } from '../accounts/store.ts'
+import { AccountStore, HOUR_MS, LINK_MS, SESSION_MS, WRONG_CODES_A_LINK } from '../accounts/store.ts'
 import type { SendLink } from '../accounts/mail.ts'
 import { MAILS_A_DAY, accountRoutes } from './account.ts'
 
@@ -28,10 +31,10 @@ async function server(t: test.TestContext, { limited = false, failing = () => fa
   const directory = await mkdtemp(join(tmpdir(), 'qm-accounts-'))
   const database = join(directory, 'accounts.sqlite')
   const store = new AccountStore(database)
-  const mails: { to: string, url: string }[] = []
-  const sendLink: SendLink = async (to, url) => {
+  const mails: { to: string, url: string, code: string }[] = []
+  const sendLink: SendLink = async (to, url, code) => {
     if (failing()) throw new Error('Resend answered 500')
-    mails.push({ to, url })
+    mails.push({ to, url, code })
   }
   const app = Fastify()
   if (limited) await app.register(rateLimit, { global: false })
@@ -111,6 +114,80 @@ test('a link ends 15 minutes after it is mailed; an address gets three an hour, 
   t.mock.timers.tick(DAY_MS)
   assert.equal((await send('POST', '/api/auth/email', { email: 'one-more@example.org' })).statusCode, 204)
   assert.equal(mails.length, MAILS_A_DAY + 1)
+})
+
+test("a link's code signs in once, with the link's cookie, and the link and its code use each other up", async (t) => {
+  const { mails, send } = await server(t)
+  await send('POST', '/api/auth/email', { email: 'owner@example.org' })
+  const [{ url, code }] = mails
+  assert.match(code, /^\d{6}$/)
+  assert.equal((await send('POST', '/api/auth/code', { email: 'owner@example.org', code }, { origin: 'https://evil.test' })).statusCode, 403)
+  // The address as the visitor wrote it.
+  const used = await send('POST', '/api/auth/code', { email: ' Owner@Example.org ', code })
+  assert.equal(used.statusCode, 204)
+  assert.equal(used.headers['cache-control'], 'no-store')
+  assert.match(String(used.headers['set-cookie']), /^__Host-qm_session=[\w-]{43}; Path=\/; Secure; HttpOnly; SameSite=Lax; Max-Age=15552000$/)
+  const cookie = String(used.headers['set-cookie']).split(';')[0]
+  assert.equal((await send('GET', '/api/me', undefined, { cookie })).json().email, 'owner@example.org')
+  assert.deepEqual((await send('POST', '/api/auth/code', { email: 'owner@example.org', code })).json(), { error: 'Wrong or expired code.' })
+  assert.equal((await send('POST', '/api/auth/link/use', { token: new URL(url).hash.slice(1) })).statusCode, 404)
+
+  await send('POST', '/api/auth/email', { email: 'owner@example.org' })
+  assert.equal((await send('POST', '/api/auth/link/use', { token: new URL(mails[1].url).hash.slice(1) })).statusCode, 204)
+  assert.equal((await send('POST', '/api/auth/code', { email: 'owner@example.org', code: mails[1].code })).statusCode, 404)
+})
+
+test("a code signs in only the address it was mailed to, within its link's 15 minutes", async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-04T12:00:00Z') })
+  const { mails, send } = await server(t)
+  for (let k = 0; k < 2; k++) await send('POST', '/api/auth/email', { email: 'owner@example.org' })
+  const [first, second] = mails
+  // Another address's misses are not the owner's links'.
+  for (let k = 0; k < WRONG_CODES_A_LINK; k++) assert.equal((await send('POST', '/api/auth/code', { email: 'other@example.org', code: first.code })).statusCode, 404)
+  assert.equal((await send('POST', '/api/auth/code', { email: 'owner@example.org', code: first.code })).statusCode, 204)
+  t.mock.timers.tick(LINK_MS)
+  assert.equal((await send('POST', '/api/auth/code', { email: 'owner@example.org', code: second.code })).statusCode, 404)
+})
+
+test("a wrong code is a miss for each of the address's links; the fifth ends a link and its code, which still count", async (t) => {
+  const { mails, send } = await server(t)
+  const email = 'owner@example.org'
+  for (let k = 0; k < 2; k++) await send('POST', '/api/auth/email', { email })
+  const [first, second] = mails
+  const wrong = ['000000', '000001', '000002'].find(code => code !== first.code && code !== second.code)!
+  const typed = (code: string) => send('POST', '/api/auth/code', { email, code })
+  for (let k = 0; k < WRONG_CODES_A_LINK - 1; k++) assert.deepEqual((await typed(wrong)).json(), { error: 'Wrong or expired code.' })
+  assert.equal((await typed(first.code)).statusCode, 204)
+  // The second link's fifth miss ends it: its code and the link itself fail.
+  assert.equal((await typed(wrong)).statusCode, 404)
+  assert.equal((await typed(second.code)).statusCode, 404)
+  assert.equal((await send('POST', '/api/auth/link/use', { token: new URL(second.url).hash.slice(1) })).statusCode, 404)
+  // Of the address's three links of the hour, the ended one is still counted, the used one is not.
+  for (let k = 0; k < 3; k++) assert.equal((await send('POST', '/api/auth/email', { email })).statusCode, 204)
+  assert.equal(mails.length, 4)
+})
+
+test('a client types ten codes an hour', async (t) => {
+  const { send } = await server(t, { limited: true })
+  const typed = () => send('POST', '/api/auth/code', { email: 'owner@example.org', code: '000000' })
+  for (let k = 0; k < 10; k++) assert.equal((await typed()).statusCode, 404)
+  assert.equal((await typed()).statusCode, 429)
+})
+
+test('a database from before the codes keeps its links working, and new links get codes', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'qm-accounts-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const database = join(directory, 'accounts.sqlite')
+  const now = Date.now()
+  const old = new DatabaseSync(database)
+  old.exec(`CREATE TABLE login_links (token_sha256 TEXT PRIMARY KEY, email TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+    INSERT INTO login_links VALUES ('${createHash('sha256').update('old-token').digest('hex')}', 'owner@example.org', ${now}, ${now + LINK_MS});`)
+  old.close()
+  const store = new AccountStore(database)
+  t.after(() => store.close())
+  assert.equal(store.useCode('owner@example.org', '000000', now), null)
+  assert.ok(store.useLink('old-token', now))
+  assert.ok(store.useCode('owner@example.org', store.requestLink('owner@example.org', now)!.code, now))
 })
 
 test('a session is renewed at most daily, its cookie sent anew, and ends 180 days unused or when signed out', async (t) => {

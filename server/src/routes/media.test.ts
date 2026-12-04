@@ -63,7 +63,7 @@ async function server(t: test.TestContext, { diskFreeMinBytes = 0, limited = fal
   })
   /** A signed-in visitor's headers for `email`: the session's cookie and the account the page names. */
   const signIn = (email: string) => {
-    const session = store.useLink(store.requestLink(email, Date.now())!, Date.now())
+    const session = store.useLink(store.requestLink(email, Date.now())!.token, Date.now())
     return { origin: ORIGIN, cookie: `__Host-qm_session=${session}`, 'x-quietmap-account': email }
   }
   const upload = (headers: Record<string, string>, k: number, body: Buffer | Readable, type = 'audio/wav', header = about()) =>
@@ -292,7 +292,7 @@ test("a device's takes without an account of the day, then every device's, are r
   const { store, sendAnonymous } = await server(t)
   for (let k = 0; k < ANONYMOUS_TAKES_A_DEVICE_A_DAY; k++) assert.equal((await sendAnonymous(k, wav(0.01))).statusCode, 200)
   // Claimed, the day's takes still count: the ledger of receipts does not shrink.
-  assert.deepEqual(store.claimAnonymousTakes(Number(store.useLink(store.requestLink('owner@example.org', Date.now())!, Date.now()) && 1), DEVICE),
+  assert.deepEqual(store.claimAnonymousTakes(Number(store.useLink(store.requestLink('owner@example.org', Date.now())!.token, Date.now()) && 1), DEVICE),
     { claimed: ANONYMOUS_TAKES_A_DEVICE_A_DAY, left: 0 })
   const device = await sendAnonymous(ANONYMOUS_TAKES_A_DEVICE_A_DAY, wav(0.01))
   assert.equal(device.statusCode, 429)

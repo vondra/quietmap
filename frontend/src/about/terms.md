@@ -53,7 +53,7 @@ names and those places, until you delete the account at the map's top right, whi
 once; our backup copies, on our own disks and only to restore lost data, keep them at most five
 weeks (GDPR art. 6(1)(b), the service you asked for). The places your browser kept before you signed in stay in
 it, and are added to the account only if you say so.
-The sign-in link is mailed by [Resend](https://resend.com), a mail service in the United States, which keeps the mail and
+The sign-in link and its code are mailed by [Resend](https://resend.com), a mail service in the United States, which keeps the mail and
 its delivery log for 30 days. An address that asked for a link is kept for an hour, to limit how
 many links it gets, and is never used for anything else.
 

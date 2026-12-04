@@ -1,8 +1,9 @@
 // The optional sign-in in a real browser, the server mocked: a signed-out visitor finds it at the top
-// right and under the history of places opened, and asks for a link; the link's page signs in only at a press and
-// adds the browser's places only at the visitor's word, keeping them in the browser too; a signed-in
-// visitor's names come from the account and go to it, the browser's own left as they were until
-// signing out at the top right.
+// right and under the history of places opened, and asks for a link; the mail's code typed there signs
+// that page in, as a phone's app added to the Home Screen needs, the takes it sent without an account
+// then claimed; the link's page signs in only at a press, and either way the browser's places are added
+// only at the visitor's word, kept in the browser too; a signed-in visitor's names come from the account
+// and go to it, the browser's own left as they were until signing out at the top right.
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { popupUpdate } from './answers'
 import { PHONE, POINT, installHermeticMap, mapUrl, openPoint, popupRequests, renameOpenPlace, sendPopupLine, swipeDown } from './support'
@@ -100,6 +101,56 @@ test('a signed-out visitor finds the sign-in at the top right and under the plac
   await expect(account.getByTestId('sign-in-sent')).toHaveCount(0)
   await account.getByRole('button', { name: 'Sign in' }).tap()
   await expect(account.getByRole('textbox', { name: 'E-mail' })).toBeVisible()
+})
+
+test("the mail's code typed where the link was asked signs that page in, claims its takes and offers its places", async ({ page }) => {
+  await installHermeticMap(page, POINT)
+  await seedBrowserPlaces(page, [{ lat: 50, lng: 14, title: 'Cabin', updatedAt: 3 }])
+  await page.addInitScript(() => localStorage.setItem('quietmap.took-without-account', '1'))
+  let signedIn = false
+  await page.route('**/api/me', route => (signedIn ? json(route, { email: ACCOUNT, titles: [], recent: [] }) : json(route, { error: 'Not signed in' }, 401)))
+  await page.route('**/api/auth/email', route => route.fulfill({ status: 204 }))
+  const typed: unknown[] = []
+  await page.route('**/api/auth/code', route => {
+    typed.push(route.request().postDataJSON())
+    if (route.request().postDataJSON().code !== '482915') return json(route, { error: 'Wrong or expired code.' }, 404)
+    signedIn = true
+    return route.fulfill({ status: 204 })
+  })
+  const claims: string[] = []
+  await page.route('**/api/media/claim', route => {
+    claims.push(route.request().headers()['x-quietmap-device'])
+    return json(route, { claimed: 0, left: 0 })
+  })
+  const added: unknown[] = []
+  await page.route('**/api/places/import', route => {
+    added.push(route.request().postDataJSON())
+    return json(route, added.at(-1))
+  })
+
+  await page.goto(mapUrl(POINT))
+  const account = page.getByTestId('account')
+  await account.getByRole('button', { name: 'Sign in' }).tap()
+  await account.getByRole('textbox', { name: 'E-mail' }).fill(ACCOUNT)
+  await account.getByRole('button', { name: 'Send me a link' }).tap()
+  const form = account.locator('form[name="sign-in-code"]')
+  const code = form.getByRole('textbox', { name: 'Code' })
+  await expect(code).toHaveAttribute('autocomplete', 'one-time-code')
+  await expect(code).toHaveAttribute('inputmode', 'numeric')
+  // Filled in as the mail shows it, a space between the halves.
+  await code.fill('482 916')
+  await form.getByRole('button', { name: 'Sign in' }).tap()
+  await expect(form.getByRole('alert')).toHaveText('Wrong or expired code.')
+  expect(claims).toEqual([])
+  await code.fill('482915')
+  await form.getByRole('button', { name: 'Sign in' }).tap()
+  await expect(account.getByRole('button', { name: `Account: ${ACCOUNT}` })).toBeVisible()
+  expect(typed).toEqual([{ email: ACCOUNT, code: '482916' }, { email: ACCOUNT, code: '482915' }])
+  await expect.poll(() => claims).toEqual([await page.evaluate(() => localStorage.getItem('quietmap.device'))])
+  await expect(account.getByText('This browser keeps 1 named place. Add them to your account?')).toBeVisible()
+  await account.getByRole('button', { name: 'Add them' }).tap()
+  await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  expect(added).toEqual([{ anchored: true, titles: [{ lat: 50, lng: 14, title: 'Cabin', updatedAt: 3, anchor: { lat: 50, lng: 14 } }], recent: [] }])
 })
 
 test("a signed-in visitor's names come from the account and go to it; signed out, the browser's are back", async ({ page }) => {

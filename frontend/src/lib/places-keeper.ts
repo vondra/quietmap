@@ -4,7 +4,7 @@
 // there. The account's requests run one after another, so the server takes the changes in the order
 // made and a sign-out comes after them; each read of the account shows its answer with the changes
 // not yet sent applied over it. hooks/usePlaces.ts reads it again whenever the map comes back.
-import { deleteAccount, fetchAccount, saveRecent, saveTitle, signOut } from './account.ts'
+import { deleteAccount, fetchAccount, importPlaces, saveRecent, saveTitle, signOut } from './account.ts'
 import { loadBrowserPlaces, loadPlaceTitles, savePlaceTitles, saveRecentPlaces } from './browser-places.ts'
 import { bindPlaceTitles, titlePosition, withAnswer, withName, withOpened, withTitleAt, withoutPlace, type PlaceTitle, type RecentPlace } from './place-rules.ts'
 import type { Point } from './coordinates.ts'
@@ -206,5 +206,12 @@ export function createPlacesKeeper() {
     rename: (at: { lat: number, lng: number }, title: string | null) => change({ at, title, updatedAt: Date.now() }),
     signOut: () => leave(() => signOut()),
     deleteAccount: () => leave(deleteAccount),
+    /** Adds this browser's own places to the account at the visitor's word, after the account's changes
+     *  have gone, and reads the account again: whether they were added. */
+    addBrowserPlaces: async () => {
+      const added = await enqueue(async () => isSignedIn(shown.account) && importPlaces(shown.account.email, loadBrowserPlaces()))
+      if (added) void refresh()
+      return added
+    },
   }
 }

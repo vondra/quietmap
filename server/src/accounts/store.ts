@@ -1,13 +1,15 @@
-// The accounts in SQLite (node:sqlite): the sign-in links mailed, the sessions, each account's place
-// names and recent places (frontend/src/lib/place-rules.ts), and its recordings and photos, whose
-// files lie beside the database (`<database>-media/<account id>/<item id>.wav|.jpg`). A take recorded
-// without an account is an item without an owner, with its device's random id's SHA-256, its file
-// apart (`<database>-anonymous/<item id>.wav`) and staying there: an account signed in on that device
-// claims it by becoming its owner, and one nobody claims stays. Tokens are 32 random bytes
-// and only their SHA-256 is kept, so the database alone signs nobody in. Every change that must not
-// half happen is one transaction, and a file is written before its row's: a crash leaves at most a
-// file without a row, which a sweep removes.
-import { createHash, randomBytes } from 'node:crypto'
+// The accounts in SQLite (node:sqlite): the sign-in links mailed with their codes, the sessions, each
+// account's place names and recent places (frontend/src/lib/place-rules.ts), and its recordings and
+// photos, whose files lie beside the database (`<database>-media/<account id>/<item id>.wav|.jpg`). A
+// take recorded without an account is an item without an owner, with its device's random id's SHA-256,
+// its file apart (`<database>-anonymous/<item id>.wav`) and staying there: an account signed in on that
+// device claims it by becoming its owner, and one nobody claims stays. Tokens are 32 random bytes and
+// only their SHA-256 is kept, so the database alone signs nobody in by a link or a session; a link's
+// six-digit code is kept as its SHA-256 too, which a million tries reverse, so a copy of the database
+// could use a code only within its link's 15 minutes. Every change that must not half happen is one
+// transaction, and a file is written before its row's: a crash leaves at most a file without a row,
+// which a sweep removes.
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -16,10 +18,15 @@ import type { Point } from '../../../frontend/src/lib/coordinates.ts'
 import type { MediaItem } from '../../../frontend/src/lib/media.ts'
 import { MEDIA_KINDS, type MediaKind } from '../media/check.ts'
 
-/** A link works this long after it is mailed. */
+/** A link, and its code, work this long after they are mailed. */
 export const LINK_MS = 15 * 60_000
 /** Links mailed to one address in an hour. */
 export const LINKS_AN_ADDRESS_AN_HOUR = 3
+/** Misses that end a link and its code. A wrong code is a miss for each link of its address, and a link
+ *  ended still counts among the address's three of the hour: a guesser has 15 tries an hour at one
+ *  address, right once in 67,000 hours, and all addresses together 250 a day under the server's 50 mails
+ *  a day (MAILS_A_DAY), right once in 4,000 days. */
+export const WRONG_CODES_A_LINK = 5
 /** A session lasts this long after the day it was last used. */
 export const SESSION_MS = 180 * 86_400_000
 /** An address that asked for a link is kept this long, to count its links. */
@@ -47,7 +54,7 @@ const DISK_FREE_MIN_BYTES = 100 * 1024 ** 3
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS login_links (token_sha256 TEXT PRIMARY KEY, email TEXT NOT NULL,
-  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, code_sha256 TEXT, wrong_codes INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS login_links_email ON login_links (email, created_at);
 CREATE TABLE IF NOT EXISTS sessions (token_sha256 TEXT PRIMARY KEY,
   user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
@@ -94,6 +101,7 @@ function statQuietly(path: string) {
 
 const sha256 = (token: string) => createHash('sha256').update(token).digest('hex')
 const newToken = () => randomBytes(32).toString('base64url')
+const newCode = () => String(randomInt(1_000_000)).padStart(6, '0')
 
 export interface Places {
   titles: PlaceTitle[]
@@ -152,6 +160,10 @@ export class AccountStore {
         }
       })
     }
+    // A database from before the codes: its links mailed without one work by the link alone.
+    if (!this.#db.prepare('PRAGMA table_info(login_links)').all().some(column => column.name === 'code_sha256')) {
+      this.#transaction(() => this.#db.exec('ALTER TABLE login_links ADD COLUMN code_sha256 TEXT; ALTER TABLE login_links ADD COLUMN wrong_codes INTEGER NOT NULL DEFAULT 0'))
+    }
     this.#transaction(() => {
       if (!this.#db.prepare('PRAGMA table_info(place_titles)').all().some(column => column.name === 'anchor_lat')) {
         this.#db.exec('ALTER TABLE place_titles ADD COLUMN anchor_lat REAL; ALTER TABLE place_titles ADD COLUMN anchor_lng REAL')
@@ -183,16 +195,16 @@ export class AccountStore {
     }
   }
 
-  /** A new link's token for `email`, or null when the address had its links this hour. */
-  requestLink(email: string, now: number): string | null {
+  /** A new link's token for `email` and its code, or null when the address had its links this hour. */
+  requestLink(email: string, now: number): { token: string, code: string } | null {
     return this.#transaction(() => {
       const { count } = this.#db.prepare('SELECT count(*) AS count FROM login_links WHERE email = ? AND created_at > ?')
         .get(email, now - HOUR_MS) as { count: number }
       if (count >= LINKS_AN_ADDRESS_AN_HOUR) return null
-      const token = newToken()
-      this.#db.prepare('INSERT INTO login_links (token_sha256, email, created_at, expires_at) VALUES (?, ?, ?, ?)')
-        .run(sha256(token), email, now, now + LINK_MS)
-      return token
+      const link = { token: newToken(), code: newCode() }
+      this.#db.prepare('INSERT INTO login_links (token_sha256, email, created_at, expires_at, code_sha256) VALUES (?, ?, ?, ?, ?)')
+        .run(sha256(link.token), email, now, now + LINK_MS, sha256(link.code))
+      return link
     })
   }
 
@@ -232,20 +244,44 @@ export class AccountStore {
     return row?.email ?? null
   }
 
-  /** Uses a link once: a new session's token for its address's account, made at its first link, or
-   *  null. A token that names no link takes no write lock. */
+  /** A new session's token for `email`'s account, made at its first sign-in. */
+  #newSession(email: string, now: number): string {
+    this.#db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT (email) DO NOTHING').run(email, now)
+    const { id } = this.#db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: number }
+    const session = newToken()
+    this.#db.prepare('INSERT INTO sessions (token_sha256, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(sha256(session), id, now + SESSION_MS)
+    return session
+  }
+
+  /** Uses a link once, and its code with it: a new session's token for its address's account, or null.
+   *  A token that names no link takes no write lock. */
   useLink(token: string, now: number): string | null {
     if (this.linkEmail(token, now) == null) return null
     return this.#transaction(() => {
       const row = this.#db.prepare('DELETE FROM login_links WHERE token_sha256 = ? AND expires_at > ? RETURNING email')
         .get(sha256(token), now) as { email: string } | undefined
-      if (!row) return null
-      this.#db.prepare('INSERT INTO users (email, created_at) VALUES (?, ?) ON CONFLICT (email) DO NOTHING').run(row.email, now)
-      const { id } = this.#db.prepare('SELECT id FROM users WHERE email = ?').get(row.email) as { id: number }
-      const session = newToken()
-      this.#db.prepare('INSERT INTO sessions (token_sha256, user_id, expires_at) VALUES (?, ?, ?)')
-        .run(sha256(session), id, now + SESSION_MS)
-      return session
+      return row ? this.#newSession(row.email, now) : null
+    })
+  }
+
+  /** Uses the link whose code `email` typed, once, as `useLink` does; else counts a miss for each of the
+   *  address's links that work, ending the links missed WRONG_CODES_A_LINK times. */
+  useCode(email: string, code: string, now: number): string | null {
+    return this.#transaction(() => {
+      const links = this.#db.prepare('SELECT token_sha256 AS token, code_sha256 AS code FROM login_links WHERE email = ? AND expires_at > ?')
+        .all(email, now) as { token: string, code: string | null }[]
+      const typed = Buffer.from(sha256(code), 'hex')
+      const link = links.find(link => link.code !== null && timingSafeEqual(typed, Buffer.from(link.code, 'hex')))
+      if (link) {
+        this.#db.prepare('DELETE FROM login_links WHERE token_sha256 = ?').run(link.token)
+        return this.#newSession(email, now)
+      }
+      // Ended, not deleted: the link still counts among its address's links of the hour.
+      this.#db.prepare(`UPDATE login_links SET wrong_codes = wrong_codes + 1,
+        expires_at = CASE WHEN wrong_codes + 1 < ? THEN expires_at ELSE ? END WHERE email = ? AND expires_at > ?`)
+        .run(WRONG_CODES_A_LINK, now, email, now)
+      return null
     })
   }
 
