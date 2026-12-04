@@ -74,24 +74,17 @@ fn metres(origin: [f64; 2], point: [f64; 2]) -> [f64; 2] {
     ]
 }
 
-/// Where a parallel `other` edge runs abreast of `track` as the same line, as fractions of
-/// `track`, with where `other`'s ends project onto it: by the gates that build a cross-section's
-/// tracks (`parallel_geometry`), the same kind and use, the same line by its tokens (or neither
-/// with one, nearer and straighter), within the lateral limit along the whole stretch, which is
-/// where the two straight edges stay that close, for at least 30 m.
-pub(super) fn beside(track: &Edge, other: &Edge) -> Option<([f64; 2], [f64; 2])> {
-    if other.way == track.way
-        || track.traversal_only
-        || other.traversal_only
-        || other.rail_type != track.rail_type
-        || usage_family(other.usage) != usage_family(track.usage)
-    {
+/// Where another way's edge runs beside `track` within `lateral_limit` metres along the whole
+/// stretch and `heading_limit` degrees, for at least 30 m, as fractions of `track`, with where
+/// `other`'s ends project onto it; the stretch is where the two straight edges stay that close.
+pub(super) fn running_beside(
+    track: &Edge,
+    other: &Edge,
+    (lateral_limit, heading_limit): (f64, f64),
+) -> Option<([f64; 2], [f64; 2])> {
+    if other.way == track.way || track.traversal_only || other.traversal_only {
         return None;
     }
-    let (lateral_limit, heading_limit) = same_line_limits(
-        (&track.corridor, &track.corridor_name),
-        (&other.corridor, &other.corridor_name),
-    )?;
     let origin = track.points[0];
     let end = metres(origin, track.points[1]);
     let length = end[0].hypot(end[1]);
@@ -131,15 +124,23 @@ pub(super) fn beside(track: &Edge, other: &Edge) -> Option<([f64; 2], [f64; 2])>
         .then_some(([from / length, to / length], ends.map(|end| end / length)))
 }
 
-/// A twin of `track` (`beside`) that may carry a share of its passengers: not meeting it (a
-/// turnout's track), and not mapped freight-only, where no passenger train runs.
+/// Where `other` runs abreast of `track` as the same line's twin that may carry a share of its
+/// passengers, by the gates that build a cross-section's tracks (`parallel_geometry`): the same
+/// kind and use, not meeting it (a turnout's track), the same line by its tokens (or neither with
+/// one, nearer and straighter); and not mapped freight-only, where no passenger train runs.
 fn abreast(track: &Edge, edge: usize, other: &Edge) -> Option<Twin> {
     if !carries_passengers(other.traffic_mode)
+        || other.rail_type != track.rail_type
+        || usage_family(other.usage) != usage_family(track.usage)
         || track.nodes.iter().any(|node| other.nodes.contains(node))
     {
         return None;
     }
-    let (abreast, ends) = beside(track, other)?;
+    let limits = same_line_limits(
+        (&track.corridor, &track.corridor_name),
+        (&other.corridor, &other.corridor_name),
+    )?;
+    let (abreast, ends) = running_beside(track, other, limits)?;
     Some(Twin {
         edge,
         way: other.way,

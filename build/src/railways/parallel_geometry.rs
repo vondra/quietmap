@@ -15,6 +15,9 @@ pub(super) const MIN_OVERLAP_FRACTION: f64 = 0.3;
 const TOKENLESS_HEADING_DEG: f64 = 10.0;
 const SAME_TOKEN_LATERAL_M: f64 = 50.0;
 const SAME_TOKEN_HEADING_DEG: f64 = 20.0;
+/// The widest gate of a line's tracks, laterally and in heading: two tracks this near and this
+/// aligned run together, whatever their names.
+pub(super) const RUNNING_TOGETHER: (f64, f64) = (SAME_TOKEN_LATERAL_M, SAME_TOKEN_HEADING_DEG);
 
 pub(super) struct Track {
     start: [f64; 2],

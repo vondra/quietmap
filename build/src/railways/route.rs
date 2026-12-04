@@ -677,6 +677,60 @@ mod tests {
         assert_eq!(ways, [10, 11, 12, 13, 14, 15, 50]);
     }
 
+    /// The same line with its two tracks mapped unnamed 20 m apart, beyond the gate of one line's
+    /// unnamed tracks: the two routes still run together along it, and the leg keeps it, where
+    /// keeping only one line's tracks dropped India's double lines mapped so (review round of
+    /// 2026-12-04).
+    #[test]
+    fn an_ambiguous_leg_keeps_unnamed_tracks_running_together() {
+        let mut net = Network::default();
+        net.nodes = vec![[45.0, 3.999]]; // 0: the junction before the line
+        net.nodes
+            .extend((0..5).map(|step| [45.0, 4.0 + 0.005 * f64::from(step)])); // 1-5: track A
+        net.nodes
+            .extend((0..5).map(|step| [45.00018, 4.0 + 0.005 * f64::from(step)])); // 6-10: track B
+        net.nodes.extend([
+            [45.0, 4.021],   // 11: the junction after the line
+            [45.02, 4.026],  // 12: the northern approach
+            [44.98, 4.0262], // 13: the southern approach, a little longer
+            [45.0, 4.031],   // 14: the station's throat
+            [45.0, 4.032],   // 15: the station
+        ]);
+        push_edge(&mut net, 0, 1, 10, 0);
+        for (way, a) in (11..15).zip(1..5) {
+            push_edge(&mut net, a, a + 1, way, 0);
+        }
+        push_edge(&mut net, 5, 11, 15, 0);
+        push_edge(&mut net, 0, 6, 20, 0);
+        for (way, a) in (21..25).zip(6..10) {
+            push_edge(&mut net, a, a + 1, way, 0);
+        }
+        push_edge(&mut net, 10, 11, 25, 0);
+        push_edge(&mut net, 11, 12, 31, 0);
+        push_edge(&mut net, 12, 14, 32, 0);
+        push_edge(&mut net, 11, 13, 41, 0);
+        push_edge(&mut net, 13, 14, 42, 0);
+        push_edge(&mut net, 14, 15, 50, 0);
+        for edge in &mut net.edges {
+            edge.corridor.clear();
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(
+            &net,
+            &mut search,
+            [44.99999, 3.9995],
+            [45.00001, 4.0315],
+            &[],
+        )
+        .expect("the line both routes run on");
+        let ways: Vec<i64> = visits
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert_eq!(ways, [10, 11, 12, 13, 14, 15, 50]);
+    }
+
     /// Two mirrored routes between two stations whose middle edges cross in an X at 51 degrees:
     /// the train takes one or the other, so neither middle edge is its, where an edge whose middle
     /// lay within 50 m of the other route was kept whole.

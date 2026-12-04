@@ -348,10 +348,12 @@ fn distances_to_route(network: &Network, route: &Path, query: &[usize]) -> Vec<f
 }
 
 /// Where `alternative` runs together with `best`, on each of `best`'s edges as fractions of it:
-/// all of an edge both take, and the stretches of one beside which the alternative runs on the
-/// same line (`twin_tracks::beside`). Where two nearly equal routes part, the train's way is
-/// unknown, and only these stretches are its; an edge that merely crosses or nears the other
-/// route is not shared.
+/// all of an edge both take, and the stretches of one the alternative runs beside within a line's
+/// widest gate, 50 m and 20 degrees, for at least 30 m (`twin_tracks::running_beside`). Where two
+/// nearly equal routes part, the train's way is unknown, and only these stretches are its; an
+/// edge that merely crosses or nears the other route is not shared. Names do not decide it: the
+/// tracks of a double line mapped unnamed 15 to 50 m apart run together, as one line beside
+/// another does, and either way the train runs there (India's lines, review round 2026-12-04).
 pub fn shared_stretches(
     network: &Network,
     best: &Path,
@@ -393,7 +395,12 @@ pub fn shared_stretches(
         let mut stretches: Vec<[f64; 2]> = near
             .into_iter()
             .filter_map(|other| {
-                super::twin_tracks::beside(track, &network.edges[other]).map(|(stretch, _)| stretch)
+                super::twin_tracks::running_beside(
+                    track,
+                    &network.edges[other],
+                    super::parallel_geometry::RUNNING_TOGETHER,
+                )
+                .map(|(stretch, _)| stretch)
             })
             .collect();
         stretches.sort_by(|a, b| a[0].total_cmp(&b[0]));
