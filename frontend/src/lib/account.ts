@@ -53,10 +53,11 @@ export async function mailSignInLink(email: string): Promise<{ challenge: string
 }
 
 /** Signs this page in by the code mailed with its link, typed with the page's challenge; it works once,
- *  as the link does: null once signed in, else what to tell the visitor. */
-export async function signInWithCode(challenge: string, code: string): Promise<string | null> {
+ *  as the link does: null once signed in, else what to tell the visitor, and whether the code missed. */
+export async function signInWithCode(challenge: string, code: string): Promise<{ problem: string, missed: boolean } | null> {
   const response = await send('POST', '/api/auth/code', { body: { challenge, code } })
-  return response?.ok ? null : problemOf(response, 'Too many codes tried from here. Try again in an hour.')
+  if (response?.ok) return null
+  return { problem: await problemOf(response, 'Too many codes tried from here. Try again in an hour.'), missed: response?.status === 404 }
 }
 
 /** The address a link signs in; null when the link does not work; undefined when the map was not

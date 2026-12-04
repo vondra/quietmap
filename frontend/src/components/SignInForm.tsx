@@ -3,50 +3,74 @@
 // phone's app added to the Home Screen keeps its own cookies, apart from the browser that opens the link
 // (lib/account.ts). No password. A plain form with a named, labelled e-mail field and a submit button,
 // as browsers want to offer a saved address: the field is left for the visitor to press, as Chrome offers
-// its addresses on a press, not on a focus a script gave. Closing the panel forgets what was typed, as a
-// way back to another address or a new link.
+// its addresses on a press, not on a focus a script gave. The code awaited is kept in the browser while it
+// works (lib/sign-in-code.ts), so the panel opens on its field again after a reload; it is forgotten once
+// used, at its fifth miss, when it ends, and at "Change", which gives the address back for a new mail.
 import { useId, useState, type FormEvent } from 'react'
 import { mailSignInLink, signInWithCode } from '../lib/account'
+import { LINK_MS, WRONG_CODES_A_CODE, awaitCode, awaitedCode, type AwaitedCode } from '../lib/sign-in-code'
 import { BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
 /** 16 px on a touch screen: iOS zooms the page into a smaller field and keeps it zoomed. */
 const FIELD = 'h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-base text-foreground focus:border-ring focus:outline-none pointer-fine:text-sm'
 
-/** The address to give; the code of the link sent to it; once the code signed in, the session being
- *  read, or not read, so read again at a press. */
-type Step = { kind: 'email' } | { kind: 'code', sent: string, challenge: string } | { kind: 'reading' } | { kind: 'unread' }
+/** The address to give; the code awaited from the mail sent to it; once the code signed in, the session
+ *  being read, or not read, so read again at a press. */
+type Step = { kind: 'email' } | { kind: 'code', awaited: AwaitedCode } | { kind: 'reading' } | { kind: 'unread' }
+
+const firstStep = (): Step => {
+  const awaited = awaitedCode()
+  return awaited ? { kind: 'code', awaited } : { kind: 'email' }
+}
 
 export default function SignInForm({ onSignedIn }: { onSignedIn: () => Promise<boolean> }) {
   // The phone's panel and the desktop's tab may both hold a form, across a resize.
   const field = useId()
-  const [step, setStep] = useState<Step>({ kind: 'email' })
+  const [step, setStep] = useState<Step>(firstStep)
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const wait = (awaited: AwaitedCode) => {
+    awaitCode(awaited)
+    setStep({ kind: 'code', awaited })
+  }
+  /** Forgets the code awaited and gives its address back, for a new mail or another address. */
+  const giveBack = ({ address }: AwaitedCode) => {
+    awaitCode(null)
+    setEmail(address)
+    setStep({ kind: 'email' })
+  }
   const ask = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
     const answer = await mailSignInLink(email)
     setBusy(false)
     setError('problem' in answer ? answer.problem : null)
-    if ('challenge' in answer) setStep({ kind: 'code', sent: email.trim(), challenge: answer.challenge })
+    if ('challenge' in answer) wait({ challenge: answer.challenge, address: email.trim(), until: Date.now() + LINK_MS, misses: 0 })
   }
   // The panel shows the account once the session is read.
   const read = async () => {
     setStep({ kind: 'reading' })
     if (!await onSignedIn()) setStep({ kind: 'unread' })
   }
-  const signIn = async (event: FormEvent, challenge: string) => {
+  const signIn = async (event: FormEvent, awaited: AwaitedCode) => {
     event.preventDefault()
     setBusy(true)
-    const failure = await signInWithCode(challenge, code)
+    const failure = await signInWithCode(awaited.challenge, code)
     setBusy(false)
-    setError(failure)
-    if (failure != null) return
-    // Spent, the code leaves the screen at once.
-    setCode('')
-    void read()
+    setError(failure?.problem ?? null)
+    if (failure == null) {
+      // Spent, the code leaves the screen and the browser at once.
+      awaitCode(null)
+      setCode('')
+      return void read()
+    }
+    if (!failure.missed) return
+    // The server ends a code at its fifth miss, and at its time, saying of each alike "wrong or expired".
+    const next = { ...awaited, misses: awaited.misses + 1 }
+    if (next.misses >= WRONG_CODES_A_CODE || Date.now() >= next.until) giveBack(next)
+    else wait(next)
   }
   const alert = error && <p role="alert" className="text-xs text-destructive">{error}</p>
   if (step.kind === 'reading') return <p className="text-sm text-muted-foreground">Signing in…</p>
@@ -60,10 +84,22 @@ export default function SignInForm({ onSignedIn }: { onSignedIn: () => Promise<b
   }
   if (step.kind === 'code') {
     return (
-      <form key="code" name="sign-in-code" className="flex flex-col gap-2" onSubmit={event => signIn(event, step.challenge)}>
-        <label htmlFor={field} data-testid="sign-in-sent" className="text-sm text-muted-foreground">
-          Code sent to <span className="font-medium text-foreground">{step.sent}</span>
-        </label>
+      <form key="code" name="sign-in-code" className="flex flex-col gap-2" onSubmit={event => signIn(event, step.awaited)}>
+        <div className="flex items-baseline justify-between gap-2">
+          <label htmlFor={field} data-testid="sign-in-sent" className="min-w-0 break-words text-sm text-muted-foreground">
+            Code sent to <span className="font-medium text-foreground">{step.awaited.address}</span>
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null)
+              giveBack(step.awaited)
+            }}
+            className={`text-sm text-muted-foreground ${TEXT_LINK}`}
+          >
+            Change
+          </button>
+        </div>
         <div className="flex gap-2">
           <input
             id={field}

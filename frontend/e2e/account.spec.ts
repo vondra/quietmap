@@ -1,8 +1,9 @@
 // The optional sign-in in a real browser, the server mocked: a signed-out visitor finds it at the top
 // right and under the history of places opened, and asks for a link; the mail's code typed there, with
 // the challenge the page was answered, signs that page in, as a phone's app added to the Home Screen
-// needs, the takes it sent without an account then claimed and its places left in it, and a session
-// the map cannot read at once is read again at a press; the link's page signs in only at a press and
+// needs, the takes it sent without an account then claimed and its places left in it, a session the
+// map cannot read at once read again at a press, the code awaited kept through a reload and forgotten at
+// its fifth miss and at Change; the link's page signs in only at a press and
 // adds the browser's places only at the visitor's word, keeping them in the browser too; a signed-in
 // visitor's names come from the account and go to it, the browser's own left as they were until
 // signing out at the top right.
@@ -99,12 +100,13 @@ test('a signed-out visitor finds the sign-in at the top right and under the plac
   await account.getByRole('button', { name: 'Send me a link' }).tap()
   await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
   expect(asked).toEqual([{ email: ACCOUNT }])
-  // Closing the place closes the account's panel; the account at the field's end opens it again.
+  // Closing the place closes the account's panel; the account at the field's end opens it again, on the
+  // code awaited.
   await swipeDown(page.getByTestId('mobile-detail-sheet').getByRole('button', { name: /^(Collapse|Expand)$/ }))
   await expect(page.getByTestId('mobile-detail-sheet')).toHaveCount(0)
   await expect(account.getByTestId('sign-in-sent')).toHaveCount(0)
   await account.getByRole('button', { name: 'Sign in' }).tap()
-  await expect(account.getByRole('textbox', { name: 'E-mail' })).toBeVisible()
+  await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
 })
 
 /** A signed-out map whose server mails a code, takes 482915 with the page's challenge, and answers the
@@ -175,6 +177,42 @@ test('a session the map cannot read once the code signed in is read again at a p
   reachable = true
   await account.getByRole('button', { name: 'Try again' }).tap()
   await expect(account.getByRole('button', { name: `Account: ${ACCOUNT}` })).toBeVisible()
+})
+
+const awaitedCode = (page: Page) => page.evaluate(() => localStorage.getItem('quietmap.sign-in-code'))
+
+test("a code asked for before the page loaded anew, as a phone's app reloaded while its visitor read the mail, still signs in", async ({ page }) => {
+  const { account, typed } = await codeMap(page)
+  await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
+  // The app opened again from its icon: a new page, its panel closed.
+  await page.goto('about:blank')
+  await page.goto(mapUrl(POINT))
+  await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
+  await page.screenshot({ path: test.info().outputPath('code-after-reload.png') })
+  const form = account.locator('form[name="sign-in-code"]')
+  await form.getByRole('textbox', { name: 'Code' }).fill('482915')
+  await form.getByRole('button', { name: 'Sign in' }).tap()
+  await expect(account.getByRole('button', { name: `Account: ${ACCOUNT}` })).toBeVisible()
+  expect(typed).toEqual([{ challenge: CHALLENGE, code: '482915' }])
+  expect(await awaitedCode(page)).toBeNull()
+})
+
+test('the code awaited is forgotten at its fifth miss and at Change, the address given back for a new mail', async ({ page }) => {
+  const { account, form, code } = await codeMap(page)
+  const misses = async () => JSON.parse(await awaitedCode(page) ?? 'null')?.misses ?? 'forgotten'
+  for (let k = 1; k <= 5; k++) {
+    await code.fill('111111')
+    await form.getByRole('button', { name: 'Sign in' }).tap()
+    await expect.poll(misses).toBe(k < 5 ? k : 'forgotten')
+  }
+  await expect(account.getByRole('alert')).toHaveText('Wrong or expired code.')
+  await expect(account.getByRole('textbox', { name: 'E-mail' })).toHaveValue(ACCOUNT)
+  await account.getByRole('button', { name: 'Send me a link' }).tap()
+  await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
+  expect(await misses()).toBe(0)
+  await account.getByRole('button', { name: 'Change' }).tap()
+  await expect(account.getByRole('textbox', { name: 'E-mail' })).toHaveValue(ACCOUNT)
+  expect(await awaitedCode(page)).toBeNull()
 })
 
 test("a signed-in visitor's names come from the account and go to it; signed out, the browser's are back", async ({ page }) => {

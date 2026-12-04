@@ -4,7 +4,7 @@
 // Resend rewrites a mail's links only while click tracking is on, a setting of the domain that must stay
 // off for quietmap.org: each sign-in link would otherwise pass through Resend's redirect.
 import { readFileSync } from 'node:fs'
-import { LINK_MS } from './store.ts'
+import { LINK_MS } from '../../../frontend/src/lib/sign-in-code.ts'
 
 /** Sends a sign-in link and its code; throws when the mail could not be handed over. */
 export type SendLink = (to: string, url: string, code: string) => Promise<void>

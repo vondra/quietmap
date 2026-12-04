@@ -17,18 +17,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { bindPlaceTitles, historyOrder, mergedTitles, nearestPlace, readPointLevels, samePlace, withTitleAt, type PlaceTitle, type RecentPlace } from '../../../frontend/src/lib/place-rules.ts'
 import type { Point } from '../../../frontend/src/lib/coordinates.ts'
 import type { MediaItem } from '../../../frontend/src/lib/media.ts'
+import { LINK_MS, WRONG_CODES_A_CODE } from '../../../frontend/src/lib/sign-in-code.ts'
 import { MEDIA_KINDS, type MediaKind } from '../media/check.ts'
 
-/** A link, and its code, work this long after they are mailed. */
-export const LINK_MS = 15 * 60_000
 /** Links mailed to one address in an hour. */
 export const LINKS_AN_ADDRESS_AN_HOUR = 3
-/** Wrong codes that end a code, typed only with its challenge, so only by the page that asked for it; its
- *  link stays. A code is one of a million, so five guesses find one code in 200,000 attacked: one in 67,000
- *  for a batch of an address's three links of an hour, one in 4,000 for the 50 mails of a day. Those
- *  counters are softer than they read: a link used frees its address's place among the three, and the
- *  day's mails are counted in the server's process, from zero again after a restart. */
-export const WRONG_CODES_A_CODE = 5
 /** A code as the page sends it: six ASCII digits. */
 export const CODE_FORM = /^[0-9]{6}$/
 /** A token or a challenge: 32 random bytes in base64url. */

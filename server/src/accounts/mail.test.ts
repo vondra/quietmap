@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { signInMail } from './mail.ts'
-import { LINK_MS } from './store.ts'
+import { LINK_MS } from '../../../frontend/src/lib/sign-in-code.ts'
 
 test('the sign-in mail links only its own origin, writes the link out and embeds nothing', () => {
   const url = 'https://quietmap.org/signin#AbC-123_x'
