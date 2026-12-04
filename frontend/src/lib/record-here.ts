@@ -5,7 +5,6 @@
 import type { Position } from './url-state.ts'
 import { SAME_PLACE_M } from './place-rules.ts'
 
-export const RECORD_HERE_ADDRESS = '/?record'
 /** The take the address makes, stopped by itself: long enough for a level, short enough to stand still
  *  for before the phone goes back into a pocket; a longer one is the place's own microphone's. */
 export const RECORD_HERE_S = 30
@@ -17,14 +16,14 @@ const POSITION_WAIT_MS = 20_000
 export const POSITION_OPTIONS: PositionOptions = { enableHighAccuracy: true, maximumAge: 0 }
 
 /** Whether the page was opened to record here, read as it starts; the word then leaves the address,
- *  which a reload or a copied link would carry. */
+ *  which a reload or a copied link would carry. A place the address names is the one it opens. */
 const OPENED_TO_RECORD_HERE = (() => {
   const query = new URLSearchParams(window.location.search)
   if (!query.has('record')) return false
   query.delete('record')
   const rest = query.toString()
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
-  return true
+  return !new URLSearchParams(window.location.hash.slice(1)).has('d')
 })()
 
 const OPEN_THE_PLACE = 'Open your place on the map and record with its microphone.'
@@ -41,8 +40,8 @@ type Found = { at: Position, accuracyM: number } | { problem: string }
  *  recordings together; else the best it gave in POSITION_WAIT_MS when that is within COARSE_POSITION_M;
  *  else what to tell the visitor. The wait counts from the phone's first answer, a position or that it
  *  has none yet: the browser's question whether the map may know the position takes the visitor's own
- *  time, and some browsers count theirs through it. */
-export function findPosition(): Promise<Found> {
+ *  time, and some browsers count theirs through it. Aborted, it stops asking the phone. */
+export function findPosition(signal?: AbortSignal): Promise<Found> {
   if (!('geolocation' in navigator)) return Promise.resolve({ problem: `This browser does not tell where you stand. ${OPEN_THE_PLACE}` })
   return new Promise(resolve => {
     let best: GeolocationCoordinates | null = null
@@ -67,29 +66,39 @@ export function findPosition(): Promise<Found> {
       if (error.code === error.PERMISSION_DENIED) finish({ problem: `The map may not know where you stand. ${OPEN_THE_PLACE}` })
       else answered()
     }, { ...POSITION_OPTIONS, timeout: POSITION_WAIT_MS })
+    signal?.addEventListener('abort', () => finish({ problem: '' }), { once: true })
   })
 }
 
-/** The opening of the place where the visitor stands on its way, the address's or the locate button's:
- *  one at a time, and none once the visitor opened a place or moved the map before the phone's position
- *  came (MapView cancels it), as a late answer replaced the place the visitor had opened meanwhile. */
-let pendingOpening: object | null = null
+/** The openings of the place where the visitor stands on their way, the address's as the page starts
+ *  and the locate button's, each its own: none once the visitor opened a place or moved the map before
+ *  the phone's position came (MapView cancels them), as a late answer replaced the place the visitor
+ *  had opened meanwhile. A cancelled one stops asking the phone. */
+const pendingOpenings = new Map<'start' | 'locate', AbortController>()
 
 /** Opens the place where the visitor stands with `open`, unless it is cancelled first: what was found,
- *  or null when cancelled. */
-export function openWhereStandingOnce(open: (at: Position) => void): Promise<Found | null> {
-  const opening = {}
-  pendingOpening = opening
-  return findPosition().then(found => {
-    if (pendingOpening !== opening) return null
-    pendingOpening = null
-    if ('at' in found) open(found.at)
+ *  or null when cancelled. The other opening on its way, superseded by this one's place, ends, and a wish
+ *  to record here takes this place. */
+export function openWhereStandingOnce(open: (at: Position) => void, purpose: 'start' | 'locate'): Promise<Found | null> {
+  pendingOpenings.get(purpose)?.abort()
+  const opening = new AbortController()
+  pendingOpenings.set(purpose, opening)
+  return findPosition(opening.signal).then(found => {
+    if (opening.signal.aborted) return null
+    pendingOpenings.delete(purpose)
+    if ('at' in found) {
+      for (const other of pendingOpenings.values()) other.abort()
+      pendingOpenings.clear()
+      if (state.wanted) change({ found })
+      open(found.at)
+    }
     return found
   })
 }
 
 export function cancelOpeningWhereStanding() {
-  pendingOpening = null
+  for (const opening of pendingOpenings.values()) opening.abort()
+  pendingOpenings.clear()
 }
 
 /** The wish to record here, kept outside the page's components, which the search field draws anew as a
@@ -115,11 +124,15 @@ export const recordHere = {
     return () => { listeners.delete(listener) }
   },
   /** Finds where the visitor stands and opens the place there with `open`, once however often asked; a
-   *  visitor who opened a place of their own meanwhile keeps it, and the wish ends. */
+   *  visitor who opened a place of their own meanwhile keeps it, and the wish ends, unless the locate
+   *  button's opening found where the visitor stands first. */
   locate(open: (at: Position) => void) {
     if (locating || !state.wanted) return
     locating = true
-    void openWhereStandingOnce(open).then(found => change(found ? { found } : { wanted: false }))
+    void openWhereStandingOnce(open, 'start').then(found => {
+      if (found) change({ found })
+      else if (!state.found) change({ wanted: false })
+    })
   },
   close() {
     cancelOpeningWhereStanding()

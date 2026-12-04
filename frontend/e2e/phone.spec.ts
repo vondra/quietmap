@@ -22,17 +22,19 @@ test.use(PHONE)
 
 /** The phone's position as a phone gives it: a new watch is answered at once with where the phone was
  *  last found (Chromium gives its emulated position only to the watches open when it is set), every
- *  answer waits while `held` is a list, and `fail(code)` gives the open watches an error. */
-async function emulatePhonePosition(page: Page) {
-  await page.addInitScript(() => {
+ *  answer waits while `held` is a list (from the page's start when `heldFromStart`), `fail(code)` gives
+ *  the open watches an error, and `watching` counts the watches open. */
+async function emulatePhonePosition(page: Page, { heldFromStart = false } = {}) {
+  await page.addInitScript(heldFromStart => {
     const geolocation = navigator.geolocation
     const watch = geolocation.watchPosition.bind(geolocation)
     const clearWatch = geolocation.clearWatch.bind(geolocation)
     const failures = new Map<number, PositionErrorCallback>()
     const phone = window as unknown as {
-      held: (() => void)[] | null, answered: number, last: GeolocationPosition | null, fail: (code: number) => void
+      held: (() => void)[] | null, answered: number, last: GeolocationPosition | null, fail: (code: number) => void, watching: number
     }
-    phone.held = null
+    phone.held = heldFromStart ? [] : null
+    phone.watching = 0
     phone.answered = 0
     phone.last = null
     phone.fail = code => failures.forEach(failed => failed({ code, message: 'emulated', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 } as GeolocationPositionError))
@@ -46,14 +48,17 @@ async function emulatePhonePosition(page: Page) {
       if (last) setTimeout(() => give(last))
       const id = watch(position => { phone.last = position; give(position) }, failed, options)
       if (failed) failures.set(id, failed)
+      phone.watching++
       return id
     }
     geolocation.clearWatch = id => {
       failures.delete(id)
+      phone.watching--
       clearWatch(id)
     }
-  })
+  }, heldFromStart)
 }
+const watching = (page: Page) => page.evaluate(() => (window as unknown as { watching: number }).watching)
 const holdPositions = (page: Page) => page.evaluate(() => { (window as unknown as { held: (() => void)[] }).held = [] })
 const releasePositions = (page: Page) => page.evaluate(() => {
   const phone = window as unknown as { held: (() => void)[] | null }
@@ -249,6 +254,33 @@ test('a locate press waits out a resize of the map, as when the phone turns, and
   await expect.poll(() => canvas.evaluate(element => (element as HTMLCanvasElement).style.height)).toBe('700px')
   await releasePositions(page)
   await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+})
+
+test('a locate press while the installed map still finds the phone leaves Record here ready at the place found', async ({ page, context }) => {
+  await emulatePhonePosition(page, { heldFromStart: true })
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 })
+  await installHermeticMap(page, POINT)
+  await page.goto(`/?record${mapUrl(POINT, 'road', TILE_Z - 2).slice(1)}`)
+  await canvasCenter(page)
+  await expect.poll(() => watching(page)).toBe(1)
+  await page.getByRole('button', { name: 'Show my location' }).tap()
+  await releasePositions(page)
+  await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+  await expect(page.getByTestId('record-here').getByRole('button', { name: 'Record here' })).toBeVisible()
+})
+
+test('the visitor opening a place while the installed map finds the phone stops its asking the phone', async ({ page, context }) => {
+  await emulatePhonePosition(page, { heldFromStart: true })
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 })
+  await installHermeticMap(page, POINT)
+  await page.goto(`/?record${mapUrl(POINT, 'road', TILE_Z - 2).slice(1)}`)
+  const { x, y } = await canvasCenter(page)
+  await expect.poll(() => watching(page)).toBe(1)
+  await page.touchscreen.tap(x, y + 120)
+  await expect.poll(() => popupRequests(page)).toHaveLength(1)
+  await expect.poll(() => watching(page)).toBe(0)
 })
 
 test('the open place stands under the search field, renamed there; the search lists the places opened, the last first', async ({ page }) => {

@@ -96,7 +96,7 @@ export default function MapView({
   // its Wi-Fi's, its cell's or a remembered one, hundreds of metres off. The visitor moving the map or
   // opening a place before that position comes, or the position refused or the control ended, cancels
   // it, the opening /?record began as the page started too.
-  const openPlaceWhereStanding = useCallback(() => void openWhereStandingOnce(at => setFlyToPos({ ...at })), [])
+  const openPlaceWhereStanding = useCallback(() => void openWhereStandingOnce(at => setFlyToPos({ ...at }), 'locate'), [])
   // The control marks its own camera moves; a resize of the map's box (a phone turned) is no move of the
   // visitor's either, and MapLibre's follow skips it the same way, by the entries it carries.
   const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, 0?: unknown }) => {

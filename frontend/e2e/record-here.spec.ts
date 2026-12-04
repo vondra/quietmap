@@ -123,6 +123,18 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) {
       expect(await page.evaluate(() => (window as unknown as { microphoneAsked: number }).microphoneAsked)).toBe(0)
       await page.screenshot(shot(`start-${name}`))
     })
+
+    test('a place the address names is the one it opens, not where the phone stands', async ({ page }) => {
+      await signedInMap(page, { signedIn: false })
+      const named = { lat: POINT.lat + 0.002, lng: POINT.lng }
+      await page.goto(`${START}#lat=${named.lat}&lng=${named.lng}&z=14&d=${named.lat},${named.lng}`)
+      await expect.poll(() => popupRequests(page)).toEqual([named])
+      await expect(page.getByTestId('open-place')).toBeVisible()
+      // The phone's position, found at once here, had it been asked for, would have opened by now.
+      await page.waitForTimeout(1500)
+      expect(await popupRequests(page)).toEqual([named])
+      await expect(page.getByTestId('record-here')).toHaveCount(0)
+    })
   })
 }
 
