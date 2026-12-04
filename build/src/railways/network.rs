@@ -63,8 +63,8 @@ pub struct Network {
     /// The edge of each piece the network holds, by way and segment.
     pub piece_edges: HashMap<(i64, i16), usize>,
     node_cells: HashMap<(i32, i32), Vec<usize>>,
-    /// The edges a yard's polygon takes for its own (`yards`): no passenger train starts its walk
-    /// on one or takes a share of a passage there.
+    /// The edges a yard's polygon takes for its own (`yards`): none takes a share of another
+    /// track's passage (`twin_tracks`).
     pub yard_edges: std::collections::HashSet<usize>,
 }
 
@@ -106,13 +106,6 @@ fn number<'a, T: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<
 }
 
 impl Network {
-    /// Whether a passenger train starts its walk on a track or takes a share of a passage there:
-    /// not on one mapped freight-only, nor on one a yard's polygon takes for its own.
-    pub fn takes_passenger_trains(&self, edge: usize) -> bool {
-        super::parallel_tracks::carries_passengers(self.edges[edge].traffic_mode)
-            && !self.yard_edges.contains(&edge)
-    }
-
     pub fn read(directory: &Path, bounds: [f64; 4]) -> Result<Self, String> {
         let mut network = Self::default();
         let mut nodes = HashMap::new();

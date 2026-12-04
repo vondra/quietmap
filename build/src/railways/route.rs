@@ -36,9 +36,6 @@ fn snap_order(network: &Network, a: &Snap, b: &Snap) -> std::cmp::Ordering {
         .then_with(|| key(a).cmp(&key(b)))
 }
 
-/// Every track within 300 m of `point` a passenger train may stop on
-/// (`Network::takes_passenger_trains`): a freight-only track beside the line took a walk that the
-/// line's own track had to take (review of 2026-12-04).
 fn for_each_snap(
     network: &Network,
     point: [f64; 2],
@@ -47,7 +44,7 @@ fn for_each_snap(
 ) {
     for index in network.nearby(point, 300.0) {
         let edge = &network.edges[index];
-        if !allowed(edge) || !network.takes_passenger_trains(index) {
+        if !allowed(edge) {
             continue;
         }
         let (distance, fraction) = project(point, edge.points[0], edge.points[1]);
@@ -68,7 +65,9 @@ fn for_each_snap(
 /// was walked to a crossover and back (SNCF's Montceau-les-Mines to Blanzy, 3.4 km, over 25 km
 /// through Montchanin; France round 2026-12-03). Another line's tracks beside it are not the
 /// train's (Melbourne's Frankston trains walked on the Pakenham line's tracks; world count
-/// 2026-12-03).
+/// 2026-12-03), nor one beside it mapped freight-only, which took the walk from the line's own
+/// track (review of 2026-12-04); a freight-only track nearest the stop is still its track, for the
+/// timetable stops a passenger train there (left out, it failed 2,412 Swiss legs).
 fn snaps(
     network: &Network,
     point: [f64; 2],
@@ -109,6 +108,7 @@ fn snaps(
                 let edge = &network.edges[snap.edge];
                 snap.edge != nearest.edge
                     && network.components[edge.nodes[0]] == component
+                    && super::parallel_tracks::carries_passengers(edge.traffic_mode)
                     && edge.rail_type == line.rail_type
                     && snap.fraction > 0.0
                     && snap.fraction < 1.0
@@ -700,6 +700,32 @@ mod tests {
         )
         .expect("a walk on the passenger track");
         assert!(visits.iter().all(|visit| net.edges[visit.edge].way == 1));
+    }
+
+    /// Two stops on the only track there, mapped freight-only: the timetable stops passenger trains
+    /// on it, so the train walks it, where leaving every freight-only track out of a stop's tracks
+    /// failed 2,412 Swiss legs and 204 German ones (review of 2026-12-04).
+    #[test]
+    fn a_passenger_walk_takes_the_freight_only_track_nearest_its_stops() {
+        let mut net = Network::default();
+        net.nodes = vec![[45.0, 3.999], [45.0, 4.00127], [45.0, 4.0035]];
+        push_edge(&mut net, 0, 1, 1, 0);
+        push_edge(&mut net, 1, 2, 1, 0);
+        for edge in &mut net.edges {
+            edge.traffic_mode = 2;
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(
+            &net,
+            &mut search,
+            &mut TwinTracks::new(&net),
+            [44.99999, 4.0003],
+            [44.99999, 4.0023],
+            &[],
+        )
+        .expect("a walk on the freight-only track");
+        assert!(!visits.is_empty());
     }
 
     /// A track of the stop's line crossing it at 55 degrees within 10 m is not one of the stop's

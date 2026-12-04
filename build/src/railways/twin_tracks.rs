@@ -2,6 +2,7 @@
 //! line's parallel tracks runs abreast, over which a passage's trains are shared evenly.
 use super::network::{Edge, Network};
 use super::parallel_geometry::{same_line_limits, usage_family};
+use super::parallel_tracks::carries_passengers;
 use crate::osm::geometry::wrapped_longitude_delta;
 use std::collections::{HashMap, HashSet};
 
@@ -147,12 +148,16 @@ pub(super) fn abreast_stretch(
 }
 
 impl<'a> TwinTracks<'a> {
-    /// The partition index of a network's tracks: only a track that takes passenger trains
-    /// (`Network::takes_passenger_trains`) is another's twin and takes a share.
+    /// The partition index of a network's tracks: a track mapped freight-only, or one a yard's
+    /// polygon takes for its own (`Network::yard_edges`), is no other track's twin and takes no
+    /// share of its passage.
     pub fn new(network: &'a Network) -> Self {
         let mut cells = HashMap::<(i32, i32), Vec<usize>>::new();
         for (index, edge) in network.edges.iter().enumerate() {
-            if edge.traversal_only || !network.takes_passenger_trains(index) {
+            if edge.traversal_only
+                || !carries_passengers(edge.traffic_mode)
+                || network.yard_edges.contains(&index)
+            {
                 continue;
             }
             for point in samples(edge) {
@@ -237,12 +242,12 @@ impl<'a> TwinTracks<'a> {
     /// 81 patterns on one of its two tracks; France round 2026-12-03). A point counts its
     /// physical tracks, so a twin split into several ways is one track, a twin beside part of the
     /// passage shares only that part, and the shares at every point sum to the passage. A walked
-    /// track that takes no passenger trains (`Network::takes_passenger_trains`) gives its passage
-    /// to the line's tracks beside it, and keeps it only where it runs alone.
+    /// track mapped freight-only gives its passage to the line's tracks beside it, and keeps it
+    /// only where it runs alone; a walked yard track is the yard's no longer, and keeps its share.
     pub fn share(&mut self, edge: usize, from: f64, to: f64) -> Vec<SharedPiece> {
         let network = self.network;
         let track = &network.edges[edge];
-        let walked_takes_share = network.takes_passenger_trains(edge);
+        let walked_takes_share = carries_passengers(track.traffic_mode);
         let twins = self.twins(edge);
         let (low, high) = (from.min(to), from.max(to));
         let mut cuts = vec![low, high];

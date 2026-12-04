@@ -453,7 +453,7 @@ over general feeds; cross-border services do not replace another country's natio
 A train is routed from stop to stop. At a stop it may use the nearest track and that track's line
 beside it: a track with the same line number, or the same name where either has no number, within
 50 m and 20 degrees of its heading; one with neither within 15 m and 10 degrees; no other line's,
-and no track mapped for freight only or taken by a yard's outline. Between stops it takes the
+and none mapped for freight only unless it is the nearest. Between stops it takes the
 shortest way, kept to its trip's drawn path where the timetable draws one. Where the timetable draws
 no path and a second way at most a fifth longer parts from the first, the train counts only where
 the two ways run side by side on one line's tracks. Where what it counts is longer than two and a
@@ -463,7 +463,8 @@ passage is shared equally among its line's tracks there, the track it runs on an
 within the same distances (a passing loop from switch to switch), so a double-track line carries
 half its trains on each track and a line's tracks carry exactly the trains that passed; no later
 step spreads them again. A track mapped for freight only, or taken by a yard's outline, takes no
-share of a passenger train, and a passage over one goes to its line's tracks beside it.
+share of another track's passage; a passage over a track mapped for freight only goes to its line's
+tracks beside it, and stays on it only where it runs alone.
 Station-to-station counts are shared the same way. The annual sum retains repeated passages and
 changes of direction. Trams, light
 rail and metros are not routed: each track within 500 m of a station takes the station's
