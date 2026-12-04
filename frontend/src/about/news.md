@@ -35,7 +35,8 @@ intro: What changed in the map each month, and what comes next.
   stand, and one tap records there until you stop it, signed in or not. The [FAQ](/about#faq) shows how
   to put it on the home screen or an iPhone's Action Button.
 - **Recordings kept.** A recording or photo not yet saved survives a reload and is sent again. A take
-  that hears nothing from the microphone stops and says so, and a bar shows the level while recording.
+  that hears nothing from the microphone stops and says so, and bars show the level while recording,
+  with a word when wind blows on the microphone.
 - **British traffic counts.** Six British cities in a European compilation republish the Department
   for Transport's count points; the map now reads them from the original, which names the road, so
   the A5's count no longer lands on London's Boscobel Street (74.5 to 61.9 dB Lden). Manchester's

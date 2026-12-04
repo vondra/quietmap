@@ -29,7 +29,9 @@ test.describe('phone', () => {
         return watch(...given)
       }
     })
-    const { sent } = await signedInMap(page)
+    const { sent, holdMe } = await signedInMap(page)
+    // The session answers after the card shows, as it may at the start.
+    const releaseSession = holdMe()
     // A phone's fixes wander: each a few metres from the last.
     let fixes = 0
     const wander = setInterval(() => {
@@ -42,7 +44,9 @@ test.describe('phone', () => {
       const button = here.getByRole('button', { name: 'Record here' })
       await expect(button).toBeVisible()
       await expect(here).toContainText('It records until Stop.')
-      // Signed in, the word on takes without an account goes, though the session came after the card.
+      // Before the session is known the word on takes without an account is said; signed in, it goes.
+      await expect(here.getByTestId('without-account-note')).toBeVisible()
+      releaseSession()
       await expect(here.getByTestId('without-account-note')).toHaveCount(0)
       await expect(page.getByTestId('open-place')).toBeVisible()
       // The word left the address: a reload or a copied link does not record again.

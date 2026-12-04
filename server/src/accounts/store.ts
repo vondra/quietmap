@@ -75,8 +75,8 @@ const MEDIA_COLUMNS = 'id, kind, lat, lng, taken_at AS takenAt, bytes, duration_
 type MediaRow = MediaItem & { userId: number | null, device: string | null, sha256: string }
 const MEDIA_ROW = `user_id AS userId, device_sha256 AS device, sha256, ${MEDIA_COLUMNS}`
 const itemOf = ({ id, kind, lat, lng, takenAt, bytes, durationS }: MediaRow): MediaItem => ({ id, kind, lat, lng, takenAt, bytes, durationS })
-/** A file removed, or left for the sweep when it cannot be: one failure stops neither the expiry nor
- *  the sweep, which a timer runs. */
+/** A file removed, or left for the next sweep when it cannot be: one failure stops not the sweep, which
+ *  a timer runs. */
 function removeQuietly(path: string) {
   try {
     rmSync(path, { force: true })

@@ -1,10 +1,10 @@
 // A visitor's recordings and photos of the open place (lib/media-keeper.ts), at its row under the search
 // field. On a touch screen, where a visitor stands at the place, the row carries a microphone, and signed
-// in a camera (MediaButtons; a desktop has neither). The microphone first says in two sentences how to
-// record, and its OK starts the take, which runs until Stop. Under the row (PlaceMedia): that, the take
-// while it runs with its level, what is on its way, waits to be sent or was refused, a word once a take
-// went without an account, and the place's items, each opened by a tap to play or look at, from the page
-// until the account keeps it.
+// in a camera (MediaButtons; a desktop has neither). The microphone first says what a take hears and how
+// to help it, and its OK starts the take, which runs until Stop. Under the row (PlaceMedia): that, the take
+// while it runs with its level and a word while wind blows on it, what is on its way, waits to be sent or
+// was refused, a word once a take went without an account, and the place's items, each opened by a tap to
+// play or look at, from the page until the account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Camera, CircleStop, Clock, Image as ImageIcon, LoaderCircle, Mic, Play, X } from 'lucide-react'
 import { mediaUrl, toldWithoutAccount, withoutAccountNoteDue } from '../lib/media'
@@ -76,7 +76,7 @@ export function HowToRecord({ account }: { account: string | null | undefined })
       </p>
       {told && (
         <p data-testid="without-account-note">
-          {told === 'claimable' ? 'Sent to us with its place. Sign in to see your recordings later.' : 'Sent to us with its place.'}
+          {told === 'claimable' ? 'Sent to us with its place. Sign in to see it later.' : 'Sent to us with its place.'}
         </p>
       )}
     </>
@@ -90,8 +90,8 @@ function SoundLevels({ levels }: { levels: number[] }) {
   const shown = (level: number | undefined) => Math.max(from, Math.min(to, level ?? from))
   return (
     <span role="meter" aria-label="Sound level" aria-valuemin={from} aria-valuemax={to} aria-valuenow={Math.round(shown(Math.max(...levels)))} className="flex h-5 items-center gap-0.5">
-      {Array.from({ length: LEVELS_SHOWN }, (_, k) => levels[levels.length - LEVELS_SHOWN + k]).map((level, k) => (
-        <span key={k} className="min-h-0.5 w-0.5 rounded-full bg-foreground" style={{ height: `${(shown(level) - from) / (to - from) * 100}%` }} />
+      {Array.from({ length: LEVELS_SHOWN }, (_, k) => (
+        <span key={k} className="min-h-0.5 w-0.5 rounded-full bg-foreground" style={{ height: `${(shown(levels[levels.length - LEVELS_SHOWN + k]) - from) / (to - from) * 100}%` }} />
       ))}
     </span>
   )
@@ -166,6 +166,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
           </button>
         </div>
       )}
+      {recording?.windy && <p role="status" className="text-destructive">Wind on the microphone: shelter it, behind a wall or with your back to the wind.</p>}
       {shown.problem && <p role="alert" className="text-destructive">{shown.problem}</p>}
       {(pending.length > 0 || items.length > 0) && (
         <div className="flex flex-wrap gap-1.5">

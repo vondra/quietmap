@@ -19,6 +19,42 @@ test.use({ ...PHONE, permissions: ['microphone'] })
 
 const PHOTO = readFileSync(new URL('../../server/src/media/photo-with-gps.jpg', import.meta.url))
 
+test('wind on the microphone is told while it blows', async ({ page }) => {
+  // The microphone hears low noise in gusts, as wind on it sounds; a road's hum is as low but steady.
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext()
+      const noise = context.createBuffer(1, 2 * context.sampleRate, context.sampleRate)
+      noise.getChannelData(0).forEach((_, k, samples) => { samples[k] = Math.random() * 2 - 1 })
+      const source = Object.assign(context.createBufferSource(), { buffer: noise, loop: true })
+      const low = Object.assign(context.createBiquadFilter(), { type: 'lowpass' })
+      low.frequency.value = 40
+      const gusts = context.createGain()
+      gusts.gain.value = 0.5
+      const gust = context.createOscillator()
+      gust.frequency.value = 1.3
+      const depth = context.createGain()
+      depth.gain.value = 0.45
+      gust.connect(depth).connect(gusts.gain)
+      const microphone = context.createMediaStreamDestination()
+      source.connect(low).connect(gusts).connect(microphone)
+      source.start()
+      gust.start()
+      await context.resume()
+      return microphone.stream
+    }
+  })
+  await signedInMap(page)
+  const row = await openPoint(page)
+  const media = page.getByTestId('place-media')
+  await row.getByRole('button', { name: 'Record the sound here' }).tap()
+  await media.getByRole('button', { name: 'OK, record' }).tap()
+  await expect(media.getByRole('status')).toHaveText('Wind on the microphone: shelter it, behind a wall or with your back to the wind.')
+  await page.screenshot({ path: test.info().outputPath('recording-wind.png') })
+  await media.getByRole('button', { name: 'Stop' }).tap()
+  await expect(media.getByRole('status')).toHaveCount(0)
+})
+
 test('a recording at the open place goes to the account as a WAV; one not kept waits and is sent again under its id at a tap', async ({ page }) => {
   const { sent } = await signedInMap(page, { refuseFirst: true })
   await page.clock.install()
@@ -35,10 +71,13 @@ test('a recording at the open place goes to the account as a WAV; one not kept w
   // The fake microphone's beep shows on the level's bar.
   await expect.poll(async () => Number(await media.getByRole('meter', { name: 'Sound level' }).getAttribute('aria-valuenow'))).toBeGreaterThan(-60)
   // Drawn as a phone's voice recorder draws it, not as a bar that fills like the time: three seconds of
-  // tenths, the beep's taller than the quiet between.
+  // tenths, once they are all heard the beep's taller than the quiet between.
   const bars = media.getByRole('meter', { name: 'Sound level' }).locator('span')
   await expect(bars).toHaveCount(30)
+  await expect(media.getByTestId('recording-time')).toHaveText('0:03')
   await expect.poll(async () => new Set(await bars.evaluateAll(spans => spans.map(span => (span as HTMLElement).style.height))).size).toBeGreaterThan(1)
+  // A beep is no wind.
+  await expect(media.getByText('Wind on the microphone')).toHaveCount(0)
   await page.screenshot({ path: test.info().outputPath('recording-level.png') })
   // The page's clock held, so that the tap, not the pause, sends it again.
   await page.clock.pauseAt(Date.now() + 1000)
@@ -398,13 +437,13 @@ test.describe('signed out, the session, the claims and the limits', () => {
     expect(anonymous).toHaveLength(1)
   })
 
-  test('before a first take without an account the page says once where it goes and for how long', async ({ page }) => {
+  test('before a first take without an account the page says once where it goes', async ({ page }) => {
     await signedInMap(page, { signedIn: false })
     await openPoint(page)
     const media = page.getByTestId('place-media')
     const note = media.getByTestId('without-account-note')
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(note).toHaveText('Sent to us with its place. Sign in to see your recordings later.')
+    await expect(note).toHaveText('Sent to us with its place. Sign in to see it later.')
     await page.screenshot({ path: test.info().outputPath('without-account-note.png') })
     await media.getByRole('button', { name: 'OK, record' }).tap()
     await expect(media.getByTestId('recording-time')).toHaveText('0:01')
@@ -508,7 +547,7 @@ test.describe('signed out, the session, the claims and the limits', () => {
     expect(anonymous[1].device).toBe(anonymous[0].device)
   })
 
-  test('a browser that keeps nothing is told its take without an account cannot be claimed later', async ({ page }) => {
+  test('a browser that keeps nothing is told where its take without an account goes, and not to sign in for it', async ({ page }) => {
     await page.addInitScript(() => {
       Storage.prototype.setItem = () => { throw new DOMException('Storage is off', 'SecurityError') }
     })

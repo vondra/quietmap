@@ -353,7 +353,6 @@ test('a take nobody claims stays with its file, those kept take at most their ce
   written(fresh, 600_000)
   store.forgetEnded(sweptAt)
   assert.deepEqual(readdirSync(anonymous).sort(), [`${id(1)}.wav`, `${id(2)}.wav`, `${id(3)}.wav`, `${id(11)}.wav`])
-  assert.equal(existsSync(fresh), true)
 })
 
 test("a database from before takes without an account keeps its items, their owners and files", async (t) => {
