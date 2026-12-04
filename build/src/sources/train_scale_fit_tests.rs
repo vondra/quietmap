@@ -415,28 +415,31 @@ fn eurostat_passenger_series(series: &[(i32, f64)]) -> serde_json::Value {
 }
 
 /// Where the timetables pass the national total, a line on a passenger route of the map keeps its
-/// default within the national figure's own error: the series changed 4 % in 2018, 1 % in 2019,
-/// 3 % in 2023 and 2 % in 2024 (the pandemic years aside), a median of 2.5 % of the 1,000
-/// train-km a day of 2024; against 1,050 timetabled, the routed line keeps its 20 and the line on
-/// no route carries none, where the routed line carried none too.
+/// default within the national figure's own error: the series changed 3 % in 2017, 4 % in 2018,
+/// 1 % in 2019 and 2 % in 2024 (a change from or to 2020-2022 aside), a median of 2.5 % of the
+/// 1,000 train-km a day of 2024; against 1,050 timetabled, the routed line keeps its 20 and the line
+/// on no route carries none, where the routed line carried none too.
 #[test]
 fn a_line_on_a_passenger_route_keeps_a_default_within_the_national_figures_error() {
     use crate::railways::encode::MATCHING_PASSENGER_ROUTE;
     let y2024 = 366.0;
     let y2023 = y2024 / 1.02;
     let y2022 = y2023 / 1.03;
+    // 2023's change is from 2022, a pandemic year: it does not count.
     let y2019 = 350.0;
     let series = [
+        (2016, y2019 / 1.01 / 1.04 / 1.03),
         (2017, y2019 / 1.01 / 1.04),
         (2018, y2019 / 1.01),
         (2019, y2019),
         (2020, 250.0),
         (2021, 300.0),
-        (2022, y2022),
+        (2022, y2022 * 0.9),
         (2023, y2023),
         (2024, y2024),
     ];
-    let national = from_eurostat(&eurostat_passenger_series(&series), 2017..=2024).unwrap()[b"FR"];
+    let national =
+        from_eurostat(&eurostat_passenger_series(&series), 2017..=2024, 2024).unwrap()[b"FR"];
     let rows = [
         (10.5, 100.0, OBSERVED, 0),
         (0.2, 100.0, GUESSED, MATCHING_PASSENGER_ROUTE),
@@ -697,7 +700,10 @@ fn missing_year_takes_nearest_earlier_vintage_and_unmeasured_country_is_omitted(
     assert_eq!(pl["national"]["passenger"][0], 2017);
     assert!((pl["national"]["passenger"][1].as_f64().unwrap() - 10.0).abs() < 1e-12);
     assert_eq!(pl["national"]["freight"][0], 2024);
-    assert_eq!(be["national"], json!({"passenger": null, "freight": null}));
+    assert_eq!(
+        be["national"],
+        json!({"passenger": null, "freight": null, "passenger_error": null})
+    );
 }
 
 /// Regression for joined passenger-only (`traffic_mode == 1`) segments, observed freight on

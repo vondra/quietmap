@@ -8901,14 +8901,14 @@
       "publisher": "Eurostat",
       "url": "https://ec.europa.eu/eurostat/databrowser/view/rail_tf_trainmv/default/table",
       "observed": {
-        "start": "2019",
+        "start": "2004",
         "end": "2024"
       },
       "published": null,
       "licence": "Published aggregate observations; publisher terms apply",
       "public_ok": true,
       "depends_on": [],
-      "description": "National passenger and goods train-kilometres (Eurostat rail_tf_trainmv, thousand train-km); each country's latest year in the interval, Great Britain 2019, the United Kingdom's last Eurostat year."
+      "description": "National passenger and goods train-kilometres (Eurostat rail_tf_trainmv, thousand train-km); each country's latest year in the interval, Great Britain 2019, the United Kingdom's last Eurostat year; the earlier years give a passenger figure's own error."
     },
     {
       "id": "motorcycle-fleets",

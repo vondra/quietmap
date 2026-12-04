@@ -165,7 +165,6 @@ pub(super) fn fitted(
         scales: [freight, off_routes],
         tier_weights: weights,
         passenger_on_routes: Some(on_routes),
-        passenger_error: national.passenger_error,
     }
 }
 
@@ -277,7 +276,11 @@ pub fn fit(inputs: &YearInputs, output: &Path) -> Result<()> {
     let dataset: Value = serde_json::from_slice(&std::fs::read(
         inputs.by_id(&observations.id).map_err(anyhow::Error::msg)?,
     )?)?;
-    let national = from_eurostat(&dataset, first.year()..=last.year())?;
+    let map_year: i32 = manifest
+        .year
+        .parse()
+        .map_err(|_| anyhow::anyhow!("manifest year {}", manifest.year))?;
+    let national = from_eurostat(&dataset, first.year()..=last.year(), map_year)?;
     let network = FreightNetwork::load(inputs.required(Kind::Tent).map_err(anyhow::Error::msg)?)
         .map_err(anyhow::Error::msg)?;
     let dev4 = Dev4 {
@@ -322,7 +325,8 @@ pub fn fit(inputs: &YearInputs, output: &Path) -> Result<()> {
             "passenger_observed": observed, "passenger_guessed_on_routes": on_routes,
             "passenger_guessed_off_routes": off_routes,
             "freight_observed": train_km.freight_observed, "freight_guessed_by_tier": train_km.freight_guessed},
-            "national": {"passenger": published.passenger, "freight": published.freight}}));
+            "national": {"passenger": published.passenger, "freight": published.freight,
+                "passenger_error": published.passenger_error}}));
         if guessed <= 0.0 || published == NationalTrainKm::default() {
             continue;
         }
@@ -333,8 +337,7 @@ pub fn fit(inputs: &YearInputs, output: &Path) -> Result<()> {
         };
         let value = fitted(train_km, &published, weights);
         rows.push(json!({"country": code, "value": {"scales": value.scales,
-            "passenger_on_routes": value.passenger_on_routes, "tier_weights": value.tier_weights,
-            "passenger_error": value.passenger_error}}));
+            "passenger_on_routes": value.passenger_on_routes, "tier_weights": value.tier_weights}}));
     }
     // Every other country keeps its guessed counts; the world row says so and keeps a table of a
     // selection without heavy rail in a published country readable.

@@ -8,7 +8,7 @@ pub use models::{BusModel, MainModel, MajorModel, RegionalMainModels, RoadModels
 mod table;
 use crate::year::YearInputs;
 pub use regional_roads::{ReferenceCountRow, RegionalRoads, Subdivisions, reference_number};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 pub use table::{CountryTable, country_code, write_rows};
 mod trips;
 use table::read_rows;
@@ -86,23 +86,6 @@ pub struct TrainScales {
     /// fitted before the route split has none, and its passenger factor applies to every line.
     #[serde(default)]
     pub passenger_on_routes: Option<f64>,
-    /// The national passenger figure's own error the routed defaults may take past it, with its
-    /// inputs from the figure's series; a table fitted before it, or a country with too short a
-    /// series, has none.
-    #[serde(default)]
-    pub passenger_error: Option<PassengerError>,
-}
-
-/// A national passenger train-km figure's own error, from its Eurostat series: the median absolute
-/// year-on-year change over the last four reported years outside 2020-2022 (`changes`, newest
-/// first, up to the figure's `year`), times one plus the figure's `age` in years before the map's.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct PassengerError {
-    pub error: f64,
-    pub year: i32,
-    pub age: i32,
-    pub changes: [f64; 4],
 }
 
 #[derive(Clone, Copy, Deserialize)]
