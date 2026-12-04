@@ -1,9 +1,9 @@
 // The page a mailed link opens (/signin#token): it shows the account the link signs in and signs in
 // only at the visitor's press, as mail scanners open links too; then, when this browser keeps places
 // of its own, it asks whether to add them to the account (they stay in the browser as well), and
-// opens the map, or the address the sign-in was asked for from (lib/account.ts).
+// opens the map.
 import { useEffect, useRef, useState } from 'react'
-import { importPlaces, linkEmail, signInReturn, signInWithLink } from '../lib/account'
+import { importPlaces, linkEmail, signInWithLink } from '../lib/account'
 import { loadBrowserPlaces } from '../lib/browser-places'
 import { setDocumentTitle } from '../utils/page-title'
 import { BUTTON, PRIMARY_BUTTON } from './ui/button'
@@ -22,7 +22,7 @@ type Step =
   | { kind: 'unreachable' }
 
 
-const openMap = () => window.location.replace(signInReturn())
+const openMap = () => window.location.replace('/')
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`
 
 export default function SignInPage() {

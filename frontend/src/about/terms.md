@@ -43,8 +43,8 @@ turn on places to stay, our server asks Stay22 for rooms in that area for your d
 guests, without your IP address; the places' photos load from other sites, and an offer's link is
 an affiliate link.
 
-Your precise location is used only if you tap the locate button and grant your browser's
-permission prompt. While you are signed out, the places you opened (up to 50, with when you last
+Your precise location is used only if you tap the locate button or open the map from its icon on
+your phone's home screen, and grant your browser's permission prompt. While you are signed out, the places you opened (up to 50, with when you last
 opened each) and the names you give places stay in your browser.
 
 **Signing in** is optional: it keeps your named places on every device you sign in on, and the places

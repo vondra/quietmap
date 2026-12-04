@@ -1,11 +1,15 @@
-// The address that records where the visitor stands, /?record, in a real browser with Chromium's fake
-// microphone and position, the server mocked: on a phone, signed in, it opens the place where the phone
-// stands and one tap records 30 s there, kept with the account; signed out, it leads to the sign-in,
-// whose link comes back to it; a position refused or too coarse is told and the map stays as it is. A
-// desktop opens the address as any link.
+// The address that records where the visitor stands, /?record, which the map added to a phone's home
+// screen opens, in a real browser with Chromium's fake microphone and position, the server mocked: on an
+// iPhone's and a Pixel's screen, signed in or out, it opens the place where the phone stands with no take
+// started, and one tap records 30 s there; a position refused or too coarse is told and the map stays as
+// it is. A desktop opens the address as any link.
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { ACCOUNT, json, signedInMap } from './media-server'
-import { PHONE, POINT } from './support'
+import { signedInMap } from './media-server'
+import { IPHONE, PHONE, POINT, popupRequests } from './support'
+
+/** Where the installed map starts (public/manifest.webmanifest). */
+const START = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8')).start_url as string
 
 const STANDING = { latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 }
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
@@ -93,26 +97,34 @@ test.describe('phone', () => {
     await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:[0-2]\d left$/)
     await expect(page.getByTestId('record-here')).toHaveCount(0)
   })
-
-  test('signed out, it leads to the sign-in, whose link comes back to record here', async ({ page }) => {
-    const { signIn } = await signedInMap(page, { signedIn: false })
-    await page.route('**/api/auth/link', route => json(route, { email: ACCOUNT }))
-    await page.route('**/api/auth/link/use', route => route.fulfill({ status: 204 }))
-    await page.goto('/?record')
-    const here = page.getByTestId('record-here')
-    await expect(here).toContainText('Sign in to record the sound where you stand.')
-    await page.screenshot(shot('record-here-signed-out-phone'))
-    await here.getByRole('button', { name: 'Sign in' }).tap()
-    await expect(page.getByRole('textbox', { name: 'Sign in with your e-mail' })).toBeVisible()
-
-    // The mailed link, opened in this browser, signs in and comes back to record here.
-    signIn()
-    await page.goto('/signin#a-token')
-    await page.getByRole('button', { name: 'Sign in' }).tap()
-    await expect(page.getByTestId('record-here').getByRole('button', { name: 'Record here' })).toBeVisible()
-    expect(new URL(page.url()).pathname).toBe('/')
-  })
 })
+
+for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) {
+  test.describe(`${name}, signed out`, () => {
+    test.use({ ...phone, permissions: ['microphone', 'geolocation'], geolocation: STANDING })
+
+    test('the installed map opens at the place where the phone stands, ready to record, with no take started', async ({ page }) => {
+      await page.addInitScript(() => {
+        const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+        const asked = window as unknown as { microphoneAsked: number }
+        asked.microphoneAsked = 0
+        navigator.mediaDevices.getUserMedia = constraints => {
+          asked.microphoneAsked++
+          return ask(constraints)
+        }
+      })
+      await signedInMap(page, { signedIn: false })
+      await page.goto(START)
+      await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+      const here = page.getByTestId('record-here')
+      await expect(here.getByRole('button', { name: 'Record here' })).toBeVisible()
+      await expect(page.getByTestId('open-place')).toBeVisible()
+      await expect(page.getByTestId('recording-time')).toHaveCount(0)
+      expect(await page.evaluate(() => (window as unknown as { microphoneAsked: number }).microphoneAsked)).toBe(0)
+      await page.screenshot(shot(`start-${name}`))
+    })
+  })
+}
 
 test.describe('phone without its position', () => {
   test.use({ ...PHONE, permissions: ['microphone'] })

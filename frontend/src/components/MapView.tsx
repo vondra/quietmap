@@ -28,7 +28,7 @@ import type { SelectedLocation } from './FlyToLocation'
 import { pixelPadding, type MapCamera } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
 import type { SegmentFan } from '../types/noise'
-import { POSITION_OPTIONS, findPosition } from '../lib/record-here'
+import { POSITION_OPTIONS, cancelOpeningWhereStanding, openWhereStandingOnce } from '../lib/record-here'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 // Arabic and Hebrew names need MapLibre's text-shaping plugin: without it the base map's style falls
@@ -92,27 +92,23 @@ export default function MapView({
   }, [])
 
   // A press of the locate button opens the place where the visitor stands once, at the position Record
-  // here takes (findPosition), not at the first the control gets: a phone's first answers can be its
-  // Wi-Fi's, its cell's or a remembered one, hundreds of metres off. The visitor moving the map or
+  // here takes (lib/record-here.ts), not at the first the control gets: a phone's first answers can be
+  // its Wi-Fi's, its cell's or a remembered one, hundreds of metres off. The visitor moving the map or
   // opening a place before that position comes, or the position refused or the control ended, cancels
-  // the press: a late answer replaced the place the visitor had opened meanwhile from a pasted address.
-  const pendingLocatePress = useRef<object | null>(null)
-  const cancelLocatePress = useCallback(() => { pendingLocatePress.current = null }, [])
-  const openPlaceWhereStanding = useCallback(() => {
-    const press = {}
-    pendingLocatePress.current = press
-    void findPosition().then(found => {
-      if (pendingLocatePress.current !== press) return
-      pendingLocatePress.current = null
-      if ('at' in found) setFlyToPos({ ...found.at })
-    })
-  }, [])
+  // it, the opening /?record began as the page started too.
+  const openPlaceWhereStanding = useCallback(() => void openWhereStandingOnce(at => setFlyToPos({ ...at })), [])
   // The control marks its own camera moves; a resize of the map's box (a phone turned) is no move of the
   // visitor's either, and MapLibre's follow skips it the same way, by the entries it carries.
   const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, 0?: unknown }) => {
-    if (!e.geolocateSource && !(e[0] instanceof ResizeObserverEntry)) cancelLocatePress()
-  }, [cancelLocatePress])
-  useEffect(() => { pendingLocatePress.current = null }, [detailPosition])
+    if (!e.geolocateSource && !(e[0] instanceof ResizeObserverEntry)) cancelOpeningWhereStanding()
+  }, [])
+  // Not the place the page started with: an opening begun as it starts runs before this effect first does.
+  const placeShown = useRef(detailPosition)
+  useEffect(() => {
+    if (placeShown.current === detailPosition) return
+    placeShown.current = detailPosition
+    cancelOpeningWhereStanding()
+  }, [detailPosition])
 
   const geolocateRef = useRef<GeolocateControlInstance | null>(null)
   useEffect(() => {
@@ -190,14 +186,14 @@ export default function MapView({
         // FOLLOWING — distinguishing the two would need maplibre's private
         // _watchState, and the location dot stays visible either way.
         onTrackUserLocationEnd={() => {
-          cancelLocatePress()
+          cancelOpeningWhereStanding()
           onGeolocateActiveChange?.(false)
         }}
         // PERMISSION_DENIED goes straight to OFF without a
         // trackuserlocationend — without this the row's icon stays blue. A position not found yet keeps
         // the control's watch, and findPosition waits it out: only the refusal ends the press.
         onError={e => {
-          if (e.code === GeolocationPositionError.PERMISSION_DENIED) cancelLocatePress()
+          if (e.code === GeolocationPositionError.PERMISSION_DENIED) cancelOpeningWhereStanding()
           onGeolocateActiveChange?.(false)
         }}
       />

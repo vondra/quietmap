@@ -334,7 +334,7 @@ export default function App() {
       >
         {isochronPanel}
         {detailPosition && <PlaceMedia key={`${isSignedIn(account) ? account.email : ''}@${detailPosition.lat},${detailPosition.lng}`} media={media} onSignIn={() => setAccountOpen(true)} />}
-        <RecordHere account={account} media={media} onOpen={openWhereStanding} onSignIn={() => setAccountOpen(true)} />
+        <RecordHere media={media} onOpen={openWhereStanding} />
       </SearchBar>
 
       {/* UI overlays */}

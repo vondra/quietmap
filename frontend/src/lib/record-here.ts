@@ -1,7 +1,7 @@
-// The address that records where the visitor stands, /?record, which the home-screen icon's "Record
-// here" shortcut opens (public/manifest.webmanifest), and the phone's position from which it and the
-// locate button open the place where the visitor stands. A query, not a fragment: opened while the map
-// is open, it loads the page again, where a fragment would only move the open page's address.
+// The address that opens the place where the visitor stands, ready to record there, /?record, which the
+// map added to a phone's home screen opens (public/manifest.webmanifest), and the phone's position from
+// which it and the locate button open that place. A query, not a fragment: opened while the map is open,
+// it loads the page again, where a fragment would only move the open page's address.
 import type { Position } from './url-state.ts'
 import { SAME_PLACE_M } from './place-rules.ts'
 
@@ -70,6 +70,28 @@ export function findPosition(): Promise<Found> {
   })
 }
 
+/** The opening of the place where the visitor stands on its way, the address's or the locate button's:
+ *  one at a time, and none once the visitor opened a place or moved the map before the phone's position
+ *  came (MapView cancels it), as a late answer replaced the place the visitor had opened meanwhile. */
+let pendingOpening: object | null = null
+
+/** Opens the place where the visitor stands with `open`, unless it is cancelled first: what was found,
+ *  or null when cancelled. */
+export function openWhereStandingOnce(open: (at: Position) => void): Promise<Found | null> {
+  const opening = {}
+  pendingOpening = opening
+  return findPosition().then(found => {
+    if (pendingOpening !== opening) return null
+    pendingOpening = null
+    if ('at' in found) open(found.at)
+    return found
+  })
+}
+
+export function cancelOpeningWhereStanding() {
+  pendingOpening = null
+}
+
 /** The wish to record here, kept outside the page's components, which the search field draws anew as a
  *  place opens: found once a page, the position opens its place once, and a position found again a few
  *  metres off would open another place and end the take that had begun. */
@@ -92,15 +114,15 @@ export const recordHere = {
     listeners.add(listener)
     return () => { listeners.delete(listener) }
   },
-  /** Finds where the visitor stands and opens the place there with `open`, once however often asked. */
+  /** Finds where the visitor stands and opens the place there with `open`, once however often asked; a
+   *  visitor who opened a place of their own meanwhile keeps it, and the wish ends. */
   locate(open: (at: Position) => void) {
     if (locating || !state.wanted) return
     locating = true
-    void findPosition().then(found => {
-      change({ found })
-      // A visitor who began a take elsewhere meanwhile keeps their place.
-      if (state.wanted && 'at' in found) open(found.at)
-    })
+    void openWhereStandingOnce(open).then(found => change(found ? { found } : { wanted: false }))
   },
-  close: () => change({ wanted: false }),
+  close() {
+    cancelOpeningWhereStanding()
+    change({ wanted: false })
+  },
 }
