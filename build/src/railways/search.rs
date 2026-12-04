@@ -1,5 +1,6 @@
 //! Deterministic shortest paths and rejection of distinct similarly short railway itineraries.
 use super::network::{Edge, Network, project};
+use super::twin_tracks::TwinTracks;
 use std::collections::{HashMap, HashSet};
 
 /// Two tracks this near each other run on one line: the median distance the twin gate allows
@@ -348,61 +349,24 @@ fn distances_to_route(network: &Network, route: &Path, query: &[usize]) -> Vec<f
 }
 
 /// Where `alternative` runs together with `best`, on each of `best`'s edges as fractions of it:
-/// all of an edge both take, and the stretches of one the alternative runs beside within a line's
-/// widest gate, 50 m and 20 degrees, for at least 30 m (`twin_tracks::running_beside`). Where two
-/// nearly equal routes part, the train's way is unknown, and only these stretches are its; an
-/// edge that merely crosses or nears the other route is not shared. Names do not decide it: the
-/// tracks of a double line mapped unnamed 15 to 50 m apart run together, as one line beside
-/// another does, and either way the train runs there (India's lines, review round 2026-12-04).
+/// all of an edge both take, and the stretches of one where the alternative runs on another track
+/// of its line by the corridor partition (`twin_tracks`). Where two nearly equal routes part, the
+/// train's way is unknown, and only these stretches are its: an edge that merely crosses or nears
+/// the other route, or runs beside another line, is not shared (a 10-degree X kept 570 m, two
+/// lines 30 m apart kilometres; review of 2026-12-04).
 pub fn shared_stretches(
-    network: &Network,
+    twins: &mut TwinTracks,
     best: &Path,
     alternative: &Path,
 ) -> HashMap<usize, Vec<[f64; 2]>> {
     let taken: HashSet<_> = alternative.edges.iter().copied().collect();
-    let cell = |point: [f64; 2]| {
-        (
-            (point[0] / 0.001).floor() as i32,
-            (point[1] / 0.001).floor() as i32,
-        )
-    };
-    let mut cells = HashMap::<(i32, i32), Vec<usize>>::new();
-    for &index in &alternative.edges {
-        let [a, b] = network.edges[index].points;
-        let ((y0, x0), (y1, x1)) = (cell(a), cell(b));
-        for y in y0.min(y1)..=y0.max(y1) {
-            for x in x0.min(x1)..=x0.max(x1) {
-                cells.entry((y, x)).or_default().push(index);
-            }
-        }
-    }
     let mut shared = HashMap::new();
     for &index in &best.edges {
         if taken.contains(&index) {
             shared.insert(index, vec![[0.0, 1.0]]);
             continue;
         }
-        let track = &network.edges[index];
-        let ((y0, x0), (y1, x1)) = (cell(track.points[0]), cell(track.points[1]));
-        let mut near: Vec<usize> = (y0.min(y1) - 1..=y0.max(y1) + 1)
-            .flat_map(|y| (x0.min(x1) - 1..=x0.max(x1) + 1).map(move |x| (y, x)))
-            .filter_map(|key| cells.get(&key))
-            .flatten()
-            .copied()
-            .collect();
-        near.sort_unstable();
-        near.dedup();
-        let mut stretches: Vec<[f64; 2]> = near
-            .into_iter()
-            .filter_map(|other| {
-                super::twin_tracks::running_beside(
-                    track,
-                    &network.edges[other],
-                    super::parallel_geometry::RUNNING_TOGETHER,
-                )
-                .map(|(stretch, _)| stretch)
-            })
-            .collect();
+        let mut stretches = twins.beside_any(index, &taken);
         stretches.sort_by(|a, b| a[0].total_cmp(&b[0]));
         let mut merged: Vec<[f64; 2]> = Vec::new();
         for stretch in stretches {

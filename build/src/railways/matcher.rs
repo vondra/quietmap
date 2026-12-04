@@ -7,7 +7,7 @@ use super::{
     service,
     source_routes::Routes,
     square_intervals::Interval,
-    twin_tracks::TwinTracks,
+    twin_tracks::{TwinStretch, TwinTracks},
     types::Crossing,
 };
 use std::{
@@ -46,6 +46,38 @@ pub(super) fn interval(
         stop: 0,
         resolved_section: None,
     }
+}
+
+/// The tracks yard polygons take for their own (`yards`), and the squares already read for them.
+type YardTracks = (HashSet<super::yards::YardEdgeKey>, HashSet<[u16; 2]>);
+
+/// A scope's network with the tracks yard polygons take for their own (`Network::yard_edges`),
+/// each square's yards read once across the scopes.
+fn network_with_yards(
+    geography: &Path,
+    bounds: [f64; 4],
+    (yard_tracks, read_squares): &mut YardTracks,
+) -> Result<Network, String> {
+    let mut graph = Network::read(geography, bounds)?;
+    let unread: HashSet<[u16; 2]> = graph
+        .edges
+        .iter()
+        .map(|edge| edge.square)
+        .filter(|square| !read_squares.contains(square))
+        .collect();
+    yard_tracks.extend(super::yards::yard_stamped_keys(
+        geography,
+        &unread,
+        &HashSet::new(),
+    )?);
+    read_squares.extend(unread);
+    graph.yard_edges = (0..graph.edges.len())
+        .filter(|&index| {
+            let edge = &graph.edges[index];
+            yard_tracks.contains(&(edge.square, edge.way, edge.segment))
+        })
+        .collect();
+    Ok(graph)
 }
 
 fn expand_halo(squares: &HashSet<[u16; 2]>) -> HashSet<[u16; 2]> {
@@ -212,10 +244,7 @@ pub fn read(
     } else {
         None
     };
-    // Tracks a yard polygon takes for its own, by square as the scopes' networks reach them: no
-    // passage is shared onto them, so they stay the yard's (`yards`).
-    let mut yard_tracks = HashSet::new();
-    let mut yard_squares = HashSet::new();
+    let mut yards: YardTracks = Default::default();
     let rail_squares = if groups
         .values()
         .flatten()
@@ -239,21 +268,9 @@ pub fn read(
             .iter()
             .filter(|movement| matches!(movement.location, Location::Service { .. }));
         if services.clone().next().is_some() {
-            let graph = Network::read(geography, bounds)?;
-            let unread: HashSet<[u16; 2]> = graph
-                .edges
-                .iter()
-                .map(|edge| edge.square)
-                .filter(|square| !yard_squares.contains(square))
-                .collect();
-            yard_tracks.extend(super::yards::yard_stamped_keys(
-                geography,
-                &unread,
-                &HashSet::new(),
-            )?);
-            yard_squares.extend(unread);
+            let graph = network_with_yards(geography, bounds, &mut yards)?;
             let mut matcher = LegMatcher::new(&graph);
-            let mut twins = TwinTracks::new(&graph, &yard_tracks);
+            let mut twins = TwinTracks::new(&graph);
             let mut occurrence = 0;
             let mut totals = [0; 4];
             for (index, movement) in services.enumerate() {
@@ -307,8 +324,9 @@ pub fn read(
             .iter()
             .any(|movement| matches!(movement.location, Location::StationPair { .. }))
         {
-            let graph = Network::read(geography, bounds)?;
+            let graph = network_with_yards(geography, bounds, &mut yards)?;
             let pairs = super::station_pairs::match_pairs(&graph, &movements);
+            let mut twins = TwinTracks::new(&graph);
             let template = movements
                 .iter()
                 .find(|movement| matches!(movement.location, Location::StationPair { .. }))
@@ -329,34 +347,81 @@ pub fn read(
                 if observed.is_none() && residual.is_none() {
                     continue;
                 }
+                if let Some(observed) = observed {
+                    // A station pair's passenger trains, walked on one track, are shared over its
+                    // line's tracks like a timetable's passage; its freight trains stay on it.
+                    if observed.freight_status != 0 && claim_squares.contains(&edge.square) {
+                        result.claims.entry(edge.square).or_default().push((
+                            interval(
+                                observed,
+                                edge.way,
+                                edge.segment,
+                                edge.extent[0],
+                                edge.extent[1],
+                                2,
+                            )
+                            .freight_alone(),
+                            0,
+                        ));
+                    }
+                    if in_yard_bounds(edge.square) {
+                        yard_direct_claims.insert((edge.square, edge.way, edge.segment));
+                    }
+                    for piece in twins.share(index, 0.0, 1.0) {
+                        let walked = piece.walked.then_some(TwinStretch {
+                            edge: index,
+                            from: piece.from,
+                            to: piece.to,
+                        });
+                        for stretch in walked.into_iter().chain(piece.twins) {
+                            let track = &graph.edges[stretch.edge];
+                            let at = |fraction: f64| {
+                                track.extent[0] + fraction * (track.extent[1] - track.extent[0])
+                            };
+                            if in_yard_bounds(track.square) {
+                                yard_direct_claims.insert((track.square, track.way, track.segment));
+                            }
+                            if claim_squares.contains(&track.square) {
+                                result.claims.entry(track.square).or_default().push((
+                                    interval(
+                                        observed,
+                                        track.way,
+                                        track.segment,
+                                        at(stretch.from),
+                                        at(stretch.to),
+                                        2,
+                                    )
+                                    .shared(piece.share),
+                                    0,
+                                ));
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if in_yard_bounds(edge.square) {
                     yard_direct_claims.insert((edge.square, edge.way, edge.segment));
                 }
                 if !claim_squares.contains(&edge.square) {
                     continue;
                 }
-                let movement = if let Some(observed) = observed {
-                    observed.clone()
-                } else {
-                    let residual = residual.unwrap();
-                    let mut row = template.clone();
-                    row.source_id = residual.source_id;
-                    row.passenger = Some(residual.passenger);
-                    row.freight = Some(residual.freight);
-                    row.passenger_status = 2;
-                    row.freight_status = 2;
-                    row.coverage = Default::default();
-                    row.estimate_missing_calendar();
-                    row
-                };
+                let residual = residual.unwrap();
+                let mut row = template.clone();
+                row.source_id = residual.source_id;
+                row.passenger = Some(residual.passenger);
+                row.freight = Some(residual.freight);
+                row.passenger_status = 2;
+                row.freight_status = 2;
+                row.coverage = Default::default();
+                row.estimate_missing_calendar();
                 result.claims.entry(edge.square).or_default().push((
                     interval(
-                        &movement,
+                        &row,
                         edge.way,
                         edge.segment,
                         edge.extent[0],
                         edge.extent[1],
-                        if observed.is_some() { 2 } else { 0 },
+                        0,
                     ),
                     0,
                 ));

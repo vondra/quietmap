@@ -1,13 +1,14 @@
-//! Share a walked passage's trains among its line's parallel tracks where they run abreast of it.
+//! The corridor partition of a line's tracks: along each track, the stretches where one set of its
+//! line's parallel tracks runs abreast, over which a passage's trains are shared evenly.
 use super::network::{Edge, Network};
-use super::parallel_geometry::{MIN_OVERLAP_M, same_line_limits, usage_family};
-use super::parallel_tracks::carries_passengers;
-use super::yards::YardEdgeKey;
+use super::parallel_geometry::{same_line_limits, usage_family};
 use crate::osm::geometry::wrapped_longitude_delta;
 use std::collections::{HashMap, HashSet};
 
-// Grid cells of 0.001 degrees, at least 70 m wide up to 50 degrees of latitude: an edge and its
-// neighbouring cells hold every edge passing within the widest twin gate (50 m) of it.
+/// Cells of 0.001 degrees of latitude by 0.001 degrees of longitude times the latitude's cosine,
+/// about 110 m on a side anywhere: a point and its neighbouring cells hold every edge passing
+/// within the widest twin gate (50 m) of it, in Narvik as in Nairobi (degree cells left a track 49 m
+/// away two columns over at 68 degrees; review of 2026-12-04).
 const CELL_DEGREES: f64 = 0.001;
 
 /// A passage's stretch on one twin track, as fractions of the twin's edge.
@@ -18,22 +19,23 @@ pub struct TwinStretch {
 }
 
 /// A piece of a passage, as fractions of its edge, where the same tracks run abreast of it: the
-/// share of the passage's trains each of those tracks and the walked one carry, and the piece's
-/// stretch on each twin.
+/// share of the passage's trains each of those tracks carries, whether the walked track is one of
+/// them, and the piece's stretch on each twin.
 pub struct SharedPiece {
     pub from: f64,
     pub to: f64,
     pub share: f64,
+    pub walked: bool,
     pub twins: Vec<TwinStretch>,
 }
 
-/// A twin edge beside a track: where it runs abreast and where its own ends project onto the
-/// track, as fractions of the track, which maps a point of the track to a fraction of the twin.
+/// A twin edge beside a track: the stretch of the track it runs abreast of, as fractions of the
+/// track.
+#[derive(Clone, Copy)]
 struct Twin {
     edge: usize,
     way: i64,
     abreast: [f64; 2],
-    ends: [f64; 2],
 }
 
 pub struct TwinTracks<'a> {
@@ -43,45 +45,66 @@ pub struct TwinTracks<'a> {
 }
 
 fn cell(point: [f64; 2]) -> (i32, i32) {
+    let cosine = point[0].to_radians().cos().max(0.05);
     (
         (point[0] / CELL_DEGREES).floor() as i32,
-        (point[1] / CELL_DEGREES).floor() as i32,
+        (point[1] * cosine / CELL_DEGREES).floor() as i32,
     )
 }
 
 /// Points along an edge no farther apart than half a cell, its ends included.
 fn samples(edge: &Edge) -> impl Iterator<Item = [f64; 2]> + '_ {
     let [a, b] = edge.points;
+    let east = wrapped_longitude_delta(a[1], b[1]);
     let span = (b[0] - a[0])
         .abs()
-        .max(wrapped_longitude_delta(a[1], b[1]).abs());
+        .max(east.abs() * a[0].to_radians().cos());
     let steps = (2.0 * span / CELL_DEGREES).ceil().max(1.0) as usize;
     (0..=steps).map(move |step| {
         let fraction = step as f64 / steps as f64;
-        [
-            a[0] + fraction * (b[0] - a[0]),
-            a[1] + fraction * wrapped_longitude_delta(a[1], b[1]),
-        ]
+        [a[0] + fraction * (b[0] - a[0]), a[1] + fraction * east]
     })
 }
 
 /// Metres east and north of `origin`, at the origin's latitude.
 fn metres(origin: [f64; 2], point: [f64; 2]) -> [f64; 2] {
-    let cosine = (origin[0] * std::f64::consts::PI / 180.0).cos();
+    let cosine = origin[0].to_radians().cos();
     [
         wrapped_longitude_delta(origin[1], point[1]) * 111_320.0 * cosine,
         (point[0] - origin[0]) * 110_540.0,
     ]
 }
 
+/// The point at `fraction` along an edge.
+fn point_at(edge: &Edge, fraction: f64) -> [f64; 2] {
+    let [a, b] = edge.points;
+    [
+        a[0] + fraction * (b[0] - a[0]),
+        a[1] + fraction * wrapped_longitude_delta(a[1], b[1]),
+    ]
+}
+
+/// The fraction of `edge` nearest `point`: one point of a track maps to one point of its twin,
+/// whichever edge of the track it was reached from, so a bend stamps no twin twice.
+fn fraction_at(edge: &Edge, point: [f64; 2]) -> f64 {
+    let end = metres(edge.points[0], edge.points[1]);
+    let at = metres(edge.points[0], point);
+    let length = end[0] * end[0] + end[1] * end[1];
+    if length < 1e-12 {
+        return 0.0;
+    }
+    ((at[0] * end[0] + at[1] * end[1]) / length).clamp(0.0, 1.0)
+}
+
 /// Where another way's edge runs beside `track` within `lateral_limit` metres along the whole
-/// stretch and `heading_limit` degrees, for at least 30 m, as fractions of `track`, with where
-/// `other`'s ends project onto it; the stretch is where the two straight edges stay that close.
-pub(super) fn running_beside(
+/// stretch and `heading_limit` degrees, as fractions of `track`; the stretch is where the two
+/// straight edges stay that close, so two tracks meeting at a switch run abreast up to where they
+/// part.
+pub(super) fn abreast_stretch(
     track: &Edge,
     other: &Edge,
     (lateral_limit, heading_limit): (f64, f64),
-) -> Option<([f64; 2], [f64; 2])> {
+) -> Option<[f64; 2]> {
     if other.way == track.way || track.traversal_only || other.traversal_only {
         return None;
     }
@@ -120,47 +143,16 @@ pub(super) fn running_beside(
     } else if offsets[0].abs() >= lateral_limit {
         return None;
     }
-    (to - from >= MIN_OVERLAP_M)
-        .then_some(([from / length, to / length], ends.map(|end| end / length)))
-}
-
-/// Where `other` runs abreast of `track` as the same line's twin that may carry a share of its
-/// passengers, by the gates that build a cross-section's tracks (`parallel_geometry`): the same
-/// kind and use, not meeting it (a turnout's track), the same line by its tokens (or neither with
-/// one, nearer and straighter); and not mapped freight-only, where no passenger train runs.
-fn abreast(track: &Edge, edge: usize, other: &Edge) -> Option<Twin> {
-    if !carries_passengers(other.traffic_mode)
-        || other.rail_type != track.rail_type
-        || usage_family(other.usage) != usage_family(track.usage)
-        || track.nodes.iter().any(|node| other.nodes.contains(node))
-    {
-        return None;
-    }
-    let limits = same_line_limits(
-        (&track.corridor, &track.corridor_name),
-        (&other.corridor, &other.corridor_name),
-    )?;
-    let (abreast, ends) = running_beside(track, other, limits)?;
-    Some(Twin {
-        edge,
-        way: other.way,
-        abreast,
-        ends,
-    })
-}
-
-/// The fraction of a twin's edge abreast of the track's `fraction`.
-fn fraction_on(twin: &Twin, fraction: f64) -> f64 {
-    ((fraction - twin.ends[0]) / (twin.ends[1] - twin.ends[0])).clamp(0.0, 1.0)
+    (to > from).then_some([from / length, to / length])
 }
 
 impl<'a> TwinTracks<'a> {
-    /// The twin index of a network, without the tracks a yard's polygon takes for its own
-    /// (`yards`): those carry no passage.
-    pub fn new(network: &'a Network, yard_tracks: &HashSet<YardEdgeKey>) -> Self {
+    /// The partition index of a network's tracks: only a track that takes passenger trains
+    /// (`Network::takes_passenger_trains`) is another's twin and takes a share.
+    pub fn new(network: &'a Network) -> Self {
         let mut cells = HashMap::<(i32, i32), Vec<usize>>::new();
         for (index, edge) in network.edges.iter().enumerate() {
-            if edge.traversal_only || yard_tracks.contains(&(edge.square, edge.way, edge.segment)) {
+            if edge.traversal_only || !network.takes_passenger_trains(index) {
                 continue;
             }
             for point in samples(edge) {
@@ -177,7 +169,11 @@ impl<'a> TwinTracks<'a> {
         }
     }
 
-    /// The twin edges abreast of `edge`, each with where it runs beside it.
+    /// The twin edges abreast of `edge`, by the gates of one line's tracks: the same kind and use,
+    /// the same line by its tokens (or, where either has none, a nearer and straighter gate), each
+    /// over the stretch of `edge` where it stays within the lateral and heading limits, a track
+    /// meeting `edge` at a switch included up to where it parts. Ordered by OSM piece, so that the
+    /// partition does not depend on the order the network was read in.
     fn twins(&mut self, edge: usize) -> &[Twin] {
         let network = self.network;
         let cells = &self.cells;
@@ -194,11 +190,44 @@ impl<'a> TwinTracks<'a> {
                 .collect();
             candidates.sort_unstable();
             candidates.dedup();
-            candidates
+            let mut twins: Vec<Twin> = candidates
                 .into_iter()
-                .filter_map(|other| abreast(track, other, &network.edges[other]))
-                .collect()
+                .filter_map(|other| {
+                    let beside = &network.edges[other];
+                    if beside.rail_type != track.rail_type
+                        || usage_family(beside.usage) != usage_family(track.usage)
+                    {
+                        return None;
+                    }
+                    let limits = same_line_limits(
+                        (&track.corridor, &track.corridor_name),
+                        (&beside.corridor, &beside.corridor_name),
+                    )?;
+                    let abreast = abreast_stretch(track, beside, limits)?;
+                    Some(Twin {
+                        edge: other,
+                        way: beside.way,
+                        abreast,
+                    })
+                })
+                .collect();
+            let key = |twin: &Twin| {
+                let beside = &network.edges[twin.edge];
+                (beside.way, beside.segment, beside.extent[0].to_bits())
+            };
+            twins.sort_by_key(key);
+            twins
         })
+    }
+
+    /// Where any of `others` runs abreast of `edge` as one of its line's tracks, as fractions of
+    /// `edge`.
+    pub fn beside_any(&mut self, edge: usize, others: &HashSet<usize>) -> Vec<[f64; 2]> {
+        self.twins(edge)
+            .iter()
+            .filter(|twin| others.contains(&twin.edge))
+            .map(|twin| twin.abreast)
+            .collect()
     }
 
     /// The pieces of a passage over `from`..`to` of `edge`, cut where its line's twin tracks
@@ -207,8 +236,13 @@ impl<'a> TwinTracks<'a> {
     /// both directions on the track nearest the stops (the Paris to Marseille line at Livron, all
     /// 81 patterns on one of its two tracks; France round 2026-12-03). A point counts its
     /// physical tracks, so a twin split into several ways is one track, a twin beside part of the
-    /// passage shares only that part, and the shares at every point sum to the passage.
+    /// passage shares only that part, and the shares at every point sum to the passage. A walked
+    /// track that takes no passenger trains (`Network::takes_passenger_trains`) gives its passage
+    /// to the line's tracks beside it, and keeps it only where it runs alone.
     pub fn share(&mut self, edge: usize, from: f64, to: f64) -> Vec<SharedPiece> {
+        let network = self.network;
+        let track = &network.edges[edge];
+        let walked_takes_share = network.takes_passenger_trains(edge);
         let twins = self.twins(edge);
         let (low, high) = (from.min(to), from.max(to));
         let mut cuts = vec![low, high];
@@ -221,6 +255,14 @@ impl<'a> TwinTracks<'a> {
         }
         cuts.sort_by(f64::total_cmp);
         cuts.dedup();
+        let stretch = |twin: &Twin, a: f64, b: f64| {
+            let beside = &network.edges[twin.edge];
+            TwinStretch {
+                edge: twin.edge,
+                from: fraction_at(beside, point_at(track, a)),
+                to: fraction_at(beside, point_at(track, b)),
+            }
+        };
         let mut pieces: Vec<SharedPiece> = Vec::new();
         let mut previous: Option<Vec<usize>> = None;
         for pair in cuts.windows(2) {
@@ -241,23 +283,18 @@ impl<'a> TwinTracks<'a> {
                 && let Some(last) = pieces.last_mut()
             {
                 last.to = b;
-                for (stretch, twin) in last.twins.iter_mut().zip(&beside) {
-                    stretch.to = fraction_on(twin, b);
+                for (piece, twin) in last.twins.iter_mut().zip(&beside) {
+                    piece.to = stretch(twin, a, b).to;
                 }
                 continue;
             }
+            let walked = walked_takes_share || beside.is_empty();
             pieces.push(SharedPiece {
                 from: a,
                 to: b,
-                share: 1.0 / (beside.len() + 1) as f64,
-                twins: beside
-                    .iter()
-                    .map(|twin| TwinStretch {
-                        edge: twin.edge,
-                        from: fraction_on(twin, a),
-                        to: fraction_on(twin, b),
-                    })
-                    .collect(),
+                share: 1.0 / (beside.len() + usize::from(walked)) as f64,
+                walked,
+                twins: beside.iter().map(|twin| stretch(twin, a, b)).collect(),
             });
             previous = Some(edges);
         }
@@ -273,3 +310,7 @@ impl<'a> TwinTracks<'a> {
         pieces
     }
 }
+
+#[cfg(test)]
+#[path = "twin_tracks_tests.rs"]
+mod tests;

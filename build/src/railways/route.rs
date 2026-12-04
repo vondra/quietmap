@@ -3,6 +3,7 @@ use super::{
     network::{Edge, Network, detour_bound_m, distance_to_line, project},
     parallel_geometry::same_line_limits,
     search::{Search, shared_stretches},
+    twin_tracks::TwinTracks,
 };
 use std::collections::HashMap;
 
@@ -35,6 +36,9 @@ fn snap_order(network: &Network, a: &Snap, b: &Snap) -> std::cmp::Ordering {
         .then_with(|| key(a).cmp(&key(b)))
 }
 
+/// Every track within 300 m of `point` a passenger train may stop on
+/// (`Network::takes_passenger_trains`): a freight-only track beside the line took a walk that the
+/// line's own track had to take (review of 2026-12-04).
 fn for_each_snap(
     network: &Network,
     point: [f64; 2],
@@ -43,7 +47,7 @@ fn for_each_snap(
 ) {
     for index in network.nearby(point, 300.0) {
         let edge = &network.edges[index];
-        if !allowed(edge) {
+        if !allowed(edge) || !network.takes_passenger_trains(index) {
             continue;
         }
         let (distance, fraction) = project(point, edge.points[0], edge.points[1]);
@@ -325,6 +329,7 @@ fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
 fn shortest_between(
     network: &Network,
     search: &mut Search,
+    twins: &mut TwinTracks,
     (starts, ends): (&[Snap], &[Snap]),
     shape: &[[f64; 2]],
     corridor: &impl Fn(&Edge) -> bool,
@@ -422,7 +427,7 @@ fn shortest_between(
     if shape.is_empty()
         && let Some(alternative) = search.alternative(network, u, v, &path, &allowed)
     {
-        let shared = shared_stretches(network, &path, &alternative);
+        let shared = shared_stretches(twins, &path, &alternative);
         visits = visits
             .into_iter()
             .flat_map(|visit| {
@@ -448,6 +453,7 @@ fn shortest_between(
 pub fn walk(
     network: &Network,
     search: &mut Search,
+    twins: &mut TwinTracks,
     from: [f64; 2],
     to: [f64; 2],
     shape: &[[f64; 2]],
@@ -477,6 +483,7 @@ pub fn walk(
     match shortest_between(
         network,
         search,
+        twins,
         (start, end),
         shape,
         &corridor,
@@ -490,6 +497,7 @@ pub fn walk(
             shortest_between(
                 network,
                 search,
+                twins,
                 (&[start], &[end]),
                 shape,
                 &corridor,
@@ -558,11 +566,18 @@ mod tests {
             }
             net.index();
             let mut search = Search::new(net.nodes.len());
-            walk(&net, &mut search, [45.00005, 4.0], [45.00005, 4.02], &[])
-                .expect("a line")
-                .iter()
-                .map(|visit| net.edges[visit.edge].way)
-                .collect::<Vec<i64>>()
+            walk(
+                &net,
+                &mut search,
+                &mut TwinTracks::new(&net),
+                [45.00005, 4.0],
+                [45.00005, 4.02],
+                &[],
+            )
+            .expect("a line")
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect::<Vec<i64>>()
         };
         assert_eq!(walked([0, 1]), walked([1, 0]));
     }
@@ -586,9 +601,22 @@ mod tests {
         net.index();
         let mut search = Search::new(net.nodes.len());
         let (from, to) = ([42.4801, 3.12], [42.4801, 3.1267]);
-        assert_eq!(walk(&net, &mut search, from, to, &[]).err(), Some("detour"));
+        assert_eq!(
+            walk(&net, &mut search, &mut TwinTracks::new(&net), from, to, &[]).err(),
+            Some("detour")
+        );
         let north = ([42.5299, 3.12], [42.5299, 3.1267]);
-        assert!(walk(&net, &mut search, north.0, north.1, &[]).is_ok());
+        assert!(
+            walk(
+                &net,
+                &mut search,
+                &mut TwinTracks::new(&net),
+                north.0,
+                north.1,
+                &[]
+            )
+            .is_ok()
+        );
     }
 
     /// A double line whose tracks, 5.6 m apart, meet only 8 and 9 km away from two stations 3 km
@@ -611,8 +639,15 @@ mod tests {
         }
         net.index();
         let mut search = Search::new(net.nodes.len());
-        let visits = walk(&net, &mut search, [44.99999, 4.101], [45.00006, 4.139], &[])
-            .expect("a walk along the line");
+        let visits = walk(
+            &net,
+            &mut search,
+            &mut TwinTracks::new(&net),
+            [44.99999, 4.101],
+            [45.00006, 4.139],
+            &[],
+        )
+        .expect("a walk along the line");
         let walked: f64 = visits
             .iter()
             .map(|visit| (visit.to - visit.from).abs() * net.edges[visit.edge].length)
@@ -623,6 +658,48 @@ mod tests {
             .map(|visit| net.edges[visit.edge].way)
             .collect();
         assert_eq!(ways.len(), 1);
+    }
+
+    /// Two stops 200 m apart on a passenger track with a vertex between them, and a freight-only
+    /// track of the same line 40 m beside them in one edge, joined to the passenger track beyond
+    /// both: the train walks its own track, where the freight-only edge took both stops and the
+    /// walk before any search (review of 2026-12-04).
+    #[test]
+    fn a_passenger_walk_starts_on_no_freight_only_track() {
+        let mut net = Network::default();
+        net.nodes = vec![
+            [45.0, 3.999],      // 0: the passenger track before the stops
+            [45.0, 4.0],        // 1
+            [45.0, 4.00127],    // 2: the vertex between the stops
+            [45.0, 4.00254],    // 3
+            [45.0, 4.0035],     // 4: the passenger track beyond the stops
+            [45.00036, 3.9995], // 5: the freight-only track
+            [45.00036, 4.003],  // 6
+        ];
+        for (way, a, b) in [
+            (1, 0, 1),
+            (1, 1, 2),
+            (1, 2, 3),
+            (1, 3, 4),
+            (2, 0, 5),
+            (3, 5, 6),
+            (4, 6, 4),
+        ] {
+            push_edge(&mut net, a, b, way, 0);
+        }
+        net.edges[5].traffic_mode = 2;
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(
+            &net,
+            &mut search,
+            &mut TwinTracks::new(&net),
+            [44.99999, 4.0003],
+            [44.99999, 4.0023],
+            &[],
+        )
+        .expect("a walk on the passenger track");
+        assert!(visits.iter().all(|visit| net.edges[visit.edge].way == 1));
     }
 
     /// A track of the stop's line crossing it at 55 degrees within 10 m is not one of the stop's
@@ -669,113 +746,101 @@ mod tests {
         }
         net.index();
         let mut search = Search::new(net.nodes.len());
-        let visits = walk(&net, &mut search, [45.00001, 4.002], [45.00001, 4.018], &[])
-            .expect("a walk along the Frankston line");
+        let visits = walk(
+            &net,
+            &mut search,
+            &mut TwinTracks::new(&net),
+            [45.00001, 4.002],
+            [45.00001, 4.018],
+            &[],
+        )
+        .expect("a walk along the Frankston line");
         assert!(visits.iter().all(|visit| net.edges[visit.edge].way == 1));
     }
 
-    /// A double-track line 1.6 km long whose trains then reach the next station by one of two
-    /// approaches 4.4 km apart: the train runs on the line whichever approach it takes, so the leg
-    /// keeps the line and leaves out only the approaches, where its way is unknown.
-    #[test]
-    fn an_ambiguous_leg_keeps_the_line_both_routes_run_on() {
+    /// Two tracks from a junction to another 1.6 km on, track A on the parallel 45 and track B
+    /// `apart` degrees north of it, each in pieces of `piece` degrees and with its own ref (A's
+    /// connectors ways 10 and 15 and pieces way 11, B's 20, 25 and 21); beyond them two
+    /// approaches 4.4 km apart reach the next station.
+    fn two_lines_then_two_approaches(apart: f64, piece: f64, refs: [&str; 2]) -> Network {
         let mut net = Network::default();
-        net.nodes = vec![[45.0, 3.999]]; // 0: the junction before the line
-        net.nodes
-            .extend((0..5).map(|step| [45.0, 4.0 + 0.005 * f64::from(step)])); // 1-5: track A
-        net.nodes
-            .extend((0..5).map(|step| [45.00005, 4.0 + 0.005 * f64::from(step)])); // 6-10: track B
-        net.nodes.extend([
-            [45.0, 4.021],   // 11: the junction after the line
-            [45.02, 4.026],  // 12: the northern approach
-            [44.98, 4.0262], // 13: the southern approach, a little longer
-            [45.0, 4.031],   // 14: the station's throat
-            [45.0, 4.032],   // 15: the station
-        ]);
-        push_edge(&mut net, 0, 1, 10, 0);
-        for (way, a) in (11..15).zip(1..5) {
-            push_edge(&mut net, a, a + 1, way, 0);
+        net.nodes = vec![
+            [45.0, 3.999],   // 0: the junction before the line
+            [45.0, 4.021],   // 1: the junction after the line
+            [45.02, 4.026],  // 2: the northern approach
+            [44.98, 4.0262], // 3: the southern approach, a little longer
+            [45.0, 4.031],   // 4: the station's throat
+            [45.0, 4.032],   // 5: the station
+        ];
+        let steps = (0.02 / piece).round() as usize;
+        for (latitude, way, reference) in [(45.0, 11, refs[0]), (45.0 + apart, 21, refs[1])] {
+            let first = net.nodes.len();
+            net.nodes
+                .extend((0..=steps).map(|step| [latitude, 4.0 + piece * step as f64]));
+            let edges = net.edges.len();
+            push_edge(&mut net, 0, first, way - 1, 0);
+            for node in first..first + steps {
+                push_edge(&mut net, node, node + 1, way, 0);
+            }
+            push_edge(&mut net, first + steps, 1, way + 4, 0);
+            for edge in &mut net.edges[edges..] {
+                edge.corridor = reference.into();
+            }
         }
-        push_edge(&mut net, 5, 11, 15, 0);
-        push_edge(&mut net, 0, 6, 20, 0);
-        for (way, a) in (21..25).zip(6..10) {
-            push_edge(&mut net, a, a + 1, way, 0);
+        for (way, a, b) in [(31, 1, 2), (32, 2, 4), (41, 1, 3), (42, 3, 4), (50, 4, 5)] {
+            push_edge(&mut net, a, b, way, 0);
         }
-        push_edge(&mut net, 10, 11, 25, 0);
-        push_edge(&mut net, 11, 12, 31, 0);
-        push_edge(&mut net, 12, 14, 32, 0);
-        push_edge(&mut net, 11, 13, 41, 0);
-        push_edge(&mut net, 13, 14, 42, 0);
-        push_edge(&mut net, 14, 15, 50, 0);
         net.index();
-        let mut search = Search::new(net.nodes.len());
-        let visits = walk(
-            &net,
-            &mut search,
-            [44.99999, 3.9995],
-            [45.00001, 4.0315],
-            &[],
-        )
-        .expect("the line both routes run on");
-        let ways: Vec<i64> = visits
-            .iter()
-            .map(|visit| net.edges[visit.edge].way)
-            .collect();
-        assert_eq!(ways, [10, 11, 12, 13, 14, 15, 50]);
+        net
     }
 
-    /// The same line with its two tracks mapped unnamed 20 m apart, beyond the gate of one line's
-    /// unnamed tracks: the two routes still run together along it, and the leg keeps it, where
-    /// keeping only one line's tracks dropped India's double lines mapped so (review round of
-    /// 2026-12-04).
-    #[test]
-    fn an_ambiguous_leg_keeps_unnamed_tracks_running_together() {
-        let mut net = Network::default();
-        net.nodes = vec![[45.0, 3.999]]; // 0: the junction before the line
-        net.nodes
-            .extend((0..5).map(|step| [45.0, 4.0 + 0.005 * f64::from(step)])); // 1-5: track A
-        net.nodes
-            .extend((0..5).map(|step| [45.00018, 4.0 + 0.005 * f64::from(step)])); // 6-10: track B
-        net.nodes.extend([
-            [45.0, 4.021],   // 11: the junction after the line
-            [45.02, 4.026],  // 12: the northern approach
-            [44.98, 4.0262], // 13: the southern approach, a little longer
-            [45.0, 4.031],   // 14: the station's throat
-            [45.0, 4.032],   // 15: the station
-        ]);
-        push_edge(&mut net, 0, 1, 10, 0);
-        for (way, a) in (11..15).zip(1..5) {
-            push_edge(&mut net, a, a + 1, way, 0);
-        }
-        push_edge(&mut net, 5, 11, 15, 0);
-        push_edge(&mut net, 0, 6, 20, 0);
-        for (way, a) in (21..25).zip(6..10) {
-            push_edge(&mut net, a, a + 1, way, 0);
-        }
-        push_edge(&mut net, 10, 11, 25, 0);
-        push_edge(&mut net, 11, 12, 31, 0);
-        push_edge(&mut net, 12, 14, 32, 0);
-        push_edge(&mut net, 11, 13, 41, 0);
-        push_edge(&mut net, 13, 14, 42, 0);
-        push_edge(&mut net, 14, 15, 50, 0);
-        for edge in &mut net.edges {
-            edge.corridor.clear();
-        }
-        net.index();
+    /// The ways a walk between the two stations of `two_lines_then_two_approaches` keeps, each
+    /// once in walking order.
+    fn kept_ways(net: &Network) -> Vec<i64> {
         let mut search = Search::new(net.nodes.len());
         let visits = walk(
-            &net,
+            net,
             &mut search,
+            &mut TwinTracks::new(net),
             [44.99999, 3.9995],
             [45.00001, 4.0315],
             &[],
         )
-        .expect("the line both routes run on");
-        let ways: Vec<i64> = visits
+        .unwrap_or_default();
+        let mut ways: Vec<i64> = visits
             .iter()
             .map(|visit| net.edges[visit.edge].way)
             .collect();
-        assert_eq!(ways, [10, 11, 12, 13, 14, 15, 50]);
+        ways.dedup();
+        ways
+    }
+
+    /// A double-track line whose trains then reach the next station by one of two approaches
+    /// 4.4 km apart: the train runs on the line whichever approach it takes, so the leg keeps the
+    /// line and leaves out only the approaches, where its way is unknown.
+    #[test]
+    fn an_ambiguous_leg_keeps_the_line_both_routes_run_on() {
+        let net = two_lines_then_two_approaches(0.00005, 0.005, ["main", "main"]);
+        assert_eq!(kept_ways(&net), [10, 11, 15, 50]);
+    }
+
+    /// The same line with its tracks 20 m apart, each mapped in edges of 20 m: the two routes run
+    /// on its tracks together, though no two of their edges run beside each other for 30 m, where
+    /// a 30 m minimum for each pair of edges kept none of it (review of 2026-12-04).
+    #[test]
+    fn an_ambiguous_leg_keeps_a_line_mapped_in_short_edges() {
+        let net = two_lines_then_two_approaches(0.00018, 0.000254, ["main", "main"]);
+        assert_eq!(kept_ways(&net), [10, 11, 15, 50]);
+    }
+
+    /// Two lines of different refs 30 m apart for 1.6 km: a train on one is not on the other, so
+    /// where the routes take either the leg keeps neither, where two routes within 50 m ran
+    /// together whatever their lines and the leg kept the kilometres on the one that won.
+    #[test]
+    fn an_ambiguous_leg_keeps_no_stretch_of_another_line_beside_it() {
+        let net = two_lines_then_two_approaches(0.00027, 0.005, ["A", "B"]);
+        let ways = kept_ways(&net);
+        assert!(!ways.contains(&11) && !ways.contains(&21), "{ways:?}");
     }
 
     /// Two mirrored routes between two stations whose middle edges cross in an X at 51 degrees:
@@ -811,6 +876,7 @@ mod tests {
         let visits = walk(
             &net,
             &mut search,
+            &mut TwinTracks::new(&net),
             [44.99999, 3.9995],
             [44.99999, 4.0205],
             &[],
@@ -858,6 +924,7 @@ mod tests {
         let visits = walk(
             &net,
             &mut search,
+            &mut TwinTracks::new(&net),
             [0.00001, -0.0005],
             [0.00001, 0.0903],
             &[],
@@ -911,7 +978,15 @@ mod tests {
         let to = [0.00008, 0.02];
         let shape = [[0.00005, 0.0], [0.00005, 0.02]];
         let mut search = Search::new(net.nodes.len());
-        let visits = walk(&net, &mut search, from, to, &shape).expect("parallel track fallback");
+        let visits = walk(
+            &net,
+            &mut search,
+            &mut TwinTracks::new(&net),
+            from,
+            to,
+            &shape,
+        )
+        .expect("parallel track fallback");
         assert_eq!(visits.len(), 3);
         let ways: Vec<i64> = visits.iter().map(|v| net.edges[v.edge].way).collect();
         assert!(

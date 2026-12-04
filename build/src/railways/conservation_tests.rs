@@ -1,6 +1,6 @@
-//! A walked train is conserved over its line's tracks: matched, shared among the twin tracks
-//! abreast of it, cut at its evidence and allocated over its square's cross-sections, the trains
-//! on the tracks at every point sum to the one train walked there.
+//! A walked train is conserved over its line's tracks: matched, shared over the corridor
+//! partition (`twin_tracks`), cut at its evidence and allocated over its square's cross-sections,
+//! the trains on the tracks at every point sum to the one train walked there.
 use super::leg_matcher::LegMatcher;
 use super::network::{Edge, Network};
 use super::parallel_geometry::line_tokens;
@@ -20,11 +20,17 @@ use std::sync::Arc;
 
 const LATITUDE: f64 = -0.1;
 
-/// A track along a parallel: its way, its offset north of the walked track (metres), its first
-/// and last longitude.
-type Track = (i64, f64, f64, f64);
+/// A track: its way and its vertices, each an offset north of the walked track (metres) and a
+/// longitude. Vertices at one place are one node: tracks meeting there meet at a switch.
+type Track = (i64, Vec<(f64, f64)>);
 /// A track's ref, name and traffic mode.
 type Tags = (&'static str, &'static str, u8);
+/// An allocated row: its way, western and eastern longitude, passenger trains a day.
+type Row = (i64, f64, f64, f64);
+
+fn straight(way: i64, offset: f64, west: f64, east: f64) -> Track {
+    (way, vec![(offset, west), (offset, east)])
+}
 
 fn model() -> RailModel {
     serde_json::from_value(serde_json::json!({
@@ -38,54 +44,58 @@ fn model() -> RailModel {
     .unwrap()
 }
 
-fn latitude(offset_m: f64) -> f64 {
-    LATITUDE + offset_m / 110_540.0
+fn point((offset, longitude): (f64, f64)) -> [f64; 2] {
+    [LATITUDE + offset / 110_540.0, longitude]
 }
 
-/// One train a day walked along way 1 from end to end, then cut and allocated in square
-/// 256:256: each allocated row's (way, western and eastern longitude, passenger trains a day),
-/// every track of ref `R`.
-fn allocated(tracks: &[Track]) -> Vec<(i64, f64, f64, f64)> {
-    allocated_tagged(tracks, &vec![("R", "", 0); tracks.len()])
-}
-
-/// Each track's network edge, tagged, and its topology piece.
+/// Each segment of each track as a network edge, tagged, and as its topology piece.
 fn network(tracks: &[Track], tags: &[Tags]) -> (Network, HashMap<(i64, i16), Piece>) {
     let mut net = Network::default();
     let mut pieces = HashMap::new();
-    for (&(way, offset, west, east), &(reference, name, traffic_mode)) in tracks.iter().zip(tags) {
+    let mut nodes = HashMap::<[u64; 2], usize>::new();
+    for ((way, vertices), &(reference, name, traffic_mode)) in tracks.iter().zip(tags) {
         let (corridor, corridor_name) = line_tokens(reference, name);
-        let (a, b) = ([latitude(offset), west], [latitude(offset), east]);
-        let length = flat_dist(a[0], a[1], b[0], b[1]);
-        net.nodes.extend([a, b]);
-        net.edges.push(Edge {
-            nodes: [net.nodes.len() - 2, net.nodes.len() - 1],
-            points: [a, b],
-            length,
-            way,
-            segment: 0,
-            square: [256, 256],
-            extent: [0.0, length],
-            rail_type: 0,
-            usage: 0,
-            traffic_mode,
-            country: *b"CZ",
-            corridor,
-            corridor_name,
-            traversal_only: false,
-        });
-        pieces.insert((way, 0i16), Piece::new(0.0, 0.0, length, vec![a, b]));
+        for (segment, pair) in vertices.windows(2).enumerate() {
+            let (a, b) = (point(pair[0]), point(pair[1]));
+            let ends = [a, b].map(|end| {
+                *nodes.entry(end.map(f64::to_bits)).or_insert_with(|| {
+                    net.nodes.push(end);
+                    net.nodes.len() - 1
+                })
+            });
+            let length = flat_dist(a[0], a[1], b[0], b[1]);
+            net.edges.push(Edge {
+                nodes: ends,
+                points: [a, b],
+                length,
+                way: *way,
+                segment: segment as i16,
+                square: [256, 256],
+                extent: [0.0, length],
+                rail_type: 0,
+                usage: 0,
+                traffic_mode,
+                country: *b"CZ",
+                corridor: corridor.clone(),
+                corridor_name: corridor_name.clone(),
+                traversal_only: false,
+            });
+            pieces.insert(
+                (*way, segment as i16),
+                Piece::new(0.0, 0.0, length, vec![a, b]),
+            );
+        }
     }
     net.index();
     (net, pieces)
 }
 
-/// A claim of one passenger train a day over `from_m`..`to_m` of `way`, shared by `share`.
-fn claim(way: i64, from_m: f64, to_m: f64, share: f64) -> Interval {
+/// A claim of one passenger train a day over `from_m`..`to_m` of a piece, shared by `share`.
+fn claim(way: i64, segment: i16, from_m: f64, to_m: f64, share: f64) -> Interval {
     Interval {
         missing_calendar_estimate: [0.0; 2],
         osm_id: way,
-        segment_idx: 0,
+        segment_idx: segment,
         from_m,
         to_m,
         country: *b"CZ",
@@ -101,71 +111,88 @@ fn claim(way: i64, from_m: f64, to_m: f64, share: f64) -> Interval {
     .shared(share)
 }
 
-fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<(i64, f64, f64, f64)> {
+/// One train a day walked along the first track from end to end, every track of ref `R`.
+fn allocated(tracks: &[Track]) -> Vec<Row> {
+    allocated_tagged(tracks, &vec![("R", "", 0); tracks.len()])
+}
+
+/// One train a day walked along the first track between stops just inside its ends, its
+/// passages shared over the partition, then cut and allocated in square 256:256.
+fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<Row> {
     let (net, _) = network(tracks, tags);
-    let (west, east) = (tracks[0].2, tracks[0].3);
-    let stop = |id: &str, longitude: f64| Stop {
-        source_id: String::new(),
-        id: id.into(),
-        latitude: latitude(-0.5),
-        longitude,
+    let vertices = &tracks[0].1;
+    let stop = |id: &str, end: (f64, f64), toward: (f64, f64)| {
+        let [latitude, longitude] = point((
+            end.0 + 0.02 * (toward.0 - end.0) - 0.5,
+            end.1 + 0.02 * (toward.1 - end.1),
+        ));
+        Stop {
+            source_id: String::new(),
+            id: id.into(),
+            latitude,
+            longitude,
+        }
     };
-    let stops = [stop("w", west + 0.0002), stop("e", east - 0.0002)];
+    let last = vertices.len() - 1;
+    let stops = [
+        stop("w", vertices[0], vertices[1]),
+        stop("e", vertices[last], vertices[last - 1]),
+    ];
     let matched = match_service(
         &Routes::default(),
         &mut LegMatcher::new(&net),
-        &mut TwinTracks::new(&net, &Default::default()),
+        &mut TwinTracks::new(&net),
         &stops,
         &[],
     );
     assert_eq!(matched.failed, 0);
     let mut intervals: HashMap<(i64, i16), Vec<Interval>> = HashMap::new();
     for passage in &matched.passages {
+        let (from, to) = (passage.from.min(passage.to), passage.from.max(passage.to));
         intervals
             .entry((passage.way, passage.segment))
             .or_default()
-            .push(claim(
-                passage.way,
-                passage.from.min(passage.to),
-                passage.from.max(passage.to),
-                passage.share,
-            ));
+            .push(claim(passage.way, passage.segment, from, to, passage.share));
     }
     expand(tracks, tags, &intervals)
 }
 
 /// The tracks' rows cut at `intervals` and allocated over their cross-sections in square
-/// 256:256: each row's (way, western and eastern longitude, passenger trains a day).
+/// 256:256.
 fn expand(
     tracks: &[Track],
     tags: &[Tags],
     intervals: &HashMap<(i64, i16), Vec<Interval>>,
-) -> Vec<(i64, f64, f64, f64)> {
+) -> Vec<Row> {
     let (net, pieces) = network(tracks, tags);
-    let ends: Vec<[(i32, i32); 2]> = tracks
-        .iter()
-        .map(|&(_, offset, west, east)| {
-            [
-                lonlat_to_grid(west, latitude(offset)),
-                lonlat_to_grid(east, latitude(offset)),
-            ]
-        })
-        .collect();
-    let count = tracks.len();
-    let column = |value: &dyn Fn(usize) -> i32| {
+    let mut segments = Vec::new();
+    for ((way, vertices), tags) in tracks.iter().zip(tags) {
+        for (segment, pair) in vertices.windows(2).enumerate() {
+            let grid = |vertex: (f64, f64)| {
+                let [latitude, longitude] = point(vertex);
+                lonlat_to_grid(longitude, latitude)
+            };
+            segments.push((*way, segment as i16, grid(pair[0]), grid(pair[1]), *tags));
+        }
+    }
+    let count = segments.len();
+    let ints = |value: &dyn Fn(usize) -> i32| {
         Arc::new(Int32Array::from_iter_values((0..count).map(value))) as ArrayRef
     };
     let u8s = |value: u8| Arc::new(UInt8Array::from(vec![value; count])) as ArrayRef;
     let batch = RecordBatch::try_from_iter([
         (
             "osm_id",
-            Arc::new(Int64Array::from_iter_values(tracks.iter().map(|t| t.0))) as ArrayRef,
+            Arc::new(Int64Array::from_iter_values(segments.iter().map(|s| s.0))) as ArrayRef,
         ),
-        ("segment_idx", Arc::new(Int16Array::from(vec![0; count]))),
-        ("start_gx", column(&|i| ends[i][0].0)),
-        ("start_gy", column(&|i| ends[i][0].1)),
-        ("end_gx", column(&|i| ends[i][1].0)),
-        ("end_gy", column(&|i| ends[i][1].1)),
+        (
+            "segment_idx",
+            Arc::new(Int16Array::from_iter_values(segments.iter().map(|s| s.1))),
+        ),
+        ("start_gx", ints(&|i| segments[i].2.0)),
+        ("start_gy", ints(&|i| segments[i].2.1)),
+        ("end_gx", ints(&|i| segments[i].3.0)),
+        ("end_gy", ints(&|i| segments[i].3.1)),
         (
             "length_m",
             Arc::new(Float32Array::from_iter_values(
@@ -177,7 +204,7 @@ fn expand(
         ("service", u8s(0)),
         (
             "traffic_mode",
-            Arc::new(UInt8Array::from_iter_values(tags.iter().map(|t| t.2))) as ArrayRef,
+            Arc::new(UInt8Array::from_iter_values(segments.iter().map(|s| s.4.2))),
         ),
         ("maxspeed", Arc::new(UInt16Array::from(vec![120; count]))),
         (
@@ -190,11 +217,15 @@ fn expand(
         ),
         (
             "ref",
-            Arc::new(StringArray::from_iter_values(tags.iter().map(|t| t.0))),
+            Arc::new(StringArray::from_iter_values(
+                segments.iter().map(|s| s.4.0),
+            )),
         ),
         (
             "name",
-            Arc::new(StringArray::from_iter_values(tags.iter().map(|t| t.1))),
+            Arc::new(StringArray::from_iter_values(
+                segments.iter().map(|s| s.4.1),
+            )),
         ),
     ])
     .unwrap();
@@ -224,7 +255,7 @@ fn expand(
 }
 
 /// The trains on the tracks of `ways` (all when empty) at `longitude`.
-fn on(rows: &[(i64, f64, f64, f64)], ways: &[i64], longitude: f64) -> f64 {
+fn on(rows: &[Row], ways: &[i64], longitude: f64) -> f64 {
     rows.iter()
         .filter(|(way, west, east, _)| {
             (ways.is_empty() || ways.contains(way)) && *west < longitude && longitude < *east
@@ -233,15 +264,9 @@ fn on(rows: &[(i64, f64, f64, f64)], ways: &[i64], longitude: f64) -> f64 {
         .sum()
 }
 
-/// The trains on every track at `longitude`.
-fn at(rows: &[(i64, f64, f64, f64)], longitude: f64) -> f64 {
-    on(rows, &[], longitude)
-}
-
-fn assert_conserved(tracks: &[Track], longitudes: &[f64]) {
-    let rows = allocated(tracks);
+fn assert_conserved(rows: &[Row], longitudes: &[f64]) {
     for &longitude in longitudes {
-        let trains = at(&rows, longitude);
+        let trains = on(rows, &[], longitude);
         assert!(
             (trains - 1.0).abs() < 1e-6,
             "{trains} trains at {longitude}: {rows:?}"
@@ -253,52 +278,52 @@ fn assert_conserved(tracks: &[Track], longitudes: &[f64]) {
 /// there, two ways before, where sharing it three ways all along left a third of it on no track.
 #[test]
 fn a_twin_beside_part_of_the_line_shares_only_that_part() {
-    assert_conserved(
-        &[
-            (1, 0.0, 0.10, 0.11),
-            (2, 5.6, 0.10, 0.11),
-            (3, -5.6, 0.106, 0.11),
-        ],
-        &[0.101, 0.104, 0.107, 0.109],
-    );
+    let rows = allocated(&[
+        straight(1, 0.0, 0.10, 0.11),
+        straight(2, 5.6, 0.10, 0.11),
+        straight(3, -5.6, 0.106, 0.11),
+    ]);
+    assert_conserved(&rows, &[0.101, 0.104, 0.107, 0.109]);
 }
 
-/// A twin mapped as two ways is one track: two ways each beside half the line took a third of
-/// the train each, and every point carried two thirds.
+/// A twin mapped as two ways, the second's first 3 m a way of its own, is one track: two ways
+/// beside half the line each took a third of the train each, and a way under 30 m was no twin
+/// and read its line's whole prior alone in its cross-section.
 #[test]
-fn a_twin_split_into_ways_is_one_track() {
-    assert_conserved(
-        &[
-            (1, 0.0, 0.10, 0.11),
-            (2, 5.6, 0.10, 0.105),
-            (4, 5.6, 0.105, 0.11),
-        ],
-        &[0.102, 0.108],
-    );
+fn a_twin_split_into_ways_and_slivers_is_one_track() {
+    let rows = allocated(&[
+        straight(1, 0.0, 0.10, 0.11),
+        straight(2, 5.6, 0.10, 0.105),
+        straight(4, 5.6, 0.105, 0.105027),
+        straight(5, 5.6, 0.105027, 0.11),
+    ]);
+    assert_conserved(&rows, &[0.102, 0.1050135, 0.108]);
+    assert!((on(&rows, &[4], 0.1050135) - 0.5).abs() < 1e-6, "{rows:?}");
 }
 
 /// A single track beside a double line all along is the line's third track: a third each.
 #[test]
 fn a_single_track_beside_a_double_line_takes_its_third() {
-    assert_conserved(
-        &[
-            (1, 0.0, 0.10, 0.11),
-            (2, 5.6, 0.10, 0.11),
-            (3, 11.2, 0.10, 0.11),
-        ],
-        &[0.102, 0.108],
-    );
+    let rows = allocated(&[
+        straight(1, 0.0, 0.10, 0.11),
+        straight(2, 5.6, 0.10, 0.11),
+        straight(3, 11.2, 0.10, 0.11),
+    ]);
+    assert_conserved(&rows, &[0.102, 0.108]);
 }
 
-/// A twin beside only the last fifth of the walked track, under a cross-section's share of its
-/// length: the walked track kept the whole train while the twin's cross-section gave it half,
-/// so that fifth carried one and a half trains.
+/// Twins beside only the walked track's last fifth, and beside 20 m of it: each shares the
+/// stretch it runs beside, where the walked track kept the whole train while the twin's own
+/// cross-section gave it half, and that stretch carried one and a half trains.
 #[test]
 fn a_short_twin_shares_the_stretch_it_runs_beside() {
-    assert_conserved(
-        &[(1, 0.0, 0.10, 0.11), (2, 5.6, 0.108, 0.11)],
-        &[0.103, 0.109],
-    );
+    let fifth = allocated(&[straight(1, 0.0, 0.10, 0.11), straight(2, 5.6, 0.108, 0.11)]);
+    assert_conserved(&fifth, &[0.103, 0.109]);
+    let twenty_metres = allocated(&[
+        straight(1, 0.0, 0.10, 0.11),
+        straight(2, 5.6, 0.10962, 0.1098),
+    ]);
+    assert_conserved(&twenty_metres, &[0.103, 0.10971]);
 }
 
 /// A track named only `Lehigh Line` beside one with ref `LEHL` and that name is the line's other
@@ -306,12 +331,10 @@ fn a_short_twin_shares_the_stretch_it_runs_beside() {
 #[test]
 fn a_name_only_twin_of_a_ref_and_name_track_is_the_lines() {
     let rows = allocated_tagged(
-        &[(1, 0.0, 0.10, 0.11), (2, 5.6, 0.10, 0.11)],
+        &[straight(1, 0.0, 0.10, 0.11), straight(2, 5.6, 0.10, 0.11)],
         &[("LEHL", "Lehigh Line", 0), ("", "Lehigh Line", 0)],
     );
-    for longitude in [0.102, 0.108] {
-        assert!((at(&rows, longitude) - 1.0).abs() < 1e-6, "{rows:?}");
-    }
+    assert_conserved(&rows, &[0.102, 0.108]);
 }
 
 /// A freight-only third track beside a double line takes no passenger train: the double line's
@@ -320,37 +343,68 @@ fn a_name_only_twin_of_a_ref_and_name_track_is_the_lines() {
 fn a_freight_only_track_takes_no_passenger_share() {
     let rows = allocated_tagged(
         &[
-            (1, 0.0, 0.10, 0.11),
-            (2, 5.6, 0.10, 0.11),
-            (3, 11.2, 0.10, 0.11),
+            straight(1, 0.0, 0.10, 0.11),
+            straight(2, 5.6, 0.10, 0.11),
+            straight(3, 11.2, 0.10, 0.11),
         ],
         &[("R", "", 0), ("R", "", 0), ("R", "", 2)],
     );
-    for longitude in [0.102, 0.108] {
-        assert!((at(&rows, longitude) - 1.0).abs() < 1e-6, "{rows:?}");
-        assert_eq!(on(&rows, &[3], longitude), 0.0, "{rows:?}");
+    assert_conserved(&rows, &[0.102, 0.108]);
+    assert_eq!(on(&rows, &[3], 0.105), 0.0, "{rows:?}");
+}
+
+/// A passing loop leaves the walked track at one switch and rejoins it at another: it shares the
+/// train wherever it runs abreast, its turnouts included, where a track meeting the walked one at
+/// a switch was no twin at all and its turnouts read the line's whole prior.
+#[test]
+fn a_passing_loop_shares_the_train_from_switch_to_switch() {
+    let rows = allocated(&[
+        (
+            1,
+            vec![(0.0, 0.10), (0.0, 0.102), (0.0, 0.108), (0.0, 0.11)],
+        ),
+        (
+            2,
+            vec![(0.0, 0.102), (5.6, 0.1025), (5.6, 0.1075), (0.0, 0.108)],
+        ),
+    ]);
+    assert_conserved(&rows, &[0.101, 0.1022, 0.1024, 0.105, 0.1077, 0.109]);
+}
+
+/// A third track 40 m beyond the second, beside the last 300 m, beyond the walked track's gate:
+/// the walked track and the second carry half each, where the third's cross-section reached both
+/// and took a third of their sum, 4/3 trains there.
+#[test]
+fn a_third_track_beyond_the_others_midpoints_creates_no_train() {
+    let rows = allocated(&[
+        straight(1, 0.0, 0.100, 0.109),
+        straight(2, 40.0, 0.100, 0.109),
+        straight(3, 80.0, 0.1063, 0.109),
+    ]);
+    assert_conserved(&rows, &[0.102, 0.107, 0.1085]);
+}
+
+/// The walked track bends 15 degrees at a vertex beside a straight twin 40 m off, toward it or
+/// away: both edges map the vertex to one point of the twin, where each edge's own projection
+/// stamped about 10 m of it twice (toward) or left 10 m unstamped (away).
+#[test]
+fn a_bend_shares_each_point_of_its_twin_once() {
+    for side in [40.0, -40.0] {
+        let rows = allocated(&[
+            (1, vec![(0.0, 0.100), (0.0, 0.105), (30.0, 0.106)]),
+            straight(2, side, 0.100, 0.106),
+        ]);
+        assert_conserved(&rows, &[0.1045, 0.10496, 0.10504, 0.1052]);
     }
 }
 
-/// A piece of a double line's track 3 m long between two of its claims, which neither covers,
-/// joins the line's other track: alone in its cross-section, a piece under 30 m read the line's
-/// whole prior, 80 trains on one track beside tracks carrying one.
+/// A track with ref `Coast` beside the walked track with ref `R1` named `Coast` is another line:
+/// the walked track keeps its train, where a ref matched the other's name and the two shared it.
 #[test]
-fn a_sliver_between_two_claims_joins_its_lines_cross_section() {
-    let tracks = [(1, 0.0, 0.10, 0.11), (2, 5.6, 0.10, 0.11)];
-    let tags = [("R", "", 0); 2];
-    let length = flat_dist(latitude(0.0), 0.10, latitude(0.0), 0.11);
-    let middle = 0.5 * length;
-    let intervals = HashMap::from([
-        (
-            (1, 0),
-            vec![
-                claim(1, 0.0, middle - 1.5, 1.0),
-                claim(1, middle + 1.5, length, 1.0),
-            ],
-        ),
-        ((2, 0), vec![claim(2, 0.0, length, 1.0)]),
-    ]);
-    let rows = expand(&tracks, &tags, &intervals);
-    assert!(on(&rows, &[1], 0.105) < 2.0, "{rows:?}");
+fn a_ref_is_never_matched_with_a_name() {
+    let rows = allocated_tagged(
+        &[straight(1, 0.0, 0.10, 0.11), straight(2, 5.6, 0.10, 0.11)],
+        &[("R1", "Coast", 0), ("Coast", "", 0)],
+    );
+    assert!((on(&rows, &[1], 0.105) - 1.0).abs() < 1e-6, "{rows:?}");
 }

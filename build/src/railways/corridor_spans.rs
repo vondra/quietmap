@@ -194,7 +194,7 @@ pub(super) fn build_spans(
                 return Vec::new();
             }
             let edge = &network.edges[i];
-            let radius = if edge.corridor.is_empty() {
+            let radius = if edge.corridor.is_empty() && edge.corridor_name.is_empty() {
                 TOKENLESS_LATERAL_M
             } else {
                 SAME_TOKEN_LATERAL_M

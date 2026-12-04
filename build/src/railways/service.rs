@@ -266,16 +266,18 @@ fn shared_among_tracks(
         let fraction =
             |metres: f64| (metres - walked.extent[0]) / (walked.extent[1] - walked.extent[0]);
         for piece in twins.share(edge, fraction(passage.from), fraction(passage.to)) {
-            extend_or_push(
-                &mut shared,
-                edge,
-                Passage {
-                    from: metres_on(walked, piece.from),
-                    to: metres_on(walked, piece.to),
-                    share: piece.share,
-                    ..passage
-                },
-            );
+            if piece.walked {
+                extend_or_push(
+                    &mut shared,
+                    edge,
+                    Passage {
+                        from: metres_on(walked, piece.from),
+                        to: metres_on(walked, piece.to),
+                        share: piece.share,
+                        ..passage
+                    },
+                );
+            }
             for stretch in piece.twins {
                 let twin = &network.edges[stretch.edge];
                 extend_or_push(
@@ -368,6 +370,7 @@ pub fn match_service(
         let run_count = runs.len();
         for (run_idx, run) in runs.into_iter().enumerate() {
             let walked = match matcher.walk(
+                twins,
                 run[0],
                 *run.last().unwrap(),
                 if shape.is_empty() { &[] } else { &run },
@@ -385,7 +388,7 @@ pub fn match_service(
                         run_idx,
                         run_count,
                     ) {
-                        matcher.walk(adj[0], *adj.last().unwrap(), &adj)
+                        matcher.walk(twins, adj[0], *adj.last().unwrap(), &adj)
                     } else {
                         Err("snap")
                     }
@@ -470,7 +473,7 @@ mod tests {
 
     /// Two tracks of one line 5.6 m apart, cut at different vertices, between a junction at each
     /// end: the trains walked on the nearer track run on the line, so each track carries half of
-    /// them over the stretch the walk took, and the junctions' single tracks carry them all.
+    /// them over the stretch the walk took, its turnout from either junction included.
     #[test]
     fn a_double_track_line_carries_its_trains_on_both_tracks() {
         let mut net = Network::default();
@@ -512,7 +515,7 @@ mod tests {
         track(&mut net, 8, 1, 6);
         net.index();
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net, &Default::default());
+        let mut twins = TwinTracks::new(&net);
         let stops = [
             mk_stop("x", [44.99999, 3.9995]),
             mk_stop("y", [44.99999, 4.0205]),
@@ -542,8 +545,7 @@ mod tests {
         let on_b = matched.passages.iter().filter(|p| p.way == 2).count();
         assert_eq!(on_b, 3);
         for passage in &matched.passages {
-            let expected = if passage.way <= 2 { 0.5 } else { 1.0 };
-            assert_eq!(passage.share, expected, "way {}", passage.way);
+            assert_eq!(passage.share, 0.5, "way {}", passage.way);
         }
     }
 
@@ -573,7 +575,7 @@ mod tests {
             });
         }
         net.index();
-        let yard = std::collections::HashSet::from([([100, 100], 3, 0)]);
+        net.yard_edges = std::collections::HashSet::from([1]);
         let stops = [
             mk_stop("x", [44.99999, 4.0005]),
             mk_stop("y", [44.99999, 4.0195]),
@@ -581,7 +583,7 @@ mod tests {
         let matched = match_service(
             &Routes::default(),
             &mut LegMatcher::new(&net),
-            &mut TwinTracks::new(&net, &yard),
+            &mut TwinTracks::new(&net),
             &stops,
             &[],
         );
@@ -613,7 +615,7 @@ mod tests {
         let pts = [[0.0, 0.0], [0.005, 0.005], [0.0, 0.010]];
         let net = straight_net(&pts);
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net, &Default::default());
+        let mut twins = TwinTracks::new(&net);
         let stops = [mk_stop("C", pts[2]), mk_stop("A", pts[0])];
         assert!(!geometry(&stops, &pts).is_empty());
         let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &pts);
@@ -631,7 +633,7 @@ mod tests {
         let pts = [[0.0, 0.0], [0.0, 0.004], [0.0, 0.008]];
         let net = straight_net(&pts);
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net, &Default::default());
+        let mut twins = TwinTracks::new(&net);
         // First stop lies 450 m north of track (> 300 m snap gate), second stop is on track.
         let stops = [mk_stop("off", [0.0041, 0.0005]), mk_stop("on", pts[2])];
         let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &pts);

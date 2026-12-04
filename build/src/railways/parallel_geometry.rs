@@ -15,9 +15,6 @@ pub(super) const MIN_OVERLAP_FRACTION: f64 = 0.3;
 const TOKENLESS_HEADING_DEG: f64 = 10.0;
 const SAME_TOKEN_LATERAL_M: f64 = 50.0;
 const SAME_TOKEN_HEADING_DEG: f64 = 20.0;
-/// The widest gate of a line's tracks, laterally and in heading: two tracks this near and this
-/// aligned run together, whatever their names.
-pub(super) const RUNNING_TOGETHER: (f64, f64) = (SAME_TOKEN_LATERAL_M, SAME_TOKEN_HEADING_DEG);
 
 pub(super) struct Track {
     start: [f64; 2],
@@ -72,18 +69,12 @@ fn abreast_distance_m(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> Option
         .then(|| (point[0] - start[0] - t * dx).hypot(point[1] - start[1] - t * dy))
 }
 
-/// A track's line tokens from its tags: its ref, or its name without one, and its name beside a
-/// different ref, so that a track tagged only with that name still pairs with it (`LEHL` and
-/// `Lehigh Line`).
+/// A track's line tokens from its tags: its ref and its name, the name dropped where it repeats
+/// the ref.
 pub(crate) fn line_tokens(reference: &str, name: &str) -> (String, String) {
     let (reference, name) = (reference.trim(), name.trim());
-    if reference.is_empty() {
-        (name.to_owned(), String::new())
-    } else if name.is_empty() || name == reference {
-        (reference.to_owned(), String::new())
-    } else {
-        (reference.to_owned(), name.to_owned())
-    }
+    let name = if name == reference { "" } else { name };
+    (reference.to_owned(), name.to_owned())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -93,18 +84,29 @@ pub(super) enum TokenRel {
     Conflict,
 }
 
-/// How the lines of two tracks relate by their tokens (`line_tokens`): the same line by ref or
-/// name, a ref's name matching the other's lone name included; either without a token; or two
-/// lines. One check for snaps, twins, cross-sections and corridor runs.
-pub(super) fn line_relation(a: (&str, &str), b: (&str, &str)) -> TokenRel {
-    let ((a, a_name), (b, b_name)) = (a, b);
-    if a.is_empty() || b.is_empty() {
+/// How the lines of two tracks relate by their tokens (`line_tokens`): by their refs where both
+/// carry one, else by their names where both carry one (a track named `Lehigh Line` without a ref
+/// is the line with ref `LEHL` and that name); tokenless where either carries neither; two lines
+/// otherwise. A ref is never compared with a name: a track with ref `R1` named `Coast` is not the
+/// line whose ref is `Coast` (review of 2026-12-04). One check for snaps, twins, cross-sections
+/// and corridor runs.
+pub(super) fn line_relation(
+    (a_ref, a_name): (&str, &str),
+    (b_ref, b_name): (&str, &str),
+) -> TokenRel {
+    let compare = |a: &str, b: &str| {
+        if a == b {
+            TokenRel::Same
+        } else {
+            TokenRel::Conflict
+        }
+    };
+    if !a_ref.is_empty() && !b_ref.is_empty() {
+        compare(a_ref, b_ref)
+    } else if !a_name.is_empty() && !b_name.is_empty() {
+        compare(a_name, b_name)
+    } else if (a_ref.is_empty() && a_name.is_empty()) || (b_ref.is_empty() && b_name.is_empty()) {
         TokenRel::Tokenless
-    } else if a == b
-        || (!a_name.is_empty() && b_name.is_empty() && a_name == b)
-        || (!b_name.is_empty() && a_name.is_empty() && b_name == a)
-    {
-        TokenRel::Same
     } else {
         TokenRel::Conflict
     }
@@ -196,10 +198,11 @@ fn way_overlap_m(
 }
 
 /// The shortest run another way must share beside a track of `span_m` metres to stand in its
-/// cross-section: 30 m or 0.3 of the span, whichever is greater, but never more than the whole
-/// span, so a piece shorter than 30 m between two cuts joins the tracks it lies beside.
+/// cross-section: 30 m or 0.3 of the span, whichever is greater. A walked train's shares come from
+/// the corridor partition (`twin_tracks`), whatever a piece's length, so a short piece needs no
+/// cross-section of its own to carry them.
 fn shortest_shared_run_m(span_m: f64) -> f64 {
-    MIN_OVERLAP_M.max(MIN_OVERLAP_FRACTION * span_m).min(span_m)
+    MIN_OVERLAP_M.max(MIN_OVERLAP_FRACTION * span_m)
 }
 
 pub(super) fn cross_sections(rows: &[Expanded], tracks: &[Option<Track>]) -> Vec<Vec<usize>> {

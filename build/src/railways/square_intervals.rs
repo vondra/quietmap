@@ -23,13 +23,25 @@ pub struct Interval {
     pub resolved_section: Option<Box<RowTraffic>>,
 }
 impl Interval {
-    /// The claim of one track carrying `share` of its observation's trains (`twin_tracks`).
+    /// The claim of one track carrying `share` of its observation's passenger trains by the
+    /// corridor partition (`twin_tracks`), marked as the track's own count. The partition shares
+    /// passenger trains alone, so the claim is no evidence of freight (`freight_alone`).
     pub fn shared(mut self, share: f64) -> Self {
+        self.matching |= super::encode::MATCHING_SHARED_BY_TRACKS;
         self.passenger *= share;
-        self.freight *= share;
-        for estimate in &mut self.missing_calendar_estimate {
-            *estimate *= share;
-        }
+        self.missing_calendar_estimate[0] *= share;
+        self.freight = 0.0;
+        self.missing_calendar_estimate[1] = 0.0;
+        self.freight_status = super::merge::STATUS_UNKNOWN;
+        self
+    }
+
+    /// The claim of the track an observation was walked on with its freight trains alone: they
+    /// stay on it, for its cross-section to share among the tracks freight may take.
+    pub fn freight_alone(mut self) -> Self {
+        self.passenger = 0.0;
+        self.missing_calendar_estimate[0] = 0.0;
+        self.passenger_status = super::merge::STATUS_UNKNOWN;
         self
     }
 }

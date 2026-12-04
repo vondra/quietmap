@@ -2,7 +2,9 @@
 use super::runs::{RunRow, length_weighted_median, run_groups};
 use super::tent::Tier;
 use crate::dev4::{Table, z30_corner_mercator_m};
-use crate::railways::encode::{MATCHING_GLOBAL_SECTION, MATCHING_PASSENGER_ROUTE};
+use crate::railways::encode::{
+    MATCHING_GLOBAL_SECTION, MATCHING_PASSENGER_ROUTE, MATCHING_SHARED_BY_TRACKS,
+};
 use crate::railways::merge::STATUS_ESTIMATED;
 use crate::source_tables::{SourceTables, TrainScales};
 use arrow_array::cast::AsArray;
@@ -77,6 +79,7 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
     let mut rows = Vec::new();
     let mut trains = Vec::new();
     let mut traffic_modes = Vec::new();
+    let mut shared_passengers = Vec::new();
     for batch in &table.batches {
         let i32s = |name| column(batch, name).map(|a| a.as_primitive::<Int32Type>());
         let f64s = |name| column(batch, name).map(|a| a.as_primitive::<Float64Type>());
@@ -128,6 +131,7 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
             });
             trains.push(row_trains);
             traffic_modes.push(traffic_mode.value(row));
+            shared_passengers.push(passenger_matching.value(row) & MATCHING_SHARED_BY_TRACKS != 0);
         }
     }
     if takes_freight.len() != trains.len() {
@@ -177,6 +181,17 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
                 on_passenger_route: trains[index].on_passenger_route,
                 ..median_trains
             };
+            // Passengers the corridor partition shared among a line's tracks stay each row's own,
+            // nor does a row take them from the run's median: the median put a half back over a
+            // run that a third track beside its end divided into halves and thirds, and a
+            // passenger train onto a freight-only continuation (review of 2026-12-04).
+            if shared_passengers[index] || shared_passengers[median] || traffic_modes[index] == 2 {
+                let own = trains[index];
+                row_trains.passenger = own.passenger;
+                row_trains.missing_calendar_estimate[0] = own.missing_calendar_estimate[0];
+                row_trains.status[0] = own.status[0];
+                row_trains.source[0] = own.source[0];
+            }
             if !takes_freight[index] && GUESSED_TRAIN_SOURCES.contains(&row_trains.source[1]) {
                 clear_guessed_freight(&mut row_trains);
             } else if takes_freight[index]

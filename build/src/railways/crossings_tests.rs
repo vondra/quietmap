@@ -1595,15 +1595,8 @@ fn lirr_close_twins_and_lehigh_ref_name_match_pair_cleanly() {
     lehigh.nodes.push(meters_to_latlon(lat, lon, 4.5, 80.0));
     add_edge_named(&mut lehigh, [c0, c1], 150705682, 0, sq, [0.0, 80.0], "LEHL");
     lehigh.edges[0].corridor_name = "Lehigh Line".into();
-    add_edge_named(
-        &mut lehigh,
-        [d0, d1],
-        150705659,
-        0,
-        sq,
-        [0.0, 80.0],
-        "Lehigh Line",
-    );
+    add_edge_named(&mut lehigh, [d0, d1], 150705659, 0, sq, [0.0, 80.0], "");
+    lehigh.edges[1].corridor_name = "Lehigh Line".into();
     lehigh.index();
     let mut lh_claims = Claims::new();
     lh_claims
@@ -2838,7 +2831,7 @@ fn final_review_allocator_and_corridor_regressions() {
         let mut net = Network::default();
         let specs = [
             (ids[0], 0.0, "R1", "Main"),
-            (ids[1], 5.0, "Main", ""),
+            (ids[1], 5.0, "", "Main"),
             (ids[2], 10.0, "R2", "Main"),
         ];
         for (way, x, corr, corr_name) in specs {

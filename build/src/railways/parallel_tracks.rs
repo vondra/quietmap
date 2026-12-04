@@ -1,5 +1,5 @@
 //! Allocate category evidence once per corridor and share it among its tracks.
-use super::encode::Expanded;
+use super::encode::{Expanded, MATCHING_SHARED_BY_TRACKS};
 use super::merge::{CategoryFlow, RowTraffic, STATUS_ESTIMATED, STATUS_KNOWN, STATUS_UNKNOWN};
 use super::model::RailModel;
 use super::parallel_geometry::{cross_sections, project_tracks};
@@ -142,12 +142,36 @@ fn track_share(
         }
     }
     let winner = scope_winner(model, own_iso, members, domestic, line_ranked, category);
-    // A line's own timetable is the sum of its tracks' claims however few of them carry one: a
-    // routed train is shared among the twin tracks found beside its route (`twin_tracks`), and a
-    // track found there no longer, at a section's end or by the cross-section's wider gates, is
-    // still one of the line's. The class prior is for a line no timetable of its country reaches
-    // (the Paris to Marseille line's 40 trains a day at Livron read the prior of 80 while one of
-    // its two tracks carried them; France audit 2026-12-02).
+    // A count the corridor partition shared among the line's tracks (`twin_tracks`) is each
+    // track's own: summing the section and dividing it again counted a train twice where one row's
+    // section reached a track whose own did not (a third track beyond the others' midpoints, a
+    // piece under 30 m beside a long one; review of 2026-12-04). A track of the section that took
+    // no share is not one of the line's there, and none of its trains.
+    if winner != 0 && !is_freight {
+        let shared = |member: usize| {
+            let flow = category(&domestic[member]);
+            flow.status != STATUS_UNKNOWN
+                && flow.source_id == winner
+                && flow.matching & MATCHING_SHARED_BY_TRACKS != 0
+        };
+        if members.iter().any(|&member| shared(member)) {
+            return if shared(own) {
+                scope_value(model, &[own], domestic, winner, category)
+            } else {
+                CategoryFlow {
+                    periods: [0.0; 3],
+                    missing_calendar_estimate: [0.0; 3],
+                    status: STATUS_ESTIMATED,
+                    source_id: 0,
+                    matching: 0,
+                    stop: 0,
+                }
+            };
+        }
+    }
+    // The class prior is for a line no timetable of its country reaches (the Paris to Marseille
+    // line's 40 trains a day at Livron read the prior of 80 while one of its two tracks carried
+    // them; France audit 2026-12-02).
     let (line, from_prior) = if winner != 0 {
         (
             scope_value(model, members, domestic, winner, category),

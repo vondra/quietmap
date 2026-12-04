@@ -17,6 +17,10 @@ pub(crate) const MATCHING_GLOBAL_SECTION: u8 = 8;
 /// Bit set on emitted `passenger_matching` for rows of a line a passenger train route of the map
 /// runs on: the sources keep the class default of such a row's guessed passenger trains.
 pub(crate) const MATCHING_PASSENGER_ROUTE: u8 = 16;
+/// Bit set on a claim, and on emitted `passenger_matching`, whose trains the corridor partition
+/// (`twin_tracks`) shared among its line's tracks: each track's count is its own, which neither a
+/// cross-section nor a run median spreads again.
+pub(crate) const MATCHING_SHARED_BY_TRACKS: u8 = 32;
 const DROPPED: &[&str] = &["source_id"];
 const TRAFFIC: &[&str] = &[
     "trains_passenger_day",
@@ -47,7 +51,7 @@ pub(crate) struct Expanded {
     pub prior: super::merge::RowTraffic,
     pub osm_id: i64,
     pub corridor: String,
-    /// The name beside a different ref (`parallel_geometry::line_tokens`).
+    /// The name, empty where it repeats the ref (`parallel_geometry::line_tokens`).
     pub corridor_name: String,
     pub rail_type: u8,
     pub usage: u8,
