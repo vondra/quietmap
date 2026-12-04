@@ -17,6 +17,7 @@ pub struct Options<'a> {
     pub excluded_names: &'a [String],
     pub excluded_agency_names: &'a [String],
     pub excluded_trip_id_fields: &'a [String],
+    pub excluded_stop_id_prefixes: &'a [String],
     pub ignore_feed_window: bool,
     pub fallback_vintage: Option<&'a str>,
     #[cfg(test)]
@@ -75,6 +76,22 @@ pub fn convert(
     if routes.is_empty() {
         return Ok(Vec::new());
     }
+    // A publisher may also mark its coaches only by their stop points (SNCF's 2024 feeds:
+    // `StopPoint:OCECar ...`; no trip mixes a coach's stop with a train's).
+    let mut coach_trips = HashSet::new();
+    if !options.excluded_stop_id_prefixes.is_empty() {
+        read_rows(&directory.join("stop_times.txt"), |row| {
+            let stop = field(row, "stop_id");
+            if options
+                .excluded_stop_id_prefixes
+                .iter()
+                .any(|prefix| stop.starts_with(prefix.as_str()))
+            {
+                coach_trips.insert(field(row, "trip_id").to_string());
+            }
+            Ok(())
+        })?;
+    }
     let mut trips = HashMap::new();
     let mut services = HashSet::new();
     read_rows(&directory.join("trips.txt"), |row| {
@@ -84,12 +101,14 @@ pub fn convert(
         let id = field(row, "trip_id").to_string();
         // A publisher may file its coaches under its train routes and mark them only in the trip id
         // (SNCF: the mode field `CTE`); such a trip, and a calendar only it uses, stay out.
-        if id.split(':').any(|id_field| {
-            options
-                .excluded_trip_id_fields
-                .iter()
-                .any(|excluded| excluded == id_field)
-        }) {
+        if coach_trips.contains(&id)
+            || id.split(':').any(|id_field| {
+                options
+                    .excluded_trip_id_fields
+                    .iter()
+                    .any(|excluded| excluded == id_field)
+            })
+        {
             return Ok(());
         }
         let service = field(row, "service_id").to_string();

@@ -173,6 +173,7 @@ fn convert_object(
             excluded_route_names,
             excluded_agency_names,
             excluded_trip_id_fields,
+            excluded_stop_id_prefixes,
             ignore_feed_window,
             ..
         } => {
@@ -204,6 +205,7 @@ fn convert_object(
                     excluded_names: excluded_route_names,
                     excluded_agency_names,
                     excluded_trip_id_fields,
+                    excluded_stop_id_prefixes,
                     ignore_feed_window: *ignore_feed_window,
                     fallback_vintage: fallback_label.as_deref(),
                 };

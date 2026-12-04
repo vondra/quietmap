@@ -14292,6 +14292,9 @@
           405
         ],
         "excluded_route_names": [],
+        "excluded_stop_id_prefixes": [
+          "StopPoint:OCECar"
+        ],
         "ignore_feed_window": false
       },
       {

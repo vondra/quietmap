@@ -33,6 +33,8 @@ pub enum RailObject {
         excluded_agency_names: Vec<String>,
         #[serde(default)]
         excluded_trip_id_fields: Vec<String>,
+        #[serde(default)]
+        excluded_stop_id_prefixes: Vec<String>,
     },
     FraCrossings {
         input: String,
