@@ -178,6 +178,8 @@ impl RailPlan {
                 directories,
                 rail_route_types,
                 tram_route_types,
+                excluded_trip_id_fields,
+                excluded_stop_id_prefixes,
                 ..
             } = object
             {
@@ -190,6 +192,14 @@ impl RailPlan {
                         .any(|kind| tram_route_types.contains(kind))
                 {
                     return Err(format!("{id}: invalid GTFS identity or route families"));
+                }
+                // An empty field or prefix would match every trip.
+                if excluded_trip_id_fields
+                    .iter()
+                    .chain(excluded_stop_id_prefixes)
+                    .any(String::is_empty)
+                {
+                    return Err(format!("{id}: empty trip exclusion"));
                 }
                 for directory in directories {
                     if directory.is_empty()

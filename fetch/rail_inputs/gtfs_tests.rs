@@ -301,7 +301,7 @@ fn coaches_filed_under_train_routes_are_not_counted_as_trains() {
 
 /// SNCF's 2024 national timetable marks its TER coaches only by their stop points (`StopPoint:OCECar
 /// ...`), some under train routes: the recipe's excluded stop prefix leaves such a trip out, and the
-/// calendar only it uses.
+/// calendar only it uses; a train with one such alias among its stops stays.
 #[test]
 fn coaches_marked_only_by_their_stops_are_not_counted_as_trains() {
     let manifest: serde_json::Value =
@@ -320,7 +320,7 @@ fn coaches_marked_only_by_their_stops_are_not_counted_as_trains() {
         ("routes.txt", "route_id,route_type\na,2\n"),
         (
             "trips.txt",
-            "route_id,service_id,trip_id\na,trains,OCESN1F1:2024\na,coaches,OCESN2R2:2024\n",
+            "route_id,service_id,trip_id\na,trains,OCESN1F1:2024\na,coaches,OCESN2R2:2024\na,trains,OCESN3F3:2024\n",
         ),
         (
             "calendar_dates.txt",
@@ -332,7 +332,7 @@ fn coaches_marked_only_by_their_stops_are_not_counted_as_trains() {
         ),
         (
             "stop_times.txt",
-            "trip_id,stop_id,stop_sequence\nOCESN1F1:2024,StopPoint:OCETrain TER-87000001,1\nOCESN1F1:2024,StopPoint:OCETrain TER-87000002,2\nOCESN2R2:2024,StopPoint:OCECar TER-87000001,1\nOCESN2R2:2024,StopPoint:OCECar TER-87000002,2\n",
+            "trip_id,stop_id,stop_sequence\nOCESN1F1:2024,StopPoint:OCETrain TER-87000001,1\nOCESN1F1:2024,StopPoint:OCETrain TER-87000002,2\nOCESN2R2:2024,StopPoint:OCECar TER-87000001,1\nOCESN2R2:2024,StopPoint:OCECar TER-87000002,2\nOCESN3F3:2024,StopPoint:OCETrain TER-87000001,1\nOCESN3F3:2024,StopPoint:OCECar TER-87000002,2\n",
         ),
     ] {
         std::fs::write(directory.path().join(name), text).unwrap();
@@ -354,8 +354,9 @@ fn coaches_marked_only_by_their_stops_are_not_counted_as_trains() {
     let start = super::super::calendar::compact_date("20240101").unwrap();
     let end = super::super::calendar::compact_date("20240103").unwrap();
     let rows = super::convert(directory.path(), &options, start, end).unwrap();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].id, "fixture/OCESN1F1:2024");
+    let mut ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["fixture/OCESN1F1:2024", "fixture/OCESN3F3:2024"]);
     assert_eq!(rows[0].coverage.covered_days(), 1);
 }
 
