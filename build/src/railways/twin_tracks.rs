@@ -74,19 +74,17 @@ fn metres(origin: [f64; 2], point: [f64; 2]) -> [f64; 2] {
     ]
 }
 
-/// Where a parallel `other` edge runs abreast of `track` as the same line's twin, by the gates
-/// that build a cross-section's tracks (`parallel_geometry`): the same kind and use, not meeting
-/// it, the same line by its tokens (or neither with one, nearer and straighter), and within the
-/// lateral limit along the whole stretch, which is where the two straight edges stay that close.
-/// A track mapped freight-only carries no passenger train.
-fn abreast(track: &Edge, edge: usize, other: &Edge) -> Option<Twin> {
+/// Where a parallel `other` edge runs abreast of `track` as the same line, as fractions of
+/// `track`, with where `other`'s ends project onto it: by the gates that build a cross-section's
+/// tracks (`parallel_geometry`), the same kind and use, the same line by its tokens (or neither
+/// with one, nearer and straighter), within the lateral limit along the whole stretch, which is
+/// where the two straight edges stay that close, for at least 30 m.
+pub(super) fn beside(track: &Edge, other: &Edge) -> Option<([f64; 2], [f64; 2])> {
     if other.way == track.way
         || track.traversal_only
         || other.traversal_only
-        || !carries_passengers(other.traffic_mode)
         || other.rail_type != track.rail_type
         || usage_family(other.usage) != usage_family(track.usage)
-        || track.nodes.iter().any(|node| other.nodes.contains(node))
     {
         return None;
     }
@@ -129,11 +127,24 @@ fn abreast(track: &Edge, edge: usize, other: &Edge) -> Option<Twin> {
     } else if offsets[0].abs() >= lateral_limit {
         return None;
     }
-    (to - from >= MIN_OVERLAP_M).then_some(Twin {
+    (to - from >= MIN_OVERLAP_M)
+        .then_some(([from / length, to / length], ends.map(|end| end / length)))
+}
+
+/// A twin of `track` (`beside`) that may carry a share of its passengers: not meeting it (a
+/// turnout's track), and not mapped freight-only, where no passenger train runs.
+fn abreast(track: &Edge, edge: usize, other: &Edge) -> Option<Twin> {
+    if !carries_passengers(other.traffic_mode)
+        || track.nodes.iter().any(|node| other.nodes.contains(node))
+    {
+        return None;
+    }
+    let (abreast, ends) = beside(track, other)?;
+    Some(Twin {
         edge,
         way: other.way,
-        abreast: [from / length, to / length],
-        ends: ends.map(|end| end / length),
+        abreast,
+        ends,
     })
 }
 

@@ -20,6 +20,9 @@ struct Snap {
     distance: f64,
 }
 
+/// A trip's shape keeps its legs to the tracks whose middles lie within this distance of it.
+const SHAPE_CORRIDOR_M: f64 = 250.0;
+
 fn for_each_snap(
     network: &Network,
     point: [f64; 2],
@@ -44,11 +47,12 @@ fn for_each_snap(
 
 /// Each component's tracks at a stop: its nearest edge, then every other track of the same line
 /// passing abreast of the stop, as far beyond the nearest and as near its heading as a
-/// cross-section's tracks may lie, nearer first. A train stopping there may use any of its line's tracks; held to the
-/// nearest, a leg between stops nearest to different tracks of a double line was walked to a
-/// crossover and back (SNCF's Montceau-les-Mines to Blanzy, 3.4 km, over 25 km through
-/// Montchanin; France round 2026-12-03). Another line's tracks beside it are not the train's
-/// (Melbourne's Frankston trains walked on the Pakenham line's tracks; world count 2026-12-03).
+/// cross-section's tracks may lie, nearer first. A train stopping there may use any of its line's
+/// tracks; held to the nearest, a leg between stops nearest to different tracks of a double line
+/// was walked to a crossover and back (SNCF's Montceau-les-Mines to Blanzy, 3.4 km, over 25 km
+/// through Montchanin; France round 2026-12-03). Another line's tracks beside it are not the
+/// train's (Melbourne's Frankston trains walked on the Pakenham line's tracks; world count
+/// 2026-12-03).
 fn snaps(
     network: &Network,
     point: [f64; 2],
@@ -139,8 +143,9 @@ fn visit(network: &Network, edge: usize, from: f64, to: f64) -> Visit {
 }
 
 pub(super) fn has_corridor_snap(network: &Network, point: [f64; 2], shape: &[[f64; 2]]) -> bool {
-    let corridor =
-        |edge: &Edge| shape.is_empty() || distance_to_line(edge.midpoint(), shape) <= 250.0;
+    let corridor = |edge: &Edge| {
+        shape.is_empty() || distance_to_line(edge.midpoint(), shape) <= SHAPE_CORRIDOR_M
+    };
     network.nearby(point, 300.0).into_iter().any(|index| {
         let edge = &network.edges[index];
         corridor(edge) && project(point, edge.points[0], edge.points[1]).0 <= 300.0
@@ -271,9 +276,36 @@ fn corridor_fallback_pair(
     best.map(|(s, e, _)| (s, e))
 }
 
+/// A visit's parts on the stretches of its edge in `covered` (fractions, ascending), in the
+/// visit's direction.
+fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
+    let (low, high) = (visit.from.min(visit.to), visit.from.max(visit.to));
+    let mut parts: Vec<Visit> = covered
+        .iter()
+        .filter_map(|&[a, b]| {
+            let (from, to) = (a.max(low), b.min(high));
+            (to > from).then_some(if visit.from <= visit.to {
+                Visit { from, to, ..visit }
+            } else {
+                Visit {
+                    from: to,
+                    to: from,
+                    ..visit
+                }
+            })
+        })
+        .collect();
+    if visit.from > visit.to {
+        parts.reverse();
+    }
+    parts
+}
+
 /// The shortest walk from one of a stop's tracks to one of the next stop's: one search from every
 /// end of the start tracks to every end of the end tracks, each end at its distance from its stop
-/// (off the track, then along it).
+/// (off the track, then along it). Without a shape, a second route nearly as short leaves the
+/// train only the stretches both run together; the detour bound then holds what is kept, so a
+/// tail one route alone takes cannot refuse the trunk both share.
 fn shortest_between(
     network: &Network,
     search: &mut Search,
@@ -282,6 +314,9 @@ fn shortest_between(
     corridor: &impl Fn(&Edge) -> bool,
     detour_bound: f64,
 ) -> Result<Vec<Visit>, &'static str> {
+    // Two stops on one edge: the train runs the stretch between them, which no junction
+    // interrupts, even on a loop a shape draws beyond the edge's end; a search between the edge's
+    // ends could only add a reversal at one of them, on the loop's side or the other.
     if let Some((start, end)) = starts
         .iter()
         .flat_map(|start| ends.iter().map(move |end| (start, end)))
@@ -318,15 +353,7 @@ fn shortest_between(
     };
     let (u, v) = (sources[source].0, targets[target].0);
     let (start, end) = (starts[source / 2], ends[target / 2]);
-    if approach(&start, u) + path.length + approach(&end, v) > detour_bound {
-        return Err("detour");
-    }
     let (first, last) = (&network.edges[start.edge], &network.edges[end.edge]);
-    let alternative = if shape.is_empty() {
-        search.alternative(network, u, v, &path, &allowed)
-    } else {
-        None
-    };
     let mut visits = Vec::new();
     let mut node = u;
     for &index in &path.edges {
@@ -344,25 +371,25 @@ fn shortest_between(
             edge.nodes[0]
         };
     }
+    // The second route is searched between the same end nodes, so each stop's approach to them
+    // lies on both routes and is kept whole.
+    let mut approaches = [None, None];
     let from_parameter = if u == first.nodes[0] { 0.0 } else { 1.0 };
     if visits.first().is_some_and(|row| row.edge == start.edge) {
         visits[0].from = start.fraction;
     } else {
-        visits.insert(
-            0,
-            Visit {
-                edge: start.edge,
-                to_node: u,
-                from: start.fraction,
-                to: from_parameter,
-            },
-        );
+        approaches[0] = Some(Visit {
+            edge: start.edge,
+            to_node: u,
+            from: start.fraction,
+            to: from_parameter,
+        });
     }
     let to_parameter = if v == last.nodes[0] { 0.0 } else { 1.0 };
     if visits.last().is_some_and(|row| row.edge == end.edge) {
         visits.last_mut().unwrap().to = end.fraction;
     } else {
-        visits.push(Visit {
+        approaches[1] = Some(Visit {
             edge: end.edge,
             to_node: if v == last.nodes[0] {
                 last.nodes[1]
@@ -376,11 +403,28 @@ fn shortest_between(
     // A second route nearly as short that parts from this one leaves the train's way unknown
     // where they part, not where they run together (SNCF's Lyon to Paris was refused over all
     // its 425 km, 336 of them on the high-speed line both routes take; France round 2026-12-03).
-    if let Some(alternative) = alternative {
+    if shape.is_empty()
+        && let Some(alternative) = search.alternative(network, u, v, &path, &allowed)
+    {
         let shared = shared_stretches(network, &path, &alternative);
-        visits.retain(|visit| {
-            visit.edge == start.edge || visit.edge == end.edge || shared.contains(&visit.edge)
-        });
+        visits = visits
+            .into_iter()
+            .flat_map(|visit| {
+                covered_parts(visit, shared.get(&visit.edge).map_or(&[], Vec::as_slice))
+            })
+            .collect();
+    }
+    let visits: Vec<Visit> = approaches[0]
+        .into_iter()
+        .chain(visits)
+        .chain(approaches[1])
+        .collect();
+    let kept: f64 = visits
+        .iter()
+        .map(|visit| (visit.to - visit.from).abs() * network.edges[visit.edge].length)
+        .sum();
+    if kept > detour_bound {
+        return Err("detour");
     }
     Ok(visits)
 }
@@ -392,8 +436,9 @@ pub fn walk(
     to: [f64; 2],
     shape: &[[f64; 2]],
 ) -> Result<Vec<Visit>, &'static str> {
-    let corridor =
-        |edge: &Edge| shape.is_empty() || distance_to_line(edge.midpoint(), shape) <= 250.0;
+    let corridor = |edge: &Edge| {
+        shape.is_empty() || distance_to_line(edge.midpoint(), shape) <= SHAPE_CORRIDOR_M
+    };
     let starts = snaps(network, from, &corridor);
     let ends = snaps(network, to, &corridor);
     if starts.is_empty() || ends.is_empty() {
@@ -630,6 +675,98 @@ mod tests {
             .map(|visit| net.edges[visit.edge].way)
             .collect();
         assert_eq!(ways, [10, 11, 12, 13, 14, 15, 50]);
+    }
+
+    /// Two mirrored routes between two stations whose middle edges cross in an X at 51 degrees:
+    /// the train takes one or the other, so neither middle edge is its, where an edge whose middle
+    /// lay within 50 m of the other route was kept whole.
+    #[test]
+    fn an_ambiguous_leg_keeps_no_edge_that_only_crosses_the_other_route() {
+        let mut net = Network::default();
+        net.nodes = vec![
+            [45.0, 3.999],   // 0: the first station's track
+            [45.0, 4.0],     // 1: where the routes part
+            [45.003, 4.008], // 2
+            [44.997, 4.012], // 3
+            [44.997, 4.008], // 4
+            [45.003, 4.012], // 5
+            [45.0, 4.02],    // 6: where they meet
+            [45.0, 4.021],   // 7: the second station's track
+        ];
+        for (way, a, b) in [
+            (1, 0, 1),
+            (2, 1, 2),
+            (3, 2, 3),
+            (4, 3, 6),
+            (5, 1, 4),
+            (6, 4, 5),
+            (7, 5, 6),
+            (8, 6, 7),
+        ] {
+            push_edge(&mut net, a, b, way, 0);
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(
+            &net,
+            &mut search,
+            [44.99999, 3.9995],
+            [44.99999, 4.0205],
+            &[],
+        )
+        .expect("the stations' tracks");
+        let ways: Vec<i64> = visits
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert_eq!(ways, [1, 8]);
+    }
+
+    /// A leg 10 km long whose two near-equal routes share a 19.7 km trunk and part over the last
+    /// 11 km: the leg keeps the trunk, within its 27 km bound, though either whole route passes
+    /// the bound, where the tail one route alone takes refused the trunk with it.
+    #[test]
+    fn a_tail_one_route_alone_takes_does_not_refuse_the_trunk_both_share() {
+        let mut net = Network::default();
+        net.nodes = vec![
+            [0.0, -0.009], // 0: the first station's track
+            [0.0, 0.0],    // 1: the trunk's start
+            [0.05, 0.17],  // 2: the trunk's end, where the routes part
+            [0.015, 0.14], // 3: the first route's tail
+            [0.012, 0.11], // 4
+            [0.04, 0.13],  // 5: the second route's tail
+            [0.02, 0.10],  // 6
+            [0.0, 0.0898], // 7: where they meet
+            [0.0, 0.0988], // 8: the second station's track
+        ];
+        for (way, a, b) in [
+            (1, 0, 1),
+            (2, 1, 2),
+            (3, 2, 3),
+            (4, 3, 4),
+            (5, 4, 7),
+            (6, 2, 5),
+            (7, 5, 6),
+            (8, 6, 7),
+            (9, 7, 8),
+        ] {
+            push_edge(&mut net, a, b, way, 0);
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(
+            &net,
+            &mut search,
+            [0.00001, -0.0005],
+            [0.00001, 0.0903],
+            &[],
+        )
+        .expect("the trunk both routes share");
+        let ways: Vec<i64> = visits
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert_eq!(ways, [1, 2, 9]);
     }
 
     #[test]
