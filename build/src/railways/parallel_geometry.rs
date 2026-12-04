@@ -195,11 +195,13 @@ fn way_overlap_m(
 }
 
 /// The shortest run another way must share beside a track of `span_m` metres to stand in its
-/// cross-section: 30 m or 0.3 of the span, whichever is greater. A walked train's shares come from
-/// the corridor partition (`twin_tracks`), whatever a piece's length, so a short piece needs no
-/// cross-section of its own to carry them.
+/// cross-section: 30 m or 0.3 of the span, whichever is greater, but never more than the whole
+/// span, so a piece shorter than 30 m joins the tracks it lies beside. Alone, it read its line's
+/// whole prior on one track (a double line's short pieces at twice the prior over 258 km in Japan,
+/// China and Korea without the join; review round of 2026-12-04); a walked train's shares come
+/// from the corridor partition whatever the sections.
 fn shortest_shared_run_m(span_m: f64) -> f64 {
-    MIN_OVERLAP_M.max(MIN_OVERLAP_FRACTION * span_m)
+    MIN_OVERLAP_M.max(MIN_OVERLAP_FRACTION * span_m).min(span_m)
 }
 
 pub(super) fn cross_sections(rows: &[Expanded], tracks: &[Option<Track>]) -> Vec<Vec<usize>> {

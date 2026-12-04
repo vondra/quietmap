@@ -420,3 +420,31 @@ fn a_ref_is_never_matched_with_a_name() {
     );
     assert!((on(&rows, &[1], 0.105) - 1.0).abs() < 1e-6, "{rows:?}");
 }
+
+/// A double line without a timetable, one track cut into a 3 m piece between two long ones: every
+/// piece carries half the line's prior, where a piece under 30 m stood alone in its cross-section
+/// and read the whole of it, 80 trains on one track beside 40.
+#[test]
+fn a_short_piece_of_a_line_without_a_timetable_shares_its_prior() {
+    let middle = 0.105;
+    let piece = 0.000027;
+    let rows = expand(
+        &[
+            (
+                1,
+                vec![
+                    (0.0, 0.10),
+                    (0.0, middle),
+                    (0.0, middle + piece),
+                    (0.0, 0.11),
+                ],
+            ),
+            straight(2, 5.6, 0.10, 0.11),
+        ],
+        &[("R", "", 0); 2],
+        &HashMap::new(),
+    );
+    for longitude in [0.102, middle + piece / 2.0, 0.108] {
+        assert!((on(&rows, &[1], longitude) - 40.0).abs() < 1e-6, "{rows:?}");
+    }
+}
