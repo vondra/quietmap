@@ -62,11 +62,14 @@ fn for_each_snap(
 /// train's (Melbourne's Frankston trains walked on the Pakenham line's tracks; world count
 /// 2026-12-03), nor one beside it mapped freight-only, which took the walk from the line's own
 /// track (review of 2026-12-04); a freight-only track nearest the stop is still its track, for the
-/// timetable stops a passenger train there (left out, it failed 2,412 Swiss legs).
+/// timetable stops a passenger train there (left out, it failed 2,412 Swiss legs). With
+/// `any_line`, every passenger track of its rail type passing the stop, for a leg that no route
+/// over its own line's tracks fits (`walk`).
 fn snaps(
     network: &Network,
     point: [f64; 2],
     allowed: &impl Fn(&Edge) -> bool,
+    any_line: bool,
 ) -> Vec<(usize, Vec<Snap>)> {
     let mut all = Vec::new();
     let mut components = Vec::<(usize, Snap)>::new();
@@ -107,14 +110,15 @@ fn snaps(
                     && edge.rail_type == line.rail_type
                     && snap.fraction > 0.0
                     && snap.fraction < 1.0
-                    && same_line_limits(
-                        (&line.corridor, &line.corridor_name),
-                        (&edge.corridor, &edge.corridor_name),
-                    )
-                    .is_some_and(|(lateral, heading)| {
-                        snap.distance <= nearest.distance + lateral
-                            && crossing_angle_deg(line, edge) < heading
-                    })
+                    && (any_line
+                        || same_line_limits(
+                            (&line.corridor, &line.corridor_name),
+                            (&edge.corridor, &edge.corridor_name),
+                        )
+                        .is_some_and(|(lateral, heading)| {
+                            snap.distance <= nearest.distance + lateral
+                                && crossing_angle_deg(line, edge) < heading
+                        }))
             }));
             (component, tracks)
         })
@@ -485,35 +489,15 @@ pub fn walk(
     let corridor = |edge: &Edge| {
         shape.is_empty() || distance_to_line(edge.midpoint(), shape) <= SHAPE_CORRIDOR_M
     };
-    let starts = snaps(network, from, &corridor);
-    let ends = snaps(network, to, &corridor);
+    let starts = snaps(network, from, &corridor, false);
+    let ends = snaps(network, to, &corridor, false);
     if starts.is_empty() || ends.is_empty() {
         return Err("snap");
     }
-    // Each component the stops share, nearest first: a leg the bound refuses on the nearest
-    // tracks' network may fit on another's (review of 2026-12-04).
-    let mut pairs: Vec<(&[Snap], &[Snap], f64)> = starts
-        .iter()
-        .filter_map(|(component, start)| {
-            let (_, end) = ends.iter().find(|(candidate, _)| candidate == component)?;
-            Some((
-                start.as_slice(),
-                end.as_slice(),
-                start[0].distance + end[0].distance,
-            ))
-        })
-        .collect();
-    pairs.sort_by(|a, b| {
-        a.2.total_cmp(&b.2).then_with(|| {
-            network
-                .osm_key(a.0[0].edge)
-                .cmp(&network.osm_key(b.0[0].edge))
-        })
-    });
     let stations = [from, to];
     let detour_bound = detour_bound_m(if shape.is_empty() { &stations } else { shape });
     let mut refused = false;
-    for (start, end, _) in pairs {
+    for (start, end) in shared_components(network, &starts, &ends) {
         match shortest_between(
             network,
             search,
@@ -541,7 +525,51 @@ pub fn walk(
             Err(err) => refused |= err == "detour",
         }
     }
+    // No route over the stops' own lines fits: the cheapest from any passenger track passing
+    // each stop, where another line's track nearest a stop's point held the leg to its own
+    // network (Berlin Hbf's north-south tunnel under the Stadtbahn sent the trains to Zoo 10.1 km
+    // round the Ringbahn, Varese's Ferrovienord track 28 m off the stop those of the state line's
+    // platform 67 m off; once trimmed under the bound and drawn there, then refused; review of
+    // 2026-12-04).
+    let starts = snaps(network, from, &corridor, true);
+    let ends = snaps(network, to, &corridor, true);
+    for (start, end) in shared_components(network, &starts, &ends) {
+        if let Some((visits, kept, _)) =
+            route_between(network, search, (start, end), shape, &corridor)
+        {
+            if kept <= detour_bound {
+                return Ok(visits);
+            }
+            refused = true;
+        }
+    }
     Err(if refused { "detour" } else { "disconnected" })
+}
+
+/// The stops' tracks in each component both reach, nearest first: a leg the bound refuses on the
+/// nearest tracks' network may fit on another's (review of 2026-12-04).
+fn shared_components<'a>(
+    network: &Network,
+    starts: &'a [(usize, Vec<Snap>)],
+    ends: &'a [(usize, Vec<Snap>)],
+) -> Vec<(&'a [Snap], &'a [Snap])> {
+    let mut pairs: Vec<(&[Snap], &[Snap])> = starts
+        .iter()
+        .filter_map(|(component, start)| {
+            let (_, end) = ends.iter().find(|(candidate, _)| candidate == component)?;
+            Some((start.as_slice(), end.as_slice()))
+        })
+        .collect();
+    pairs.sort_by(|a, b| {
+        (a.0[0].distance + a.1[0].distance)
+            .total_cmp(&(b.0[0].distance + b.1[0].distance))
+            .then_with(|| {
+                network
+                    .osm_key(a.0[0].edge)
+                    .cmp(&network.osm_key(b.0[0].edge))
+            })
+    });
+    pairs
 }
 
 pub fn stitch(visits: &mut Vec<Visit>, mut next: Vec<Visit>) {
@@ -796,6 +824,44 @@ mod tests {
         assert!(walked <= 12_000.0, "walked {walked} m");
     }
 
+    /// A stop on the crossing of two lines on two levels, the nearest track the one below, whose only
+    /// way to the next stop, 3.1 km along the line above, loops 11 km round: the leg runs on the
+    /// line above, 8 m off the stop, where it was refused, or, trimmed under the bound, drawn
+    /// round the loop (Berlin Hbf to Zoo; review of 2026-12-04).
+    #[test]
+    fn a_leg_no_route_over_its_nearest_line_fits_takes_the_line_beside_the_stop() {
+        let mut net = Network::default();
+        let above = 45.00007;
+        net.nodes = vec![[44.995, 4.0], [45.03, 4.0], [45.03, 3.95]]; // 0-2: below, then the loop
+        net.nodes
+            .extend([3.95, 3.96, 3.97, 3.98, 3.99, 4.002].map(|longitude| [above, longitude])); // 3-8
+        for (way, a, b, line) in [
+            (1, 0, 1, "below"),
+            (2, 1, 2, "loop"),
+            (3, 2, 3, "loop"),
+            (4, 3, 4, "above"),
+            (4, 4, 5, "above"),
+            (4, 5, 6, "above"),
+            (4, 6, 7, "above"),
+            (4, 7, 8, "above"),
+        ] {
+            push_edge(&mut net, a, b, way, 0);
+            net.edges.last_mut().unwrap().corridor = line.into();
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(&net, &mut search, [45.0, 4.0], [45.0, 3.965], &[])
+            .expect("a walk on the line above");
+        assert!(
+            visits.iter().all(|visit| net.edges[visit.edge].way == 4),
+            "{:?}",
+            visits
+                .iter()
+                .map(|visit| net.edges[visit.edge].way)
+                .collect::<Vec<_>>()
+        );
+    }
+
     /// Two equal branches between two stops on the equator, inside the trip's drawn path: the
     /// train takes the same one whatever the order the network's rows were read in, where the
     /// search kept the branch it met first.
@@ -844,7 +910,7 @@ mod tests {
         push_edge(&mut net, 2, 3, 2, 0);
         push_edge(&mut net, 3, 1, 3, 0);
         net.index();
-        let ways: Vec<i64> = snaps(&net, [45.00001, 4.0001], &|_| true)
+        let ways: Vec<i64> = snaps(&net, [45.00001, 4.0001], &|_| true, false)
             .iter()
             .flat_map(|(_, tracks)| tracks.iter().map(|snap| net.edges[snap.edge].way))
             .collect();

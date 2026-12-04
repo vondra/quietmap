@@ -459,8 +459,10 @@ no path and a second way at most a fifth longer parts from the first, the train 
 the two run side by side, within 50 m and 20 degrees whichever line each is on: there either makes
 nearly the same noise. Where what it counts is longer than two and a
 half times the distance between the stops (along the drawn path, where there is one) plus 2 km, the
-cheapest route between other tracks at its stops that fits is taken; if none fits, the train stays
-off the map there rather than counting on another line. At each point of its way a
+cheapest route between other tracks of its line at its stops that fits is taken, else the
+cheapest from any passenger track passing each stop (where another line's track lies nearest the
+stop, as on a station's other level); if none fits, the train stays off the map there rather than
+counting on a long way round. At each point of its way a
 passage is shared equally among its line's tracks there, the track it runs on and those beside it
 within the same distances (a passing loop from switch to switch, a hairpin's two arms as two
 tracks), so a double-track line carries
