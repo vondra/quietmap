@@ -1,10 +1,12 @@
 //! Per-square Arrow rewrite: split, allocate over parallel tracks, stamp `rail_traffic_contract=1`.
 
+use super::cross_sections::LineSegment;
 use super::encode::{CONTRACT_KEY, Expanded, encode_children};
 use super::freight_eligibility::{
     HighSpeedSpeedAccumulator, row_takes_guessed_freight, utf8_value,
 };
 use super::merge::class_prior;
+use super::parallel_geometry::LineTags;
 use super::parallel_tracks::allocate_over_parallel_tracks;
 use super::split::{ChildGeom, split_parent};
 use super::square_intervals::Interval;
@@ -130,6 +132,33 @@ pub(super) fn expand_rows(
     let highspeed = col_bool(merged, "highspeed")?;
     let names = col_str(merged, "name")?;
     let refs = col_str(merged, "ref")?;
+    let tokens: Vec<(String, String)> = (0..merged.num_rows())
+        .map(|row| {
+            super::parallel_geometry::line_tokens(utf8_value(refs, row), utf8_value(names, row))
+        })
+        .collect();
+    // Each running piece is cut where the set of its line's tracks abreast changes, so that a
+    // cross-section's tracks count one set (`cross_sections`).
+    let plane = super::parallel_geometry::square_plane(square);
+    let segments: Vec<Option<LineSegment>> = (0..merged.num_rows())
+        .map(|row| {
+            let ends = [
+                plane(start_gx.value(row), start_gy.value(row)),
+                plane(end_gx.value(row), end_gy.value(row)),
+            ];
+            let span = (ends[1][0] - ends[0][0]).hypot(ends[1][1] - ends[0][1]);
+            (service.value(row) == 0 && span > 1e-6).then(|| LineSegment {
+                ends,
+                tags: LineTags {
+                    rail_type: rail_type.value(row),
+                    usage: usage.value(row),
+                    corridor: &tokens[row].0,
+                    corridor_name: &tokens[row].1,
+                },
+            })
+        })
+        .collect();
+    let partition_cuts = super::cross_sections::partition_cuts(&segments);
     let mut expanded = Vec::new();
     for row in 0..merged.num_rows() {
         let id = osm_id.value(row);
@@ -180,9 +209,9 @@ pub(super) fn expand_rows(
             },
             pieces.get(&(id, idx)),
             row_intervals,
+            &partition_cuts[row],
         )?;
-        let (corridor, corridor_name) =
-            super::parallel_geometry::line_tokens(utf8_value(refs, row), utf8_value(names, row));
+        let (corridor, corridor_name) = tokens[row].clone();
         let mode = traffic_mode.value(row);
         let prior = class_prior(
             model,

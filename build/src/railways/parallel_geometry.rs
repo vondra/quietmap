@@ -1,17 +1,13 @@
-//! Identify distinct physical tracks running abreast in one corridor.
+//! Identify the tracks of one line running abreast: their line identity, the gates within which
+//! two tracks are one line's, and where one runs beside another.
 
 use super::encode::Expanded;
-use std::collections::{HashMap, HashSet};
 
 // Sibling gates moved from the retired CZ graph spread (pipeline rail-graph-metrics, reviews of
 // 2026-07-15/16): track pairs of one corridor sit 4-10 m apart. Without a shared ref or name a
 // tighter radius and heading stand in for identity (CZ: 0 of about 5,000 corridor segments
 // carry either); equal tokens allow 50 m and 20 degrees; different tokens are never siblings.
 const TOKENLESS_LATERAL_M: f64 = 15.0;
-// A neighbour counts only when the shared run is at least this long, or this fraction of
-// the track's own length, whichever is greater (2026-07-16 review of the retired spread).
-pub(super) const MIN_OVERLAP_M: f64 = 30.0;
-pub(super) const MIN_OVERLAP_FRACTION: f64 = 0.3;
 const TOKENLESS_HEADING_DEG: f64 = 10.0;
 const SAME_TOKEN_LATERAL_M: f64 = 50.0;
 const SAME_TOKEN_HEADING_DEG: f64 = 20.0;
@@ -23,57 +19,85 @@ const SAME_TOKEN_HEADING_DEG: f64 = 20.0;
 /// 9.9 % of Europe's).
 pub(super) const RUNNING_TOGETHER: (f64, f64) = (SAME_TOKEN_LATERAL_M, SAME_TOKEN_HEADING_DEG);
 
-pub(super) struct Track {
-    start: [f64; 2],
-    end: [f64; 2],
-    direction: [f64; 2],
-}
-
-type Candidate = (f64, (i32, i32, i32, i32), usize);
-
 pub(super) fn usage_family(usage: u8) -> u8 {
     // A main-tagged track and its untagged twin (usage 0 and 3) are one corridor.
     if usage == 3 { 0 } else { usage }
 }
 
-pub(super) fn project_tracks(
-    rows: &[Expanded],
-    square: crate::osm::geometry::Square,
-) -> Vec<Option<Track>> {
-    let northing =
-        (0.5 - (f64::from(square.y) + 0.5) / 512.0) * crate::osm::geometry::EARTH_CIRCUMFERENCE_M;
-    let latitude = (2.0
-        * (northing / crate::osm::geometry::WEB_MERCATOR_RADIUS_M)
-            .exp()
-            .atan()
-        - std::f64::consts::FRAC_PI_2)
-        .to_degrees();
-    let scale = latitude.to_radians().cos();
-    let metres = |gx: i32, gy: i32| {
-        let (x, y) = crate::osm::geometry::grid_to_meters(gx, gy);
-        [x * scale, y * scale]
-    };
-    rows.iter()
-        .map(|row| {
-            let g = row.child.geom;
-            let start = metres(g.start_gx, g.start_gy);
-            let end = metres(g.end_gx, g.end_gy);
-            let span_m = (end[0] - start[0]).hypot(end[1] - start[1]);
-            (row.service == 0 && span_m > 1e-6).then(|| Track {
-                start,
-                end,
-                direction: [(end[0] - start[0]) / span_m, (end[1] - start[1]) / span_m],
-            })
-        })
-        .collect()
+/// A track's tags that tell its line: kind, use, ref and name.
+#[derive(Clone, Copy)]
+pub(super) struct LineTags<'a> {
+    pub rail_type: u8,
+    pub usage: u8,
+    pub corridor: &'a str,
+    pub corridor_name: &'a str,
 }
 
-fn abreast_distance_m(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> Option<f64> {
-    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
-    let t = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / (dx * dx + dy * dy);
-    (0.0..=1.0)
-        .contains(&t)
-        .then(|| (point[0] - start[0] - t * dx).hypot(point[1] - start[1] - t * dy))
+/// The lateral and heading limits within which two tracks are one line's tracks: the same kind
+/// and use, and the same line by their tokens (`same_line_limits`).
+pub(super) fn line_gate(a: LineTags, b: LineTags) -> Option<(f64, f64)> {
+    if a.rail_type != b.rail_type || usage_family(a.usage) != usage_family(b.usage) {
+        return None;
+    }
+    same_line_limits((a.corridor, a.corridor_name), (b.corridor, b.corridor_name))
+}
+
+/// Where the straight segment `other` runs beside the straight segment `track`, both in metres
+/// in one plane, within `lateral_limit` metres and `heading_limit` degrees: the stretch of
+/// `track`, as fractions of it, whose points' feet on `other` fall on it within the limit, and the
+/// affine map from a fraction of `track` to the fraction of `other` at its foot (its values at the
+/// track's two ends). One correspondence, a point of the track to its foot on the other, both
+/// measures the stretch and maps it, so a share is never emitted onto nothing (a short twin at an
+/// angle took half the trains onto a single point; review of 2026-12-04) and a bend of the track
+/// maps each of its points once. Two segments meeting at a switch run beside each other up to
+/// where they part.
+pub(super) fn beside_m(
+    track: [[f64; 2]; 2],
+    other: [[f64; 2]; 2],
+    (lateral_limit, heading_limit): (f64, f64),
+) -> Option<([f64; 2], [f64; 2])> {
+    let [a, b] = track;
+    let [p, q] = other;
+    let step = [b[0] - a[0], b[1] - a[1]];
+    let along = [q[0] - p[0], q[1] - p[1]];
+    let (length, span) = (step[0].hypot(step[1]), along[0].hypot(along[1]));
+    if length < 1e-6 || span < 1e-6 {
+        return None;
+    }
+    let unit = [along[0] / span, along[1] / span];
+    let forward = step[0] * unit[0] + step[1] * unit[1];
+    let across = step[0] * unit[1] - step[1] * unit[0];
+    if across.abs().atan2(forward.abs()).to_degrees() >= heading_limit {
+        return None;
+    }
+    // At a fraction s of the track: metres along `other` from its start, and across its line.
+    let start = [a[0] - p[0], a[1] - p[1]];
+    let along_at = (start[0] * unit[0] + start[1] * unit[1], forward);
+    let across_at = (start[0] * unit[1] - start[1] * unit[0], across);
+    let mut range = [0.0_f64, 1.0_f64];
+    for ((offset, slope), (low, high)) in [
+        (along_at, (0.0, span)),
+        (across_at, (-lateral_limit, lateral_limit)),
+    ] {
+        if slope.abs() < 1e-12 {
+            if offset < low || offset > high {
+                return None;
+            }
+            continue;
+        }
+        let (first, second) = ((low - offset) / slope, (high - offset) / slope);
+        range = [
+            range[0].max(first.min(second)),
+            range[1].min(first.max(second)),
+        ];
+    }
+    let map = [along_at.0 / span, (along_at.0 + along_at.1) / span];
+    (range[1] - range[0] > 1e-9).then_some((range, map))
+}
+
+/// The fraction of the other segment at the foot of `fraction` of the track (`beside_m`'s map).
+pub(super) fn foot_fraction(map: [f64; 2], fraction: f64) -> f64 {
+    (map[0] + fraction * (map[1] - map[0])).clamp(0.0, 1.0)
 }
 
 /// A track's line tokens from its tags: its ref and its name.
@@ -127,210 +151,36 @@ pub(super) fn same_line_limits(a: (&str, &str), b: (&str, &str)) -> Option<(f64,
     }
 }
 
-fn sibling_limit(a: &Expanded, ta: &Track, b: &Expanded, tb: &Track) -> Option<f64> {
-    if a.osm_id == b.osm_id
-        || a.rail_type != b.rail_type
-        || usage_family(a.usage) != usage_family(b.usage)
-    {
-        return None;
+/// Metres in one plane for a square, from grid coordinates (Mercator scaled at its middle).
+pub(super) fn square_plane(square: crate::osm::geometry::Square) -> impl Fn(i32, i32) -> [f64; 2] {
+    let northing =
+        (0.5 - (f64::from(square.y) + 0.5) / 512.0) * crate::osm::geometry::EARTH_CIRCUMFERENCE_M;
+    let latitude = (2.0
+        * (northing / crate::osm::geometry::WEB_MERCATOR_RADIUS_M)
+            .exp()
+            .atan()
+        - std::f64::consts::FRAC_PI_2)
+        .to_degrees();
+    let scale = latitude.to_radians().cos();
+    move |gx: i32, gy: i32| {
+        let (x, y) = crate::osm::geometry::grid_to_meters(gx, gy);
+        [x * scale, y * scale]
     }
-    let (ga, gb) = (a.child.geom, b.child.geom);
-    let a_ends = [(ga.start_gx, ga.start_gy), (ga.end_gx, ga.end_gy)];
-    if a_ends.contains(&(gb.start_gx, gb.start_gy)) || a_ends.contains(&(gb.end_gx, gb.end_gy)) {
-        return None; // a spur meeting the track is not a sibling
-    }
-    let (max_lateral_m, max_heading_deg) = same_line_limits(
-        (&a.corridor, &a.corridor_name),
-        (&b.corridor, &b.corridor_name),
-    )?;
-    let cross = ta.direction[0] * tb.direction[1] - ta.direction[1] * tb.direction[0];
-    let dot = ta.direction[0] * tb.direction[0] + ta.direction[1] * tb.direction[1];
-    (cross.abs().atan2(dot.abs()).to_degrees() < max_heading_deg).then_some(max_lateral_m)
 }
 
-fn sibling_lateral_m(a: &Expanded, ta: &Track, b: &Expanded, tb: &Track) -> Option<f64> {
-    let max_lateral_m = sibling_limit(a, ta, b, tb)?;
-    let middle = [
-        (ta.start[0] + ta.end[0]) / 2.0,
-        (ta.start[1] + ta.end[1]) / 2.0,
-    ];
-    abreast_distance_m(middle, tb.start, tb.end).filter(|lateral_m| *lateral_m < max_lateral_m)
-}
-
-fn way_overlap_m(
-    a: &Expanded,
-    ta: &Track,
-    way: &[usize],
+/// Each running row's segment in metres, in one plane for the square (none for service track).
+pub(super) fn project_tracks(
     rows: &[Expanded],
-    tracks: &[Option<Track>],
-    lateral_gate: bool,
-) -> f64 {
-    let scalar = |p: [f64; 2]| p[0] * ta.direction[0] + p[1] * ta.direction[1];
-    let (a0, a1) = (scalar(ta.start), scalar(ta.end));
-    let (a_min, a_max) = (a0.min(a1), a0.max(a1));
-    let mut spans: Vec<(f64, f64)> = way
-        .iter()
-        .filter_map(|&index| {
-            let tb = tracks[index].as_ref()?;
-            let limit = sibling_limit(a, ta, &rows[index], tb)?;
-            if lateral_gate {
-                let (dx, dy) = (tb.start[0] - ta.start[0], tb.start[1] - ta.start[1]);
-                let separation = (dx * ta.direction[1] - dy * ta.direction[0]).abs();
-                if separation >= limit {
-                    return None;
-                }
-            }
-            let (s, e) = (scalar(tb.start), scalar(tb.end));
-            Some((s.min(e).max(a_min), s.max(e).min(a_max)))
-        })
-        .filter(|(start, end)| end > start)
-        .collect();
-    spans.sort_by(|left, right| left.0.total_cmp(&right.0));
-    let mut total = 0.0;
-    let mut open: Option<(f64, f64)> = None;
-    for (start, end) in spans {
-        match open {
-            Some((from, to)) if start <= to => open = Some((from, to.max(end))),
-            Some((from, to)) => {
-                total += to - from;
-                open = Some((start, end));
-            }
-            None => open = Some((start, end)),
-        }
-    }
-    total + open.map_or(0.0, |(from, to)| to - from)
-}
-
-/// The shortest run another way must share beside a track of `span_m` metres to stand in its
-/// cross-section: 30 m or 0.3 of the span, whichever is greater, but never more than the whole
-/// span, so a piece shorter than 30 m joins the tracks it lies beside. Alone, it read its line's
-/// whole prior on one track (a double line's short pieces at twice the prior over 258 km in Japan,
-/// China and Korea without the join; review round of 2026-12-04); a walked train's shares come
-/// from the corridor partition whatever the sections.
-fn shortest_shared_run_m(span_m: f64) -> f64 {
-    MIN_OVERLAP_M.max(MIN_OVERLAP_FRACTION * span_m).min(span_m)
-}
-
-pub(super) fn cross_sections(rows: &[Expanded], tracks: &[Option<Track>]) -> Vec<Vec<usize>> {
-    let cell = |value: f64| (value / SAME_TOKEN_LATERAL_M).floor() as i64;
-    let mut buckets: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-    for (index, track) in tracks.iter().enumerate() {
-        let Some(track) = track else { continue };
-        for x in cell(track.start[0].min(track.end[0]))..=cell(track.start[0].max(track.end[0])) {
-            for y in cell(track.start[1].min(track.end[1]))..=cell(track.start[1].max(track.end[1]))
-            {
-                buckets.entry((x, y)).or_default().push(index);
-            }
-        }
-    }
-    let mut rows_of_way: HashMap<i64, Vec<usize>> = HashMap::new();
-    for (index, track) in tracks.iter().enumerate() {
-        if track.is_some() {
-            rows_of_way
-                .entry(rows[index].osm_id)
-                .or_default()
-                .push(index);
-        }
-    }
-    let mut sections = Vec::with_capacity(rows.len());
-    for (index, track) in tracks.iter().enumerate() {
-        let mut members = vec![index];
-        if let Some(track) = track {
-            let middle = [
-                (track.start[0] + track.end[0]) / 2.0,
-                (track.start[1] + track.end[1]) / 2.0,
-            ];
-            // One representative per way; ties break on grid geometry, never on input position,
-            // so the sections (and everything downstream) ignore input row order.
-            let mut nearest: HashMap<i64, Candidate> = HashMap::new();
-            for x in cell(middle[0]) - 1..=cell(middle[0]) + 1 {
-                for y in cell(middle[1]) - 1..=cell(middle[1]) + 1 {
-                    for &other in buckets.get(&(x, y)).map(Vec::as_slice).unwrap_or_default() {
-                        let other_track = tracks[other].as_ref().unwrap();
-                        let Some(lateral_m) =
-                            sibling_lateral_m(&rows[index], track, &rows[other], other_track)
-                        else {
-                            continue;
-                        };
-                        let geom = rows[other].child.geom;
-                        let key = (geom.start_gx, geom.start_gy, geom.end_gx, geom.end_gy);
-                        let best = nearest
-                            .entry(rows[other].osm_id)
-                            .or_insert((lateral_m, key, other));
-                        if (lateral_m, key) < (best.0, best.1) {
-                            *best = (lateral_m, key, other);
-                        }
-                    }
-                }
-            }
-            let mut siblings: Vec<_> = nearest.into_values().map(|(_, _, other)| other).collect();
-            let span_m = (track.end[0] - track.start[0]).hypot(track.end[1] - track.start[1]);
-            let min_overlap = shortest_shared_run_m(span_m);
-            siblings.retain(|&other| {
-                way_overlap_m(
-                    &rows[index],
-                    track,
-                    &rows_of_way[&rows[other].osm_id],
-                    rows,
-                    tracks,
-                    true,
-                ) >= min_overlap
-            });
-            siblings.sort_by_key(|&other| rows[other].osm_id);
-            members.extend(siblings);
-        }
-        sections.push(members);
-    }
-    // Transitive closure over ways: for each row, every way reachable
-    // through members' direct sections joins with the representative its
-    // discoverer already holds (nearest beside a member midpoint), provided
-    // it passes every non-lateral sibling gate against the section owner:
-    // corridor identity, heading, shared nodes (sibling_limit) and the
-    // owner's overlap bar. Discovery order is fixed (self first, then
-    // members in section order), so closures ignore input row order like
-    // the direct sections do.
-    sections
-        .iter()
-        .enumerate()
-        .map(|(index, _)| {
-            let mut seen: HashSet<i64> = HashSet::from([rows[index].osm_id]);
-            let mut grown = vec![index];
-            let mut queue = vec![index];
-            let own = tracks[index].as_ref();
-            let min_overlap = own.map(|track| {
-                let span_m = (track.end[0] - track.start[0]).hypot(track.end[1] - track.start[1]);
-                shortest_shared_run_m(span_m)
-            });
-            while let Some(member) = queue.pop() {
-                for &other in &sections[member] {
-                    if !seen.insert(rows[other].osm_id) {
-                        continue;
-                    }
-                    let (Some(own), Some(candidate), Some(bar)) =
-                        (own, tracks[other].as_ref(), min_overlap)
-                    else {
-                        continue;
-                    };
-                    if sibling_limit(&rows[index], own, &rows[other], candidate).is_none() {
-                        continue;
-                    }
-                    if way_overlap_m(
-                        &rows[index],
-                        own,
-                        &rows_of_way[&rows[other].osm_id],
-                        rows,
-                        tracks,
-                        false,
-                    ) < bar
-                    {
-                        continue;
-                    }
-                    queue.push(other);
-                    grown.push(other);
-                }
-            }
-            grown[1..].sort_by_key(|&other| rows[other].osm_id);
-            grown
+    square: crate::osm::geometry::Square,
+) -> Vec<Option<[[f64; 2]; 2]>> {
+    let metres = square_plane(square);
+    rows.iter()
+        .map(|row| {
+            let g = row.child.geom;
+            let start = metres(g.start_gx, g.start_gy);
+            let end = metres(g.end_gx, g.end_gy);
+            let span_m = (end[0] - start[0]).hypot(end[1] - start[1]);
+            (row.service == 0 && span_m > 1e-6).then_some([start, end])
         })
         .collect()
 }

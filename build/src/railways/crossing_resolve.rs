@@ -2,6 +2,7 @@
 use super::{
     corridor::{Section, SectionLeg},
     corridor_runs::Run,
+    encode::MATCHING_SHARED_BY_TRACKS,
     merge::{CategoryFlow, RowTraffic, STATUS_ESTIMATED, STATUS_UNKNOWN, row_evidence},
     model::RailModel,
     network::Network,
@@ -163,6 +164,23 @@ fn probe_leg_evidence(
     };
     let (dom, for_) = row_evidence(model, ivs, q_lo, q_hi, edge.rail_type, edge.country);
     (dom, for_, edge_idx)
+}
+
+/// A leg's own share of a timetable the corridor partition shared among the line's tracks
+/// (`twin_tracks`): its domestic or neighbour's flow of that source, none if the partition left
+/// the leg none.
+fn own_shared_flow(domestic: &RowTraffic, foreign: &RowTraffic, source_id: u16) -> CategoryFlow {
+    [domestic.passenger, foreign.passenger]
+        .into_iter()
+        .find(|flow| flow.status != STATUS_UNKNOWN && flow.source_id == source_id)
+        .unwrap_or(CategoryFlow {
+            periods: [0.0; 3],
+            missing_calendar_estimate: [0.0; 3],
+            status: STATUS_ESTIMATED,
+            source_id,
+            matching: MATCHING_SHARED_BY_TRACKS,
+            stop: 0,
+        })
 }
 
 fn scale_leg_flow(
@@ -554,15 +572,25 @@ pub(super) fn resolve_section(
             if s_b - s_a <= 1e-4 {
                 continue;
             }
+            // The partition's share of a timetable is each track's own: the section's slots do not
+            // spread the window's line count of it again, onto a track it left none (review of
+            // 2026-12-04); the crossing's count still sets the freight beside it.
+            let passenger =
+                match win_tt.filter(|flow| flow.matching & MATCHING_SHARED_BY_TRACKS != 0) {
+                    Some(flow) => {
+                        own_shared_flow(&domestic[leg_idx], &foreign[leg_idx], flow.source_id)
+                    }
+                    None => scale_leg_flow(
+                        line_flow.passenger,
+                        source_id,
+                        can_pax[leg_idx],
+                        pax_phys,
+                        leg.slot_weight,
+                        phys_tracks,
+                    ),
+                };
             let resolved = RowTraffic {
-                passenger: scale_leg_flow(
-                    line_flow.passenger,
-                    source_id,
-                    can_pax[leg_idx],
-                    pax_phys,
-                    leg.slot_weight,
-                    phys_tracks,
-                ),
+                passenger,
                 freight: scale_leg_flow(
                     line_flow.freight,
                     source_id,

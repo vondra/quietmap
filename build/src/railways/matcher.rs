@@ -4,6 +4,7 @@ use super::{
     model::RailModel,
     movements::{self, Location, Movement, Record},
     network::Network,
+    parallel_tracks::{carries_freight, carries_passengers},
     service,
     source_routes::Routes,
     square_intervals::Interval,
@@ -16,6 +17,8 @@ use std::{
 };
 
 pub type Claims = HashMap<[u16; 2], Vec<(Interval, i64)>>;
+/// A claim's share of its observation's trains of one kind (`Interval::shared_passengers`).
+type SharedClaim = fn(Interval, f64) -> Interval;
 
 pub struct MatchedInputs {
     pub claims: Claims,
@@ -270,7 +273,7 @@ pub fn read(
         if services.clone().next().is_some() {
             let graph = network_with_yards(geography, bounds, &mut yards)?;
             let mut matcher = LegMatcher::new(&graph);
-            let mut twins = TwinTracks::new(&graph);
+            let mut twins = TwinTracks::new(&graph, carries_passengers);
             let mut occurrence = 0;
             let mut totals = [0; 4];
             for (index, movement) in services.enumerate() {
@@ -302,7 +305,7 @@ pub fn read(
                                 passage.to,
                                 matched.matching,
                             )
-                            .shared(passage.share),
+                            .shared_passengers(passage.share),
                             offset + passage.occurrence,
                         ));
                     }
@@ -326,7 +329,8 @@ pub fn read(
         {
             let graph = network_with_yards(geography, bounds, &mut yards)?;
             let pairs = super::station_pairs::match_pairs(&graph, &movements);
-            let mut twins = TwinTracks::new(&graph);
+            let mut passenger_twins = TwinTracks::new(&graph, carries_passengers);
+            let mut freight_twins = TwinTracks::new(&graph, carries_freight);
             let template = movements
                 .iter()
                 .find(|movement| matches!(movement.location, Location::StationPair { .. }))
@@ -348,52 +352,50 @@ pub fn read(
                     continue;
                 }
                 if let Some(observed) = observed {
-                    // A station pair's passenger trains, walked on one track, are shared over its
-                    // line's tracks like a timetable's passage; its freight trains stay on it.
-                    if observed.freight_status != 0 && claim_squares.contains(&edge.square) {
-                        result.claims.entry(edge.square).or_default().push((
-                            interval(
-                                observed,
-                                edge.way,
-                                edge.segment,
-                                edge.extent[0],
-                                edge.extent[1],
-                                2,
-                            )
-                            .freight_alone(),
-                            0,
-                        ));
-                    }
+                    // A station pair's trains, walked on one track, are shared over its line's
+                    // tracks like a timetable's passage: its passenger trains over the tracks that
+                    // take passengers, its freight trains over those that take freight.
                     if in_yard_bounds(edge.square) {
                         yard_direct_claims.insert((edge.square, edge.way, edge.segment));
                     }
-                    for piece in twins.share(index, 0.0, 1.0) {
-                        let walked = piece.walked.then_some(TwinStretch {
-                            edge: index,
-                            from: piece.from,
-                            to: piece.to,
-                        });
-                        for stretch in walked.into_iter().chain(piece.twins) {
-                            let track = &graph.edges[stretch.edge];
-                            let at = |fraction: f64| {
-                                track.extent[0] + fraction * (track.extent[1] - track.extent[0])
-                            };
-                            if in_yard_bounds(track.square) {
-                                yard_direct_claims.insert((track.square, track.way, track.segment));
-                            }
-                            if claim_squares.contains(&track.square) {
-                                result.claims.entry(track.square).or_default().push((
-                                    interval(
+                    let kinds: [(&mut TwinTracks, SharedClaim); 2] = [
+                        (&mut passenger_twins, Interval::shared_passengers),
+                        (&mut freight_twins, Interval::shared_freight),
+                    ];
+                    for (twins, shared) in kinds {
+                        for piece in twins.share(index, 0.0, 1.0) {
+                            let walked = piece.walked.then_some(TwinStretch {
+                                edge: index,
+                                from: piece.from,
+                                to: piece.to,
+                            });
+                            for stretch in walked.into_iter().chain(piece.twins) {
+                                let track = &graph.edges[stretch.edge];
+                                let at = |fraction: f64| {
+                                    track.extent[0] + fraction * (track.extent[1] - track.extent[0])
+                                };
+                                if in_yard_bounds(track.square) {
+                                    yard_direct_claims.insert((
+                                        track.square,
+                                        track.way,
+                                        track.segment,
+                                    ));
+                                }
+                                if claim_squares.contains(&track.square) {
+                                    let claim = interval(
                                         observed,
                                         track.way,
                                         track.segment,
                                         at(stretch.from),
                                         at(stretch.to),
                                         2,
-                                    )
-                                    .shared(piece.share),
-                                    0,
-                                ));
+                                    );
+                                    result
+                                        .claims
+                                        .entry(track.square)
+                                        .or_default()
+                                        .push((shared(claim, piece.share), 0));
+                                }
                             }
                         }
                     }

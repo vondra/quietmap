@@ -514,7 +514,7 @@ mod tests {
         track(&mut net, 8, 1, 6);
         net.index();
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net);
+        let mut twins = TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers);
         let stops = [
             mk_stop("x", [44.99999, 3.9995]),
             mk_stop("y", [44.99999, 4.0205]),
@@ -582,7 +582,7 @@ mod tests {
         let matched = match_service(
             &Routes::default(),
             &mut LegMatcher::new(&net),
-            &mut TwinTracks::new(&net),
+            &mut TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers),
             &stops,
             &[],
         );
@@ -614,7 +614,7 @@ mod tests {
         let pts = [[0.0, 0.0], [0.005, 0.005], [0.0, 0.010]];
         let net = straight_net(&pts);
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net);
+        let mut twins = TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers);
         let stops = [mk_stop("C", pts[2]), mk_stop("A", pts[0])];
         assert!(!geometry(&stops, &pts).is_empty());
         let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &pts);
@@ -632,7 +632,7 @@ mod tests {
         let pts = [[0.0, 0.0], [0.0, 0.004], [0.0, 0.008]];
         let net = straight_net(&pts);
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net);
+        let mut twins = TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers);
         // First stop lies 450 m north of track (> 300 m snap gate), second stop is on track.
         let stops = [mk_stop("off", [0.0041, 0.0005]), mk_stop("on", pts[2])];
         let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &pts);

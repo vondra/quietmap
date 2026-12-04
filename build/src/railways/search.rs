@@ -1,14 +1,8 @@
 //! Deterministic shortest paths and rejection of distinct similarly short railway itineraries.
-use super::network::{Edge, Network, project};
+use super::network::{Edge, Network};
 use super::parallel_geometry::RUNNING_TOGETHER;
 use super::twin_tracks::{EdgeCells, abreast_stretch};
 use std::collections::{HashMap, HashSet};
-
-/// Two tracks this near each other run on one line: the median distance the twin gate allows
-/// between a route and its alternative (`parallel_twin`).
-const SAME_LINE_M: f64 = 50.0;
-/// Beyond this distance an alternative's edge counts as far from the route (`parallel_twin`).
-const FAR_M: f64 = 500.0;
 
 pub struct Path {
     pub length: f64,
@@ -21,7 +15,7 @@ pub struct Search {
     touched: Vec<usize>,
 }
 
-// Equal distances preserve the reference heap's insertion and child order, which selects the track.
+// Equal distances pop in insertion order; of equally short ways to a node, `Search::relax` keeps one.
 #[derive(Default)]
 struct Queue(Vec<(f64, usize)>);
 impl Queue {
@@ -62,6 +56,35 @@ impl Queue {
 }
 
 impl Search {
+    /// Reaches `other` from `node` over `edge` at `distance` if no shorter way reached it, and of
+    /// equally short ways keeps the one over the edge first in OSM order, so that equal routes are
+    /// taken whatever the order the network was read in (review of 2026-12-04).
+    fn relax(
+        &mut self,
+        network: &Network,
+        node: usize,
+        other: usize,
+        edge: usize,
+        distance: f64,
+        queue: &mut Queue,
+    ) {
+        let known = self.distances[other];
+        let earlier = self.predecessors[other].0;
+        if distance < known {
+            if known.is_infinite() {
+                self.touched.push(other);
+            }
+            self.distances[other] = distance;
+            self.predecessors[other] = (edge, node);
+            queue.push(distance, other);
+        } else if distance == known
+            && earlier != usize::MAX
+            && network.osm_key(edge) < network.osm_key(earlier)
+        {
+            self.predecessors[other] = (edge, node);
+        }
+    }
+
     pub fn new(nodes: usize) -> Self {
         Self {
             distances: vec![f64::INFINITY; nodes],
@@ -125,14 +148,7 @@ impl Search {
                         } else {
                             1.0
                         };
-                if next < self.distances[other] {
-                    if self.distances[other].is_infinite() {
-                        self.touched.push(other);
-                    }
-                    self.distances[other] = next;
-                    self.predecessors[other] = (index, node);
-                    queue.push(next, other);
-                }
+                self.relax(network, node, other, index, next, &mut queue);
             }
         }
         if self.distances[to].is_infinite() {
@@ -206,15 +222,14 @@ impl Search {
                 if self.visited[other] {
                     continue;
                 }
-                let next = distance + edge.length;
-                if next < self.distances[other] {
-                    if self.distances[other].is_infinite() {
-                        self.touched.push(other);
-                    }
-                    self.distances[other] = next;
-                    self.predecessors[other] = (index, node);
-                    queue.push(next, other);
-                }
+                self.relax(
+                    network,
+                    node,
+                    other,
+                    index,
+                    edge.length + distance,
+                    &mut queue,
+                );
             }
         }
         let (target, _) = best?;
@@ -247,14 +262,11 @@ impl Search {
             return None;
         }
         let other: HashSet<_> = alternative.edges.iter().copied().collect();
-        if other.intersection(&edges).count() as f64 / edges.len() as f64 >= 0.5 {
-            return None;
-        }
-        if parallel_twin(network, best, &alternative) {
-            None
-        } else {
-            Some(alternative)
-        }
+        // An alternative beside the route is trimmed to where they run together
+        // (`shared_stretches`), not let through whole: one 20 m beside it for 8 km and 300 m off
+        // for 2 km passed a median test and kept the whole route (review of 2026-12-04).
+        (other.intersection(&edges).count() as f64 / (edges.len() as f64) < 0.5)
+            .then_some(alternative)
     }
 
     pub fn flood(&mut self, network: &Network, from: usize, bound: f64) -> Vec<(usize, f64)> {
@@ -300,55 +312,6 @@ impl Search {
     }
 }
 
-/// Each `query` edge's midpoint distance to the nearest non-traversal edge of `route`, up to
-/// [`FAR_M`].
-fn distances_to_route(network: &Network, route: &Path, query: &[usize]) -> Vec<f64> {
-    let mut cells = HashMap::<(i32, i32), Vec<usize>>::new();
-    for &index in &route.edges {
-        let edge = &network.edges[index];
-        if edge.traversal_only {
-            continue;
-        }
-        let [a, b] = edge.points;
-        for y in (a[0].min(b[0]) / 0.001).floor() as i32..=(a[0].max(b[0]) / 0.001).floor() as i32 {
-            for x in
-                (a[1].min(b[1]) / 0.001).floor() as i32..=(a[1].max(b[1]) / 0.001).floor() as i32
-            {
-                cells.entry((y, x)).or_default().push(index);
-            }
-        }
-    }
-    query
-        .iter()
-        .map(|&index| {
-            let point = network.edges[index].midpoint();
-            let y = (point[0] / 0.001).floor() as i32;
-            let x = (point[1] / 0.001).floor() as i32;
-            let dy = (FAR_M / 110.54).ceil() as i32;
-            let dx = (FAR_M / (111.32 * (point[0] * std::f64::consts::PI / 180.0).cos().max(0.05)))
-                .ceil()
-                .max(1.0) as i32;
-            let mut distance = FAR_M;
-            let mut seen = HashSet::new();
-            for oy in -dy..=dy {
-                for ox in -dx..=dx {
-                    if let Some(bucket) = cells.get(&(y + oy, x + ox)) {
-                        for &index in bucket {
-                            if !seen.insert(index) {
-                                continue;
-                            }
-                            let edge = &network.edges[index];
-                            distance =
-                                distance.min(project(point, edge.points[0], edge.points[1]).0);
-                        }
-                    }
-                }
-            }
-            distance
-        })
-        .collect()
-}
-
 /// Where `alternative` runs together with `best`, on each of `best`'s edges as fractions of it:
 /// all of an edge both take, and the stretches of one along which an edge of the alternative stays
 /// within a line's widest gate (`parallel_geometry::RUNNING_TOGETHER`), measured as the corridor
@@ -372,7 +335,10 @@ pub fn shared_stretches(
         let mut stretches: Vec<[f64; 2]> = cells
             .near(track)
             .into_iter()
-            .filter_map(|other| abreast_stretch(track, &network.edges[other], RUNNING_TOGETHER))
+            .filter_map(|other| {
+                abreast_stretch(track, &network.edges[other], RUNNING_TOGETHER)
+                    .map(|(stretch, _)| stretch)
+            })
             .collect();
         stretches.sort_by(|a, b| a[0].total_cmp(&b[0]));
         let mut merged: Vec<[f64; 2]> = Vec::new();
@@ -387,44 +353,4 @@ pub fn shared_stretches(
         }
     }
     shared
-}
-
-fn parallel_twin(network: &Network, best: &Path, alternative: &Path) -> bool {
-    let best_set: HashSet<_> = best.edges.iter().copied().collect();
-    let apart: Vec<usize> = alternative
-        .edges
-        .iter()
-        .copied()
-        .filter(|index| !best_set.contains(index) && !network.edges[*index].traversal_only)
-        .collect();
-    let distances = distances_to_route(network, best, &apart);
-    let mut samples = Vec::new();
-    let mut total = 0.0;
-    let mut far = 0.0;
-    for (index, distance) in apart.into_iter().zip(distances) {
-        let length = network.edges[index].length;
-        total += length;
-        if distance >= FAR_M {
-            far += length;
-        }
-        samples.push((distance, length));
-    }
-    if total == 0.0 {
-        return true;
-    }
-    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut cumulative = 0.0;
-    let mut median = None;
-    let mut percentile = samples.last().unwrap().0;
-    for (distance, length) in samples {
-        cumulative += length;
-        if cumulative > total / 2.0 && median.is_none() {
-            median = Some(distance);
-        }
-        if cumulative > total * 0.75 {
-            percentile = distance;
-            break;
-        }
-    }
-    median.unwrap() <= SAME_LINE_M && percentile <= 120.0 && far / total <= 0.10
 }

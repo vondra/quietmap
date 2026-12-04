@@ -80,6 +80,7 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
     let mut trains = Vec::new();
     let mut traffic_modes = Vec::new();
     let mut shared_passengers = Vec::new();
+    let mut shared_freight = Vec::new();
     for batch in &table.batches {
         let i32s = |name| column(batch, name).map(|a| a.as_primitive::<Int32Type>());
         let f64s = |name| column(batch, name).map(|a| a.as_primitive::<Float64Type>());
@@ -132,6 +133,9 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
             trains.push(row_trains);
             traffic_modes.push(traffic_mode.value(row));
             shared_passengers.push(passenger_matching.value(row) & MATCHING_SHARED_BY_TRACKS != 0);
+            shared_freight.push(
+                freight_matching.is_some_and(|col| col.value(row) & MATCHING_SHARED_BY_TRACKS != 0),
+            );
         }
     }
     if takes_freight.len() != trains.len() {
@@ -191,6 +195,14 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
                 row_trains.missing_calendar_estimate[0] = own.missing_calendar_estimate[0];
                 row_trains.status[0] = own.status[0];
                 row_trains.source[0] = own.source[0];
+            }
+            // Freight the partition shared (a station pair's) stays each row's own in the same way.
+            if shared_freight[index] || shared_freight[median] {
+                let own = trains[index];
+                row_trains.freight = own.freight;
+                row_trains.missing_calendar_estimate[1] = own.missing_calendar_estimate[1];
+                row_trains.status[1] = own.status[1];
+                row_trains.source[1] = own.source[1];
             }
             if !takes_freight[index] && GUESSED_TRAIN_SOURCES.contains(&row_trains.source[1]) {
                 clear_guessed_freight(&mut row_trains);

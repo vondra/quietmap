@@ -459,14 +459,17 @@ no path and a second way at most a fifth longer parts from the first, the train 
 the two run side by side, within 50 m and 20 degrees whichever line each is on: there either makes
 nearly the same noise. Where what it counts is longer than two and a
 half times the distance between the stops (along the drawn path, where there is one) plus 2 km, the
-train stays off the map there rather than counting on another line. At each point of its way a
+cheapest route between other tracks at its stops that fits is taken; if none fits, the train stays
+off the map there rather than counting on another line. At each point of its way a
 passage is shared equally among its line's tracks there, the track it runs on and those beside it
-within the same distances (a passing loop from switch to switch), so a double-track line carries
+within the same distances (a passing loop from switch to switch, a hairpin's two arms as two
+tracks), so a double-track line carries
 half its trains on each track and a line's tracks carry exactly the trains that passed; no later
 step spreads them again. A track mapped for freight only, or taken by a yard's outline, takes no
 share of another track's passage; a passage over a track mapped for freight only goes to its line's
 tracks beside it, and stays on it only where it runs alone.
-Station-to-station counts are shared the same way. The annual sum retains repeated passages and
+Station-to-station counts are shared the same way, their freight trains among the tracks that take
+freight, and a counted crossing keeps each track's share. The annual sum retains repeated passages and
 changes of direction. Trams, light
 rail and metros are not routed: each track within 500 m of a station takes the station's
 departures in both directions (a station is a stop's topmost parent in the timetable, else the
@@ -539,7 +542,8 @@ without a timetable keeps its 80 default passenger trains if a mapped passenger 
 and carries none otherwise. A German main line carries 7 to 54 freight
 trains by its TEN-T tier (7 to 55 on the 2024 map). Main, branch
 and industrial use must be mapped; other lines take the unclassified row. Parallel tracks share
-their line's count.
+their line's count: at each point it is divided among the line's tracks abreast there, within the
+distances a train's route uses, so together they carry it once.
 
 | Railway | Passenger | Freight |
 |---|---:|---:|

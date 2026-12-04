@@ -5,6 +5,7 @@ mod corridor;
 mod corridor_runs;
 mod corridor_spans;
 pub(crate) mod coverage;
+mod cross_sections;
 mod crossing_resolve;
 mod crossings;
 pub(crate) mod encode;
@@ -110,6 +111,8 @@ pub fn build(
 
 #[cfg(test)]
 mod conservation_tests;
+#[cfg(test)]
+mod cross_section_tests;
 #[cfg(test)]
 mod fixture_tests;
 

@@ -106,6 +106,13 @@ fn number<'a, T: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<
 }
 
 impl Network {
+    /// An edge's OSM piece, way, segment and start along the way: the order in which equal
+    /// choices are taken, whatever the order the network was read in.
+    pub fn osm_key(&self, edge: usize) -> (i64, i16, u64) {
+        let edge = &self.edges[edge];
+        (edge.way, edge.segment, edge.extent[0].to_bits())
+    }
+
     pub fn read(directory: &Path, bounds: [f64; 4]) -> Result<Self, String> {
         let mut network = Self::default();
         let mut nodes = HashMap::new();

@@ -22,20 +22,23 @@ const LATITUDE: f64 = -0.1;
 
 /// A track: its way and its vertices, each an offset north of the walked track (metres) and a
 /// longitude. Vertices at one place are one node: tracks meeting there meet at a switch.
-type Track = (i64, Vec<(f64, f64)>);
+pub(super) type Track = (i64, Vec<(f64, f64)>);
 /// A track's ref, name and traffic mode.
-type Tags = (&'static str, &'static str, u8);
+pub(super) type Tags = (&'static str, &'static str, u8);
 /// An allocated row: its way, western and eastern longitude, passenger trains a day.
-type Row = (i64, f64, f64, f64);
+pub(super) type Row = (i64, f64, f64, f64);
 
-fn straight(way: i64, offset: f64, west: f64, east: f64) -> Track {
+pub(super) fn straight(way: i64, offset: f64, west: f64, east: f64) -> Track {
     (way, vec![(offset, west), (offset, east)])
 }
 
 fn model() -> RailModel {
     serde_json::from_value(serde_json::json!({
         "network_bounds":{}, "residuals":{}, "spatial_priors":{},
-        "sources":[{"id":1,"rank":1,"edition":1,"owner":"CZ","countries":["CZ"],"residual":false,"whole_line":false}],
+        "sources":[
+            {"id":1,"rank":1,"edition":1,"owner":"CZ","countries":["CZ"],"residual":false,"whole_line":false},
+            {"id":2,"rank":1,"edition":1,"owner":"DE","countries":[],"residual":false,"whole_line":false}
+        ],
         "type_priors":[], "usage_priors":[[80.0, 20.0], [30.0, 5.0], [0.0, 15.0], [40.0, 10.0]],
         "mainline_freight":{},
         "passenger_periods":[1,0,0], "freight_periods":[1,0,0], "urban_periods":[1,0,0],
@@ -44,12 +47,12 @@ fn model() -> RailModel {
     .unwrap()
 }
 
-fn point((offset, longitude): (f64, f64)) -> [f64; 2] {
+pub(super) fn point((offset, longitude): (f64, f64)) -> [f64; 2] {
     [LATITUDE + offset / 110_540.0, longitude]
 }
 
 /// Each segment of each track as a network edge, tagged, and as its topology piece.
-fn network(tracks: &[Track], tags: &[Tags]) -> (Network, HashMap<(i64, i16), Piece>) {
+pub(super) fn network(tracks: &[Track], tags: &[Tags]) -> (Network, HashMap<(i64, i16), Piece>) {
     let mut net = Network::default();
     let mut pieces = HashMap::new();
     let mut nodes = HashMap::<[u64; 2], usize>::new();
@@ -91,7 +94,7 @@ fn network(tracks: &[Track], tags: &[Tags]) -> (Network, HashMap<(i64, i16), Pie
 }
 
 /// A claim of one passenger train a day over `from_m`..`to_m` of a piece, shared by `share`.
-fn claim(way: i64, segment: i16, from_m: f64, to_m: f64, share: f64) -> Interval {
+pub(super) fn claim(way: i64, segment: i16, from_m: f64, to_m: f64, share: f64) -> Interval {
     Interval {
         missing_calendar_estimate: [0.0; 2],
         osm_id: way,
@@ -108,7 +111,7 @@ fn claim(way: i64, segment: i16, from_m: f64, to_m: f64, share: f64) -> Interval
         stop: 0,
         resolved_section: None,
     }
-    .shared(share)
+    .shared_passengers(share)
 }
 
 /// One train a day walked along the first track from end to end, every track of ref `R`.
@@ -119,13 +122,30 @@ fn allocated(tracks: &[Track]) -> Vec<Row> {
 /// One train a day walked along the first track between stops just inside its ends, its
 /// passages shared over the partition, then cut and allocated in square 256:256.
 fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<Row> {
-    let (net, _) = network(tracks, tags);
     let vertices = &tracks[0].1;
-    let stop = |id: &str, end: (f64, f64), toward: (f64, f64)| {
-        let [latitude, longitude] = point((
-            end.0 + 0.02 * (toward.0 - end.0) - 0.5,
+    let near = |end: (f64, f64), toward: (f64, f64)| {
+        (
+            end.0 + 0.02 * (toward.0 - end.0),
             end.1 + 0.02 * (toward.1 - end.1),
-        ));
+        )
+    };
+    let last = vertices.len() - 1;
+    allocated_between(
+        tracks,
+        tags,
+        [
+            near(vertices[0], vertices[1]),
+            near(vertices[last], vertices[last - 1]),
+        ],
+    )
+}
+
+/// One train a day walked between stops half a metre south of the two points `stops`, its
+/// passages shared over the partition, then cut and allocated in square 256:256.
+fn allocated_between(tracks: &[Track], tags: &[Tags], stops: [(f64, f64); 2]) -> Vec<Row> {
+    let (net, _) = network(tracks, tags);
+    let stop = |id: &str, (offset, longitude): (f64, f64)| {
+        let [latitude, longitude] = point((offset - 0.5, longitude));
         Stop {
             source_id: String::new(),
             id: id.into(),
@@ -133,15 +153,11 @@ fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<Row> {
             longitude,
         }
     };
-    let last = vertices.len() - 1;
-    let stops = [
-        stop("w", vertices[0], vertices[1]),
-        stop("e", vertices[last], vertices[last - 1]),
-    ];
+    let stops = [stop("w", stops[0]), stop("e", stops[1])];
     let matched = match_service(
         &Routes::default(),
         &mut LegMatcher::new(&net),
-        &mut TwinTracks::new(&net),
+        &mut TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers),
         &stops,
         &[],
     );
@@ -158,12 +174,25 @@ fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<Row> {
 }
 
 /// The tracks' rows cut at `intervals` and allocated over their cross-sections in square
-/// 256:256.
-fn expand(
+/// 256:256, each row's passenger trains.
+pub(super) fn expand(
     tracks: &[Track],
     tags: &[Tags],
     intervals: &HashMap<(i64, i16), Vec<Interval>>,
 ) -> Vec<Row> {
+    expand_traffic(tracks, tags, intervals)
+        .into_iter()
+        .map(|(way, west, east, traffic)| (way, west, east, traffic.passenger.periods.iter().sum()))
+        .collect()
+}
+
+/// The tracks' rows cut at `intervals` and allocated in square 256:256: each row's way, western
+/// and eastern longitude, and traffic.
+pub(super) fn expand_traffic(
+    tracks: &[Track],
+    tags: &[Tags],
+    intervals: &HashMap<(i64, i16), Vec<Interval>>,
+) -> Vec<(i64, f64, f64, super::merge::RowTraffic)> {
     let (net, pieces) = network(tracks, tags);
     let mut segments = Vec::new();
     for ((way, vertices), tags) in tracks.iter().zip(tags) {
@@ -244,18 +273,13 @@ fn expand(
             let geom = row.child.geom;
             let longitude = |gx: i32| f64::from(gx) / 2f64.powi(30) * 360.0 - 180.0;
             let (a, b) = (longitude(geom.start_gx), longitude(geom.end_gx));
-            (
-                row.osm_id,
-                a.min(b),
-                a.max(b),
-                row.child.traffic.passenger.periods.iter().sum(),
-            )
+            (row.osm_id, a.min(b), a.max(b), row.child.traffic)
         })
         .collect()
 }
 
 /// The trains on the tracks of `ways` (all when empty) at `longitude`.
-fn on(rows: &[Row], ways: &[i64], longitude: f64) -> f64 {
+pub(super) fn on(rows: &[Row], ways: &[i64], longitude: f64) -> f64 {
     rows.iter()
         .filter(|(way, west, east, _)| {
             (ways.is_empty() || ways.contains(way)) && *west < longitude && longitude < *east
@@ -447,4 +471,50 @@ fn a_short_piece_of_a_line_without_a_timetable_shares_its_prior() {
     for longitude in [0.102, middle + piece / 2.0, 0.108] {
         assert!((on(&rows, &[1], longitude) - 40.0).abs() < 1e-6, "{rows:?}");
     }
+}
+
+/// A twin 10 m long at 17 degrees, 40 m beside the walked track: the stretch of the walked track
+/// whose feet fall on it shares the train with it, and its own claim covers it, where the share
+/// was measured by one correspondence and emitted by another onto a single point, its half lost.
+#[test]
+fn a_short_twin_at_an_angle_carries_its_share() {
+    let rows = allocated(&[
+        straight(1, 0.0, 0.100, 0.101),
+        (2, vec![(40.0, 0.1003), (43.0, 0.10039)]),
+    ]);
+    assert!((on(&rows, &[2], 0.100345) - 0.5).abs() < 1e-6, "{rows:?}");
+    assert!((on(&rows, &[1], 0.10045) - 0.5).abs() < 1e-6, "{rows:?}");
+}
+
+/// A hairpin beside the line, its arms 5.6 and 11.2 m off, as one way or as two: each arm is a
+/// track and takes a third, where as one way the first arm took a half and the second none.
+#[test]
+fn a_hairpin_beside_the_line_is_two_tracks_however_it_is_split() {
+    let arms = [(5.6, 0.101), (5.6, 0.105), (11.2, 0.105), (11.2, 0.101)];
+    let walked = straight(1, 0.0, 0.100, 0.106);
+    for hairpin in [
+        vec![(2, arms.to_vec())],
+        vec![(2, arms[..3].to_vec()), (3, arms[2..].to_vec())],
+    ] {
+        let tracks: Vec<Track> = std::iter::once(walked.clone()).chain(hairpin).collect();
+        let rows = allocated(&tracks);
+        assert_conserved(&rows, &[0.102, 0.104]);
+        assert!(
+            (on(&rows, &[1], 0.103) - 1.0 / 3.0).abs() < 1e-6,
+            "{rows:?}"
+        );
+    }
+}
+
+/// The walked track is one arm of a hairpin whose other arm runs 5.6 m beside it: that arm, of
+/// the same way, is the line's other track and takes half, where edges of the walked way were
+/// never measured and the other arm read the line's prior.
+#[test]
+fn a_hairpins_other_arm_beside_the_walked_one_takes_its_share() {
+    let hairpin = (
+        1,
+        vec![(0.0, 0.100), (0.0, 0.106), (5.6, 0.106), (5.6, 0.100)],
+    );
+    let rows = allocated_between(&[hairpin], &[("R", "", 0)], [(0.0, 0.1002), (0.0, 0.1058)]);
+    assert_conserved(&rows, &[0.102, 0.104]);
 }

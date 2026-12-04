@@ -32,11 +32,14 @@ pub struct ParentRow {
     pub country: [u8; 2],
 }
 
+/// The parent's children, cut at its evidence's ends and at `partition_cuts`, fractions of the
+/// parent where the set of its line's tracks abreast changes (`cross_sections::partition_cuts`).
 pub fn split_parent(
     model: &super::model::RailModel,
     parent: ParentRow,
     piece: Option<&Piece>,
     intervals: &[Interval],
+    partition_cuts: &[f64],
 ) -> Result<Vec<ChildRow>, String> {
     let ParentRow {
         osm_id,
@@ -73,6 +76,11 @@ pub fn split_parent(
     };
     let (piece_from, piece_to) = (piece.from_m, piece.to_m);
     let mut cuts = vec![piece_from, piece_to];
+    cuts.extend(
+        partition_cuts
+            .iter()
+            .map(|fraction| piece_from + fraction * (piece_to - piece_from)),
+    );
     for interval in intervals {
         cuts.push(interval.from_m.clamp(piece_from, piece_to));
         cuts.push(interval.to_m.clamp(piece_from, piece_to));
@@ -212,6 +220,7 @@ mod tests {
                 resolved_iv(114.20001, 169.29, 13.37, 2079, 0.0),
                 timetable.clone(),
             ],
+            &[],
         )
         .unwrap();
         assert_eq!(both.len(), 2);
@@ -227,6 +236,7 @@ mod tests {
             parent,
             Some(&piece),
             &[resolved_iv(0.0, 114.20001, 0.0, 111, 5.0), timetable],
+            &[],
         )
         .unwrap();
         assert_eq!(one.len(), 2);

@@ -3005,3 +3005,62 @@ fn higher_rank_freight_period_subtraction_and_explicit_passenger_caps() {
     );
     assert_eq!(sub_eps, [0.0, 1.0, 0.0]);
 }
+
+/// Three tracks of one line at a counted crossing, the timetable's 95.125 trains shared half and
+/// half on two of them by the partition: each keeps its half and the third, which the partition
+/// left none, carries none, where the section's slots spread the line's sum a third a track.
+#[test]
+fn a_crossing_section_keeps_the_partitions_shares() {
+    let model = test_model();
+    let (lat, lon) = (40.70, -73.80);
+    let sq = [151, 192];
+    let squares = HashSet::from([sq]);
+    let mut net = Network::default();
+    let mut claims = Claims::new();
+    for (way, north_m, share) in [(1, 0.0, 0.5), (2, 4.0, 0.5), (3, 8.0, 0.0)] {
+        let start = net.nodes.len();
+        net.nodes.push(meters_to_latlon(lat, lon, 0.0, north_m));
+        net.nodes.push(meters_to_latlon(lat, lon, 200.0, north_m));
+        add_edge_named(
+            &mut net,
+            [start, start + 1],
+            way,
+            0,
+            sq,
+            [0.0, 200.0],
+            "LIRR",
+        );
+        if share > 0.0 {
+            claims.entry(sq).or_default().push((
+                timetable_iv(way, 0, [0.0, 200.0], 2079, 95.125).shared_passengers(share),
+                0,
+            ));
+        }
+    }
+    net.index();
+    let resolved = match_no_yards(
+        &model,
+        &net,
+        &[crossing_at(
+            "LIRR",
+            meters_to_latlon(lat, lon, 100.0, 0.0),
+            [36.0, 12.0, 14.0],
+            Some(62.0),
+            3,
+        )],
+        111,
+        *b"US",
+        &squares,
+        &claims,
+    );
+    let carried = |way: i64| {
+        resolved
+            .iter()
+            .filter(|(_, interval)| interval.osm_id == way)
+            .map(|(_, interval)| claim_passenger(interval))
+            .sum::<f64>()
+    };
+    assert!((carried(1) - 47.5625).abs() < 1e-6, "{resolved:?}");
+    assert!((carried(2) - 47.5625).abs() < 1e-6, "{resolved:?}");
+    assert_eq!(carried(3), 0.0, "{resolved:?}");
+}
