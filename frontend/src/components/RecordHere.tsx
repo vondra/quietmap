@@ -50,7 +50,7 @@ export default function RecordHere({ media, onOpen }: {
   return (
     <div data-testid="record-here" className={`${CARD} flex-col`}>
       {found.accuracyM > SAME_PLACE_M && <p>Your position is known to within {Math.round(found.accuracyM)} m.</p>}
-      <HowToRecord signedOut={typeof shown.account !== 'string'} />
+      <HowToRecord account={shown.account} />
       {/* A browser starts a microphone only in a tap: this is the one. */}
       <button
         className={LARGE_PRIMARY_BUTTON}

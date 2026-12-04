@@ -80,7 +80,7 @@ Yes, free, with visible "quietmap.org" attribution — details in the [terms of 
 Copy the browser address at an open place: the link opens the same view and settings, never your saved names or recordings. To cite a result, give quietmap.org, the link, the value with its unit and the date you read it, as the link shows the latest calculation.
 
 **How do I record the sound where I stand?**
-Add the map to your phone's home screen: from the browser's menu on Android, from Share and Add to Home Screen on an iPhone. Its icon opens the place where you stand with its noise and sources, and a tap on Record here records there until you stop it; you may say something about the place or the map in it. Signed in, the recording is kept with your account; without an account it is sent to us with its place and kept a year, unless you sign in on the same phone to claim it. In a browser, [quietmap.org/?record](/?record) does the same; on an iPhone, the Shortcuts app's action Open URLs with it can sit on the Action Button.
+Add the map to your phone's home screen: from the browser's menu on Android, from Share and Add to Home Screen on an iPhone. Its icon opens the place where you stand with its noise and sources, and a tap on Record here records there until you stop it; you may say something about the place or the map in it. Signed in, the recording is kept with your account; without an account it is sent to us with its place, and signing in later on the same phone moves it into your account. In a browser, [quietmap.org/?record](/?record) does the same; on an iPhone, the Shortcuts app's action Open URLs with it can sit on the Action Button.
 
 ## Help us make it better
 

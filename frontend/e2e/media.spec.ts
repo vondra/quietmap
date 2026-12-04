@@ -34,6 +34,11 @@ test('a recording at the open place goes to the account as a WAV; one not kept w
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
   // The fake microphone's beep shows on the level's bar.
   await expect.poll(async () => Number(await media.getByRole('meter', { name: 'Sound level' }).getAttribute('aria-valuenow'))).toBeGreaterThan(-60)
+  // Drawn as a phone's voice recorder draws it, not as a bar that fills like the time: three seconds of
+  // tenths, the beep's taller than the quiet between.
+  const bars = media.getByRole('meter', { name: 'Sound level' }).locator('span')
+  await expect(bars).toHaveCount(30)
+  await expect.poll(async () => new Set(await bars.evaluateAll(spans => spans.map(span => (span as HTMLElement).style.height))).size).toBeGreaterThan(1)
   await page.screenshot({ path: test.info().outputPath('recording-level.png') })
   // The page's clock held, so that the tap, not the pause, sends it again.
   await page.clock.pauseAt(Date.now() + 1000)
@@ -399,7 +404,7 @@ test.describe('signed out, the session, the claims and the limits', () => {
     const media = page.getByTestId('place-media')
     const note = media.getByTestId('without-account-note')
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(note).toHaveText('Sent with its place and kept a year; sign in on this phone to keep it with your places.')
+    await expect(note).toHaveText('Sent to us with its place. Sign in to see your recordings later.')
     await page.screenshot({ path: test.info().outputPath('without-account-note.png') })
     await media.getByRole('button', { name: 'OK, record' }).tap()
     await expect(media.getByTestId('recording-time')).toHaveText('0:01')
@@ -510,7 +515,7 @@ test.describe('signed out, the session, the claims and the limits', () => {
     await signedInMap(page, { signedIn: false })
     await openPoint(page)
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(page.getByTestId('without-account-note')).toHaveText('Sent with its place and kept a year; this browser cannot claim it later.')
+    await expect(page.getByTestId('without-account-note')).toHaveText('Sent to us with its place.')
   })
 })
 

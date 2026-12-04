@@ -3,7 +3,7 @@
 // files lie beside the database (`<database>-media/<account id>/<item id>.wav|.jpg`). A take recorded
 // without an account is an item without an owner, with its device's random id's SHA-256, its file
 // apart (`<database>-anonymous/<item id>.wav`) and staying there: an account signed in on that device
-// claims it by becoming its owner, and one nobody claims goes after a year. Tokens are 32 random bytes
+// claims it by becoming its owner, and one nobody claims stays. Tokens are 32 random bytes
 // and only their SHA-256 is kept, so the database alone signs nobody in. Every change that must not
 // half happen is one transaction, and a file is written before its row's: a crash leaves at most a
 // file without a row, which a sweep removes.
@@ -35,8 +35,7 @@ export const MEDIA_BYTES_MAX = 2 * 1024 ** 3
 export const ANONYMOUS_TAKES_A_DEVICE_A_DAY = 20
 export const ANONYMOUS_TAKES_A_DAY = 500
 export const ANONYMOUS_BYTES_A_DAY = 2 * 1024 ** 3
-/** A take nobody claimed goes after this long (the terms say so), and those kept take at most this. */
-export const ANONYMOUS_KEPT_MS = 365 * DAY_MS
+/** Takes nobody claimed, kept as long as they help the map (the terms), take at most this. */
 const ANONYMOUS_KEPT_BYTES_MAX = 20 * 1024 ** 3
 /** A file without a row, from a write cut short, is swept this long after it was written, and the sweep
  *  runs at most this often. */
@@ -208,10 +207,6 @@ export class AccountStore {
     this.#db.prepare('DELETE FROM login_links WHERE created_at <= ?').run(now - HOUR_MS)
     this.#db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now)
     this.#db.prepare('DELETE FROM anonymous_receipts WHERE received_at <= ?').run(now - DAY_MS)
-    // The rows first: a file whose row went is swept when its own removal fails.
-    const expired = this.#db.prepare('DELETE FROM media WHERE user_id IS NULL AND received_at <= ? RETURNING id')
-      .all(now - ANONYMOUS_KEPT_MS) as { id: string }[]
-    for (const { id } of expired) removeQuietly(join(this.#anonymous, id + MEDIA_KINDS.sound.extension))
     if (now - this.#swept >= SWEEP_MS) this.#sweepFilesWithoutRows(now)
   }
 

@@ -58,14 +58,15 @@ its delivery log for 30 days. An address that asked for a link is kept for an ho
 many links it gets, and is never used for anything else.
 
 **Recordings and photos** you make at a place while signed in are kept on our server with your account,
-and only you can open them, until you delete them or the account, which deletes them at once, and
-from the backup copies within five weeks. A
-recording keeps everything it heard, voices nearby too, with the browser, screen size, microphone name
-and sound processing the browser reports, to compute its levels later. A photo is kept without its
-camera metadata, the position among it: your phone redraws it, and our server removes any left.
-A recording you send without an account is given to us with your pressing of record, with its place
-and nothing you wrote, and kept on our server for a year, shown to nobody but us, unless you sign in on
-the same phone to claim it for your account.
+and no other visitor can open them, until you delete them or the account, which deletes them at once,
+and from the backup copies within five weeks. A recording keeps everything it heard, voices nearby too,
+with the browser, screen size, microphone name and sound processing the browser reports: we compute its
+levels from it and read what you say in it, to improve the map. A photo is kept without its camera
+metadata, the position among it: your phone redraws it, and our server removes any left.
+A recording you send without an account is given to us when you press record, with its place and
+nothing you wrote, and kept as long as it helps the map. We read what is said in it, and may show its
+levels and its sound on the map, with speech and anything personal taken out. Signing in on the same
+phone moves it into your account.
 
 Questions: [info@quietmap.org](mailto:info@quietmap.org).
 

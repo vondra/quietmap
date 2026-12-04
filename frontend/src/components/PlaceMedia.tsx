@@ -10,12 +10,13 @@ import { Camera, CircleStop, Clock, Image as ImageIcon, LoaderCircle, Mic, Play,
 import { mediaUrl, toldWithoutAccount, withoutAccountNoteDue } from '../lib/media'
 import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
+import { LEVELS_SHOWN } from '../lib/recorder'
 import { BUTTON, ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
 const CHIP = 'flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-sm hover:bg-accent'
 
-/** The live level's bar spans these dBFS: a phone's microphone hisses near the bottom, a loud street
- *  fills it. */
+/** The live level's bars span these dBFS: a phone's microphone hisses near the bottom, a loud street
+ *  fills them. */
 const LEVEL_SHOWN_DBFS = { from: -90, to: -20 }
 
 /** m:ss */
@@ -57,37 +58,41 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
   )
 }
 
-/** How to hold the phone, said before a take, which lasts `length`; not signed in (or not known yet),
- *  once, where a take without an account goes and for how long, or, in a browser that keeps nothing, that
- *  it cannot be claimed: told once shown. */
-export function HowToRecord({ signedOut }: { signedOut: boolean }) {
-  const [due] = useState(() => signedOut ? withoutAccountNoteDue() : null)
+/** What a take hears and how to help it, said before a take; not signed in (or not known yet), once,
+ *  that a take without an account comes to us with its place, and where this browser can claim it, that
+ *  signing in shows it: told once shown to a session known to be signed out, and gone once it is known
+ *  to be signed in. */
+export function HowToRecord({ account }: { account: string | null | undefined }) {
+  const [due] = useState(withoutAccountNoteDue)
+  const told = typeof account === 'string' ? null : due
   useEffect(() => {
-    if (due) toldWithoutAccount()
-  }, [due])
+    if (told && account === null) toldWithoutAccount()
+  }, [told, account])
   return (
     <>
       <p className="text-foreground">
         It hears the noise around you, and wind spoils it: hold the phone by its sides, its microphones free.
         Say anything about this place or the map, we read it, then let it be quiet for a while. It records until Stop.
       </p>
-      {due && (
+      {told && (
         <p data-testid="without-account-note">
-          {due === 'claimable' ? 'Sent with its place and kept a year; sign in on this phone to keep it with your places.'
-            : 'Sent with its place and kept a year; this browser cannot claim it later.'}
+          {told === 'claimable' ? 'Sent to us with its place. Sign in to see your recordings later.' : 'Sent to us with its place.'}
         </p>
       )}
     </>
   )
 }
 
-/** The take's level as a bar of fixed width, so that nothing moves as it changes. */
-function SoundLevel({ level }: { level: number | null }) {
+/** The last tenths' levels as bars, newest at the right, as a phone's voice recorder draws them: one bar
+ *  filling would read as the time passing. Its value is the loudest of them. */
+function SoundLevels({ levels }: { levels: number[] }) {
   const { from, to } = LEVEL_SHOWN_DBFS
-  const shown = Math.max(from, Math.min(to, level ?? from))
+  const shown = (level: number | undefined) => Math.max(from, Math.min(to, level ?? from))
   return (
-    <span role="meter" aria-label="Sound level" aria-valuemin={from} aria-valuemax={to} aria-valuenow={Math.round(shown)} className="h-1.5 w-16 overflow-hidden rounded-full bg-border">
-      <span className="block h-full bg-foreground" style={{ width: `${(shown - from) / (to - from) * 100}%` }} />
+    <span role="meter" aria-label="Sound level" aria-valuemin={from} aria-valuemax={to} aria-valuenow={Math.round(shown(Math.max(...levels)))} className="flex h-5 items-center gap-0.5">
+      {Array.from({ length: LEVELS_SHOWN }, (_, k) => levels[levels.length - LEVELS_SHOWN + k]).map((level, k) => (
+        <span key={k} className="min-h-0.5 w-0.5 rounded-full bg-foreground" style={{ height: `${(shown(level) - from) / (to - from) * 100}%` }} />
+      ))}
     </span>
   )
 }
@@ -136,7 +141,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
       {shown.asking && (
         <div className="flex flex-col gap-2">
-          <HowToRecord signedOut={typeof shown.account !== 'string'} />
+          <HowToRecord account={shown.account} />
           <div className="flex justify-end gap-2">
             <button className={BUTTON} onClick={() => media.ask(false)}>Cancel</button>
             <button className={PRIMARY_BUTTON} onClick={() => media.record()}>OK, record</button>
@@ -153,7 +158,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
             <span data-testid="recording-time" className="flex flex-1 items-center gap-2 font-medium text-foreground tabular-nums">
               <span className="size-2.5 animate-pulse rounded-full bg-red-600" aria-hidden="true" />
               {recording.secondsMax === null ? clock(recording.seconds) : `${clock(recording.secondsMax - recording.seconds)} left`}
-              <SoundLevel level={recording.level} />
+              <SoundLevels levels={recording.levels} />
             </span>
           )}
           <button className={PRIMARY_BUTTON} onClick={media.stopRecording}>

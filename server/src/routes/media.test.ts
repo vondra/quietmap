@@ -9,10 +9,10 @@
 // device, one take under its id whichever way it came; refused unless the page's WAV of at most ten
 // minutes with its point and time alone, from the map, with its device, its headers before its body; a
 // device's, every device's and a connection's limits said with when they reopen, counted in a ledger a
-// claim does not shrink; a claim's checks before any body; a year's keeping, a ceiling, and files
-// without rows swept.
+// claim does not shrink; a claim's checks before any body; a take nobody claims kept, a ceiling, and
+// files without rows swept.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -25,7 +25,7 @@ import Fastify from 'fastify'
 import compress from '@fastify/compress'
 import rateLimit from '@fastify/rate-limit'
 import { RECORDING_SAMPLES_MAX, pcm16, wavHeader } from '../../../frontend/src/lib/wav.ts'
-import { ANONYMOUS_BYTES_A_DAY, ANONYMOUS_KEPT_MS, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
+import { ANONYMOUS_BYTES_A_DAY, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
 import { accountRoutes } from './account.ts'
 import { mediaRoutes } from './media.ts'
 
@@ -331,11 +331,11 @@ test("a claim's own checks come before any body, and a client's claims are limit
   assert.equal((await limited.claim(other)).statusCode, 429)
 })
 
-test('a take nobody claims goes after a year with its file, those kept take at most their ceiling, and files without rows are swept', async (t) => {
+test('a take nobody claims stays with its file, those kept take at most their ceiling, and files without rows are swept', async (t) => {
   const { store, sendAnonymous, anonymous } = await server(t, { anonymousKeptBytesMax: 3 * wav(1).length })
   const now = Date.now()
   const take = (k: number) => ({ id: id(k), ...PLACE, takenAt: TAKEN_AT, durationS: 1 })
-  assert.equal(typeof store.addAnonymousTake(DEVICE, take(1), wav(1), now - ANONYMOUS_KEPT_MS - 1000), 'object')
+  assert.equal(typeof store.addAnonymousTake(DEVICE, take(1), wav(1), now - 2 * 365 * 86_400_000), 'object')
   assert.equal(typeof store.addAnonymousTake(DEVICE, take(2), wav(1), now), 'object')
   assert.equal((await sendAnonymous(3, wav(1))).statusCode, 200)
   const full = await sendAnonymous(4, wav(1))
@@ -352,7 +352,7 @@ test('a take nobody claims goes after a year with its file, those kept take at m
   written(part, 2 * 3_600_000)
   written(fresh, 600_000)
   store.forgetEnded(sweptAt)
-  assert.deepEqual(readdirSync(anonymous).sort(), [`${id(2)}.wav`, `${id(3)}.wav`, `${id(11)}.wav`])
+  assert.deepEqual(readdirSync(anonymous).sort(), [`${id(1)}.wav`, `${id(2)}.wav`, `${id(3)}.wav`, `${id(11)}.wav`])
   assert.equal(existsSync(fresh), true)
 })
 
@@ -423,15 +423,4 @@ test("a take's room on the disk is judged once, before its file is written", asy
   t.after(() => store.close())
   const take = store.addAnonymousTake(DEVICE, { id: id(1), ...PLACE, takenAt: TAKEN_AT, durationS: 400 }, recording, Date.now())
   assert.equal(typeof take, 'object', String(take))
-})
-
-test("an expired take's file that cannot be removed stops neither the expiry nor the others'", async (t) => {
-  const { store, anonymous } = await server(t)
-  const old = Date.now() - ANONYMOUS_KEPT_MS - 1000
-  for (const k of [1, 2]) store.addAnonymousTake(DEVICE, { id: id(k), ...PLACE, takenAt: TAKEN_AT, durationS: 1 }, wav(1), old)
-  // A directory with something in it where the first file was: removing it as a file fails.
-  await rm(join(anonymous, `${id(1)}.wav`), { force: true })
-  mkdirSync(join(anonymous, `${id(1)}.wav`, 'inside'), { recursive: true })
-  assert.doesNotThrow(() => store.forgetEnded(Date.now()))
-  assert.equal(existsSync(join(anonymous, `${id(2)}.wav`)), false)
 })

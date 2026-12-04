@@ -42,6 +42,8 @@ test.describe('phone', () => {
       const button = here.getByRole('button', { name: 'Record here' })
       await expect(button).toBeVisible()
       await expect(here).toContainText('It records until Stop.')
+      // Signed in, the word on takes without an account goes, though the session came after the card.
+      await expect(here.getByTestId('without-account-note')).toHaveCount(0)
       await expect(page.getByTestId('open-place')).toBeVisible()
       // The word left the address: a reload or a copied link does not record again.
       expect(new URL(page.url()).search).toBe('')

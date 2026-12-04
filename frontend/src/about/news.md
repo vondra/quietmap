@@ -31,9 +31,9 @@ intro: What changed in the map each month, and what comes next.
 - **Most and least exposed façades.** A building's level opens to its most exposed façade, the one the
   EU's noise directive assesses, and to its least exposed; the
   [API](/about/api#building-and-point-answers) gives both.
-- **Record where you stand.** Signed in on a phone, [quietmap.org/?record](/?record) opens the place
-  where you stand, and one tap records 30 seconds there. The [FAQ](/about#faq) shows how to put it on
-  the home screen or an iPhone's Action Button.
+- **Record where you stand.** On a phone, [quietmap.org/?record](/?record) opens the place where you
+  stand, and one tap records there until you stop it, signed in or not. The [FAQ](/about#faq) shows how
+  to put it on the home screen or an iPhone's Action Button.
 - **Recordings kept.** A recording or photo not yet saved survives a reload and is sent again. A take
   that hears nothing from the microphone stops and says so, and a bar shows the level while recording.
 - **British traffic counts.** Six British cities in a European compilation republish the Department

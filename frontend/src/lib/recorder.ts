@@ -33,6 +33,8 @@ const NO_SOUND_CHECKED_S = 2
 const NO_SOUND = "No sound arrives from the microphone. Turn Bluetooth off, or choose the phone's own microphone, and record again."
 /** Raised when what a take keeps, or how, changes. */
 const RECORDER_VERSION = 1
+/** The tenths of a second whose levels the page draws while recording: three seconds. */
+export const LEVELS_SHOWN = 30
 
 /** Asking for the microphone; audio held back by the browser until a tap; recording. */
 export type RecordingPhase = 'asking' | 'held' | 'recording'
@@ -95,10 +97,10 @@ async function device(): Promise<Record<string, unknown> | null> {
 }
 
 /** Starts a recording, in the tap that asked for it, of at most `secondsMax`. `onPhase` hears its phase,
- *  the seconds taken and the level to show (dBFS, null before any sound came); `onEnd` gets the take,
+ *  the seconds taken and the last LEVELS_SHOWN tenths' levels (dBFS, oldest first); `onEnd` gets the take,
  *  or null and what went wrong when nothing was taken. */
 export function startRecording(
-  onPhase: (phase: RecordingPhase, seconds: number, level: number | null) => void,
+  onPhase: (phase: RecordingPhase, seconds: number, levels: number[]) => void,
   onEnd: (take: Take | null, problem?: string) => void,
   secondsMax: number | null = null,
 ): Recorder {
@@ -110,8 +112,7 @@ export function startRecording(
   const blocks: Int16Array<ArrayBuffer>[] = []
   let taken = 0
   let takenAt: number | null = null
-  /** The levels of the last second's tenths, of which the loudest is shown: a single tenth flickers, and
-   *  a short sound between two would not show. */
+  /** The levels of the last LEVELS_SHOWN tenths, oldest first. */
   const recentLevels: number[] = []
   /** The squares of the samples of the first NO_SOUND_CHECKED_S, until they are judged. */
   let squaresAtStart: number | null = 0
@@ -136,7 +137,7 @@ export function startRecording(
     if (ended) void lock.release()
     else wakeLock = lock
   }).catch(() => {})
-  const show = () => onPhase(phase, Math.floor(taken / rate), recentLevels.length ? Math.max(...recentLevels) : null)
+  const show = () => onPhase(phase, Math.floor(taken / rate), [...recentLevels])
 
   const hidden = () => {
     if (document.visibilityState === 'hidden') end('hidden')
@@ -174,7 +175,7 @@ export function startRecording(
     const kept = samples.subarray(0, samplesMax - taken)
     const squares = kept.reduce((sum, sample) => sum + sample * sample, 0)
     recentLevels.push(dbfs(squares, kept.length))
-    if (recentLevels.length > 10) recentLevels.shift()
+    if (recentLevels.length > LEVELS_SHOWN) recentLevels.shift()
     blocks.push(pcm16(kept))
     taken += kept.length
     if (squaresAtStart !== null) {
