@@ -450,14 +450,17 @@ implement the same year-selected movement format for timetables and other rail o
 Passenger and freight evidence are selected separately. Domestic national sources take priority
 over general feeds; cross-border services do not replace another country's national counts.
 A train is routed from stop to stop. At a stop it may use the nearest track and that track's line
-beside it: a track with the same line name or number within 50 m, one without a name within 15 m,
-no other line's. Between stops it takes the shortest way, kept to its trip's drawn path where the
-timetable draws one. A way longer than two and a half times the distance between the stops (along
-the drawn path, where there is one) plus 2 km is not taken: the train stays off the map there
-rather than counting on another line. Where the timetable draws no path and a second way at most a fifth longer parts from the
-first, the train counts only where the two run together. Each passage is shared equally among the
-track it runs on and its line's parallel tracks beside it, so a double-track line carries half its
-trains on each track, and a line's count is the sum of its tracks' trains. The annual sum retains repeated passages and changes of direction. Trams, light
+beside it: a track with the same line name or number within 50 m and 20 degrees of its heading, one
+without a name within 15 m and 10 degrees, no other line's. Between stops it takes the shortest way,
+kept to its trip's drawn path where the timetable draws one. Where the timetable draws no path and
+a second way at most a fifth longer parts from the first, the train counts only where the two run
+side by side, within 50 m. Where what it counts is longer than two and a half times the distance
+between the stops (along the drawn path, where there is one) plus 2 km, the train stays off the map
+there rather than counting on another line. Each passage is shared equally among the track it runs
+on and its line's parallel tracks where they run beside it, so a double-track line carries half its
+trains on each track, and a line's count is the sum of its tracks' trains. A track mapped for
+freight only, or taken by a yard's outline, takes no share of a passenger train. The annual sum
+retains repeated passages and changes of direction. Trams, light
 rail and metros are not routed: each track within 500 m of a station takes the station's
 departures in both directions (a station is a stop's topmost parent in the timetable, else the
 stops of its name within 150 m), and the line carries each station once, shared by its tracks; a
