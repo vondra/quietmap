@@ -3,6 +3,7 @@
 //! on the tracks at every point sum to the one train walked there.
 use super::leg_matcher::LegMatcher;
 use super::network::{Edge, Network};
+use super::parallel_geometry::line_tokens;
 use super::service::match_service;
 use super::source_routes::Routes;
 use super::square_intervals::Interval;
@@ -22,6 +23,8 @@ const LATITUDE: f64 = -0.1;
 /// A track along a parallel: its way, its offset north of the walked track (metres), its first
 /// and last longitude.
 type Track = (i64, f64, f64, f64);
+/// A track's ref, name and traffic mode.
+type Tags = (&'static str, &'static str, u8);
 
 fn model() -> RailModel {
     serde_json::from_value(serde_json::json!({
@@ -40,11 +43,17 @@ fn latitude(offset_m: f64) -> f64 {
 }
 
 /// One train a day walked along way 1 from end to end, then cut and allocated in square
-/// 256:256: each allocated row's (western and eastern longitude, passenger trains a day).
-fn allocated(tracks: &[Track]) -> Vec<(f64, f64, f64)> {
+/// 256:256: each allocated row's (way, western and eastern longitude, passenger trains a day),
+/// every track of ref `R`.
+fn allocated(tracks: &[Track]) -> Vec<(i64, f64, f64, f64)> {
+    allocated_tagged(tracks, &vec![("R", "", 0); tracks.len()])
+}
+
+fn allocated_tagged(tracks: &[Track], tags: &[Tags]) -> Vec<(i64, f64, f64, f64)> {
     let mut net = Network::default();
     let mut pieces = HashMap::new();
-    for &(way, offset, west, east) in tracks {
+    for (&(way, offset, west, east), &(reference, name, traffic_mode)) in tracks.iter().zip(tags) {
+        let (corridor, corridor_name) = line_tokens(reference, name);
         let (a, b) = ([latitude(offset), west], [latitude(offset), east]);
         let length = flat_dist(a[0], a[1], b[0], b[1]);
         net.nodes.extend([a, b]);
@@ -58,10 +67,10 @@ fn allocated(tracks: &[Track]) -> Vec<(f64, f64, f64)> {
             extent: [0.0, length],
             rail_type: 0,
             usage: 0,
-            traffic_mode: 0,
+            traffic_mode,
             country: *b"CZ",
-            corridor: "R".into(),
-            corridor_name: String::new(),
+            corridor,
+            corridor_name,
             traversal_only: false,
         });
         pieces.insert((way, 0i16), Piece::new(0.0, 0.0, length, vec![a, b]));
@@ -78,7 +87,7 @@ fn allocated(tracks: &[Track]) -> Vec<(f64, f64, f64)> {
     let matched = match_service(
         &Routes::default(),
         &mut LegMatcher::new(&net),
-        &mut TwinTracks::new(&net),
+        &mut TwinTracks::new(&net, &Default::default()),
         &stops,
         &[],
     );
@@ -141,7 +150,10 @@ fn allocated(tracks: &[Track]) -> Vec<(f64, f64, f64)> {
         ("rail_type", u8s(0)),
         ("usage", u8s(0)),
         ("service", u8s(0)),
-        ("traffic_mode", u8s(0)),
+        (
+            "traffic_mode",
+            Arc::new(UInt8Array::from_iter_values(tags.iter().map(|t| t.2))) as ArrayRef,
+        ),
         ("maxspeed", Arc::new(UInt16Array::from(vec![120; count]))),
         (
             "highspeed",
@@ -151,8 +163,14 @@ fn allocated(tracks: &[Track]) -> Vec<(f64, f64, f64)> {
             "country_iso",
             Arc::new(UInt16Array::from(vec![u16::from_le_bytes(*b"CZ"); count])),
         ),
-        ("ref", Arc::new(StringArray::from(vec!["R"; count]))),
-        ("name", Arc::new(StringArray::from(vec![""; count]))),
+        (
+            "ref",
+            Arc::new(StringArray::from_iter_values(tags.iter().map(|t| t.0))),
+        ),
+        (
+            "name",
+            Arc::new(StringArray::from_iter_values(tags.iter().map(|t| t.1))),
+        ),
     ])
     .unwrap();
     let expanded = super::write::expand_rows(
@@ -171,6 +189,7 @@ fn allocated(tracks: &[Track]) -> Vec<(f64, f64, f64)> {
             let longitude = |gx: i32| f64::from(gx) / 2f64.powi(30) * 360.0 - 180.0;
             let (a, b) = (longitude(geom.start_gx), longitude(geom.end_gx));
             (
+                row.osm_id,
                 a.min(b),
                 a.max(b),
                 row.child.traffic.passenger.periods.iter().sum(),
@@ -179,12 +198,19 @@ fn allocated(tracks: &[Track]) -> Vec<(f64, f64, f64)> {
         .collect()
 }
 
-/// The trains on every track at `longitude`.
-fn at(rows: &[(f64, f64, f64)], longitude: f64) -> f64 {
+/// The trains on the tracks of `ways` (all when empty) at `longitude`.
+fn on(rows: &[(i64, f64, f64, f64)], ways: &[i64], longitude: f64) -> f64 {
     rows.iter()
-        .filter(|(west, east, _)| *west < longitude && longitude < *east)
-        .map(|(_, _, trains)| trains)
+        .filter(|(way, west, east, _)| {
+            (ways.is_empty() || ways.contains(way)) && *west < longitude && longitude < *east
+        })
+        .map(|(_, _, _, trains)| trains)
         .sum()
+}
+
+/// The trains on every track at `longitude`.
+fn at(rows: &[(i64, f64, f64, f64)], longitude: f64) -> f64 {
+    on(rows, &[], longitude)
 }
 
 fn assert_conserved(tracks: &[Track], longitudes: &[f64]) {
@@ -248,4 +274,35 @@ fn a_short_twin_shares_the_stretch_it_runs_beside() {
         &[(1, 0.0, 0.10, 0.11), (2, 5.6, 0.108, 0.11)],
         &[0.103, 0.109],
     );
+}
+
+/// A track named only `Lehigh Line` beside one with ref `LEHL` and that name is the line's other
+/// track: it shares the train, where it was no twin and kept the class prior beside the timetable.
+#[test]
+fn a_name_only_twin_of_a_ref_and_name_track_is_the_lines() {
+    let rows = allocated_tagged(
+        &[(1, 0.0, 0.10, 0.11), (2, 5.6, 0.10, 0.11)],
+        &[("LEHL", "Lehigh Line", 0), ("", "Lehigh Line", 0)],
+    );
+    for longitude in [0.102, 0.108] {
+        assert!((at(&rows, longitude) - 1.0).abs() < 1e-6, "{rows:?}");
+    }
+}
+
+/// A freight-only third track beside a double line takes no passenger train: the double line's
+/// tracks carry half each, where the freight track took a third of the train.
+#[test]
+fn a_freight_only_track_takes_no_passenger_share() {
+    let rows = allocated_tagged(
+        &[
+            (1, 0.0, 0.10, 0.11),
+            (2, 5.6, 0.10, 0.11),
+            (3, 11.2, 0.10, 0.11),
+        ],
+        &[("R", "", 0), ("R", "", 0), ("R", "", 2)],
+    );
+    for longitude in [0.102, 0.108] {
+        assert!((at(&rows, longitude) - 1.0).abs() < 1e-6, "{rows:?}");
+        assert_eq!(on(&rows, &[3], longitude), 0.0, "{rows:?}");
+    }
 }

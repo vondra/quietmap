@@ -512,7 +512,7 @@ mod tests {
         track(&mut net, 8, 1, 6);
         net.index();
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net);
+        let mut twins = TwinTracks::new(&net, &Default::default());
         let stops = [
             mk_stop("x", [44.99999, 3.9995]),
             mk_stop("y", [44.99999, 4.0205]),
@@ -547,6 +547,53 @@ mod tests {
         }
     }
 
+    /// A track beside the walked one that a yard's polygon takes for its own carries none of the
+    /// trains: the yard keeps it, where a shared passage exempted it from the yard.
+    #[test]
+    fn a_yard_track_beside_the_line_takes_no_share() {
+        let mut net = Network::default();
+        net.nodes = vec![[45.0, 4.0], [45.0, 4.02], [45.00005, 4.0], [45.00005, 4.02]];
+        for (way, a, b) in [(1, 0, 1), (3, 2, 3)] {
+            let length = distance(net.nodes[a], net.nodes[b]);
+            net.edges.push(Edge {
+                nodes: [a, b],
+                points: [net.nodes[a], net.nodes[b]],
+                length,
+                way,
+                segment: 0,
+                square: [100, 100],
+                extent: [0.0, length],
+                rail_type: 0,
+                usage: 0,
+                traffic_mode: 0,
+                country: *b"FR",
+                corridor: String::new(),
+                corridor_name: String::new(),
+                traversal_only: false,
+            });
+        }
+        net.index();
+        let yard = std::collections::HashSet::from([([100, 100], 3, 0)]);
+        let stops = [
+            mk_stop("x", [44.99999, 4.0005]),
+            mk_stop("y", [44.99999, 4.0195]),
+        ];
+        let matched = match_service(
+            &Routes::default(),
+            &mut LegMatcher::new(&net),
+            &mut TwinTracks::new(&net, &yard),
+            &stops,
+            &[],
+        );
+        assert_eq!(matched.failed, 0);
+        assert!(
+            matched
+                .passages
+                .iter()
+                .all(|passage| passage.way == 1 && passage.share == 1.0)
+        );
+    }
+
     #[test]
     fn station_stub_checks_both_orders_and_reversal_retains_return_leg() {
         let stops = [mk_stop("a", [0.0, 0.0]), mk_stop("b", [0.0, 0.01])];
@@ -566,7 +613,7 @@ mod tests {
         let pts = [[0.0, 0.0], [0.005, 0.005], [0.0, 0.010]];
         let net = straight_net(&pts);
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net);
+        let mut twins = TwinTracks::new(&net, &Default::default());
         let stops = [mk_stop("C", pts[2]), mk_stop("A", pts[0])];
         assert!(!geometry(&stops, &pts).is_empty());
         let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &pts);
@@ -584,7 +631,7 @@ mod tests {
         let pts = [[0.0, 0.0], [0.0, 0.004], [0.0, 0.008]];
         let net = straight_net(&pts);
         let mut matcher = LegMatcher::new(&net);
-        let mut twins = TwinTracks::new(&net);
+        let mut twins = TwinTracks::new(&net, &Default::default());
         // First stop lies 450 m north of track (> 300 m snap gate), second stop is on track.
         let stops = [mk_stop("off", [0.0041, 0.0005]), mk_stop("on", pts[2])];
         let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &pts);

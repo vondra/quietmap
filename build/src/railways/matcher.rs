@@ -212,6 +212,10 @@ pub fn read(
     } else {
         None
     };
+    // Tracks a yard polygon takes for its own, by square as the scopes' networks reach them: no
+    // passage is shared onto them, so they stay the yard's (`yards`).
+    let mut yard_tracks = HashSet::new();
+    let mut yard_squares = HashSet::new();
     let rail_squares = if groups
         .values()
         .flatten()
@@ -236,8 +240,20 @@ pub fn read(
             .filter(|movement| matches!(movement.location, Location::Service { .. }));
         if services.clone().next().is_some() {
             let graph = Network::read(geography, bounds)?;
+            let unread: HashSet<[u16; 2]> = graph
+                .edges
+                .iter()
+                .map(|edge| edge.square)
+                .filter(|square| !yard_squares.contains(square))
+                .collect();
+            yard_tracks.extend(super::yards::yard_stamped_keys(
+                geography,
+                &unread,
+                &HashSet::new(),
+            )?);
+            yard_squares.extend(unread);
             let mut matcher = LegMatcher::new(&graph);
-            let mut twins = TwinTracks::new(&graph);
+            let mut twins = TwinTracks::new(&graph, &yard_tracks);
             let mut occurrence = 0;
             let mut totals = [0; 4];
             for (index, movement) in services.enumerate() {

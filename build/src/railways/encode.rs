@@ -47,6 +47,8 @@ pub(crate) struct Expanded {
     pub prior: super::merge::RowTraffic,
     pub osm_id: i64,
     pub corridor: String,
+    /// The name beside a different ref (`parallel_geometry::line_tokens`).
+    pub corridor_name: String,
     pub rail_type: u8,
     pub usage: u8,
     pub service: u8,

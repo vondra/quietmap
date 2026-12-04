@@ -43,8 +43,8 @@ fn for_each_snap(
 }
 
 /// Each component's tracks at a stop: its nearest edge, then every other track of the same line
-/// passing abreast of the stop, as far beyond the nearest as a cross-section's tracks may lie
-/// apart, nearer first. A train stopping there may use any of its line's tracks; held to the
+/// passing abreast of the stop, as far beyond the nearest and as near its heading as a
+/// cross-section's tracks may lie, nearer first. A train stopping there may use any of its line's tracks; held to the
 /// nearest, a leg between stops nearest to different tracks of a double line was walked to a
 /// crossover and back (SNCF's Montceau-les-Mines to Blanzy, 3.4 km, over 25 km through
 /// Montchanin; France round 2026-12-03). Another line's tracks beside it are not the train's
@@ -88,12 +88,33 @@ fn snaps(
                     && edge.rail_type == line.rail_type
                     && snap.fraction > 0.0
                     && snap.fraction < 1.0
-                    && same_line_limits(&line.corridor, &edge.corridor)
-                        .is_some_and(|(lateral, _)| snap.distance <= nearest.distance + lateral)
+                    && same_line_limits(
+                        (&line.corridor, &line.corridor_name),
+                        (&edge.corridor, &edge.corridor_name),
+                    )
+                    .is_some_and(|(lateral, heading)| {
+                        snap.distance <= nearest.distance + lateral
+                            && crossing_angle_deg(line, edge) < heading
+                    })
             }));
             (component, tracks)
         })
         .collect()
+}
+
+/// The angle between two edges' directions, from 0 to 90 degrees.
+fn crossing_angle_deg(a: &Edge, b: &Edge) -> f64 {
+    let direction = |edge: &Edge| {
+        let [p, q] = edge.points;
+        [
+            crate::osm::geometry::wrapped_longitude_delta(p[1], q[1]) * p[0].to_radians().cos(),
+            q[0] - p[0],
+        ]
+    };
+    let (u, v) = (direction(a), direction(b));
+    let cross = u[0] * v[1] - u[1] * v[0];
+    let dot = u[0] * v[0] + u[1] * v[1];
+    cross.abs().atan2(dot.abs()).to_degrees()
 }
 
 fn collect_snaps(
@@ -510,6 +531,23 @@ mod tests {
             .map(|visit| net.edges[visit.edge].way)
             .collect();
         assert_eq!(ways.len(), 1);
+    }
+
+    /// A track of the stop's line crossing it at 55 degrees within 10 m is not one of the stop's
+    /// tracks: a line's tracks run within 20 degrees of each other.
+    #[test]
+    fn a_stop_offers_no_track_of_its_line_crossing_it() {
+        let mut net = Network::default();
+        net.nodes = vec![[45.0, 3.99], [45.0, 4.01], [44.995, 3.995], [45.005, 4.005]];
+        push_edge(&mut net, 0, 1, 1, 0);
+        push_edge(&mut net, 2, 3, 2, 0);
+        push_edge(&mut net, 3, 1, 3, 0);
+        net.index();
+        let ways: Vec<i64> = snaps(&net, [45.00001, 4.0001], &|_| true)
+            .iter()
+            .flat_map(|(_, tracks)| tracks.iter().map(|snap| net.edges[snap.edge].way))
+            .collect();
+        assert_eq!(ways, [1], "{ways:?}");
     }
 
     /// Two lines side by side 5.6 m apart, the Frankston line bending north between two of its

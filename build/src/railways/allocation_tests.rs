@@ -135,6 +135,7 @@ fn service_tracks_keep_the_same_calendar_estimate_as_running_tracks() {
         prior: RowTraffic::default(),
         osm_id: 1,
         corridor: "line".into(),
+        corridor_name: String::new(),
         rail_type: 0,
         usage: 0,
         service: 1,

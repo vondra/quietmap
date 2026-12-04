@@ -69,19 +69,53 @@ fn abreast_distance_m(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> Option
         .then(|| (point[0] - start[0] - t * dx).hypot(point[1] - start[1] - t * dy))
 }
 
-/// The lateral and heading limits within which two tracks of these refs or names are one line's:
-/// the same token allows 50 m and 20 degrees, none on either side 15 m and 10 degrees, two
-/// different tokens never.
-pub(super) fn same_line_limits(a: &str, b: &str) -> Option<(f64, f64)> {
-    let same_token = !a.is_empty() && a == b;
-    if !same_token && !a.is_empty() && !b.is_empty() {
-        return None;
-    }
-    Some(if same_token {
-        (SAME_TOKEN_LATERAL_M, SAME_TOKEN_HEADING_DEG)
+/// A track's line tokens from its tags: its ref, or its name without one, and its name beside a
+/// different ref, so that a track tagged only with that name still pairs with it (`LEHL` and
+/// `Lehigh Line`).
+pub(crate) fn line_tokens(reference: &str, name: &str) -> (String, String) {
+    let (reference, name) = (reference.trim(), name.trim());
+    if reference.is_empty() {
+        (name.to_owned(), String::new())
+    } else if name.is_empty() || name == reference {
+        (reference.to_owned(), String::new())
     } else {
-        (TOKENLESS_LATERAL_M, TOKENLESS_HEADING_DEG)
-    })
+        (reference.to_owned(), name.to_owned())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TokenRel {
+    Same,
+    Tokenless,
+    Conflict,
+}
+
+/// How the lines of two tracks relate by their tokens (`line_tokens`): the same line by ref or
+/// name, a ref's name matching the other's lone name included; either without a token; or two
+/// lines. One check for snaps, twins, cross-sections and corridor runs.
+pub(super) fn line_relation(a: (&str, &str), b: (&str, &str)) -> TokenRel {
+    let ((a, a_name), (b, b_name)) = (a, b);
+    if a.is_empty() || b.is_empty() {
+        TokenRel::Tokenless
+    } else if a == b
+        || (!a_name.is_empty() && b_name.is_empty() && a_name == b)
+        || (!b_name.is_empty() && a_name.is_empty() && b_name == a)
+    {
+        TokenRel::Same
+    } else {
+        TokenRel::Conflict
+    }
+}
+
+/// The lateral and heading limits within which two tracks are one line's: the same line by its
+/// tokens allows 50 m and 20 degrees, no token on either side 15 m and 10 degrees, two lines
+/// never.
+pub(super) fn same_line_limits(a: (&str, &str), b: (&str, &str)) -> Option<(f64, f64)> {
+    match line_relation(a, b) {
+        TokenRel::Same => Some((SAME_TOKEN_LATERAL_M, SAME_TOKEN_HEADING_DEG)),
+        TokenRel::Tokenless => Some((TOKENLESS_LATERAL_M, TOKENLESS_HEADING_DEG)),
+        TokenRel::Conflict => None,
+    }
 }
 
 fn sibling_limit(a: &Expanded, ta: &Track, b: &Expanded, tb: &Track) -> Option<f64> {
@@ -96,7 +130,10 @@ fn sibling_limit(a: &Expanded, ta: &Track, b: &Expanded, tb: &Track) -> Option<f
     if a_ends.contains(&(gb.start_gx, gb.start_gy)) || a_ends.contains(&(gb.end_gx, gb.end_gy)) {
         return None; // a spur meeting the track is not a sibling
     }
-    let (max_lateral_m, max_heading_deg) = same_line_limits(&a.corridor, &b.corridor)?;
+    let (max_lateral_m, max_heading_deg) = same_line_limits(
+        (&a.corridor, &a.corridor_name),
+        (&b.corridor, &b.corridor_name),
+    )?;
     let cross = ta.direction[0] * tb.direction[1] - ta.direction[1] * tb.direction[0];
     let dot = ta.direction[0] * tb.direction[0] + ta.direction[1] * tb.direction[1];
     (cross.abs().atan2(dot.abs()).to_degrees() < max_heading_deg).then_some(max_lateral_m)

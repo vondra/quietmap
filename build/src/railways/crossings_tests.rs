@@ -218,6 +218,7 @@ fn expanded_row_named(
         prior: class_prior(model, 0, 0, 0, country, 0),
         osm_id,
         corridor: corridor.to_owned(),
+        corridor_name: String::new(),
         rail_type: 0,
         usage: 0,
         service: 0,

@@ -167,9 +167,10 @@ fn track_share(
         }
     };
     // Class priors and whole-line guessed freight proxies are shared only among eligible tracks
-    // so downstream eligibility checks do not throw away the share of an ineligible twin.
+    // so downstream eligibility checks do not throw away the share of an ineligible twin; a
+    // passenger train runs on no track mapped freight-only, whatever counted it.
     let split_among_eligible =
-        from_prior || (is_freight && GUESSED_TRAIN_SOURCES.contains(&line.source_id));
+        from_prior || !is_freight || GUESSED_TRAIN_SOURCES.contains(&line.source_id);
     if split_among_eligible && (!allows(own) || capable_count == 0) {
         return CategoryFlow {
             periods: [0.0; 3],

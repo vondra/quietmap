@@ -216,18 +216,8 @@ impl Network {
                         .filter(|col| !col.is_null(row))
                         .map(|col| col.value(row).trim())
                         .unwrap_or("");
-                    let (corridor, corridor_name) = if !ref_text.is_empty() {
-                        (
-                            ref_text.to_owned(),
-                            if !name_text.is_empty() && name_text != ref_text {
-                                name_text.to_owned()
-                            } else {
-                                String::new()
-                            },
-                        )
-                    } else {
-                        (name_text.to_owned(), String::new())
-                    };
+                    let (corridor, corridor_name) =
+                        super::parallel_geometry::line_tokens(ref_text, name_text);
                     network.edges.push(Edge {
                         nodes,
                         points,

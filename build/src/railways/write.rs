@@ -181,13 +181,8 @@ pub(super) fn expand_rows(
             pieces.get(&(id, idx)),
             row_intervals,
         )?;
-        let ref_token = utf8_value(refs, row);
-        let name = utf8_value(names, row);
-        let corridor = if ref_token.trim().is_empty() {
-            name
-        } else {
-            ref_token
-        };
+        let (corridor, corridor_name) =
+            super::parallel_geometry::line_tokens(utf8_value(refs, row), utf8_value(names, row));
         let mode = traffic_mode.value(row);
         let prior = class_prior(
             model,
@@ -203,7 +198,8 @@ pub(super) fn expand_rows(
                 child,
                 prior,
                 osm_id: id,
-                corridor: corridor.trim().to_owned(),
+                corridor: corridor.clone(),
+                corridor_name: corridor_name.clone(),
                 rail_type: rail_type.value(row),
                 usage: usage.value(row),
                 service: service.value(row),
