@@ -4,11 +4,11 @@
 // (lib/account.ts). No password. A plain form with a named, labelled e-mail field and a submit button,
 // as browsers want to offer a saved address: the field is left for the visitor to press, as Chrome offers
 // its addresses on a press, not on a focus a script gave. The code awaited is kept in the browser while it
-// works (lib/sign-in-code.ts), so the panel opens on its field again after a reload; it is forgotten once
-// used, at its fifth miss, when it ends, and at "Change", which gives the address back for a new mail.
-import { useId, useState, type FormEvent } from 'react'
+// works (lib/sign-in-code.ts), so the panel opens on its field again after a reload, and the field stays
+// until the code is used, ends, or the visitor presses "Change", which gives the address back.
+import { useCallback, useEffect, useId, useState, type FormEvent } from 'react'
 import { mailSignInLink, signInWithCode } from '../lib/account'
-import { LINK_MS, WRONG_CODES_A_CODE, awaitCode, awaitedCode, type AwaitedCode } from '../lib/sign-in-code'
+import { LINK_MS, awaitCode, awaitedCode, forgetAwaitedCode, type AwaitedCode } from '../lib/sign-in-code'
 import { BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
 /** 16 px on a touch screen: iOS zooms the page into a smaller field and keeps it zoomed. */
@@ -31,23 +31,32 @@ export default function SignInForm({ onSignedIn }: { onSignedIn: () => Promise<b
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const wait = (awaited: AwaitedCode) => {
-    awaitCode(awaited)
-    setStep({ kind: 'code', awaited })
-  }
-  /** Forgets the code awaited and gives its address back, for a new mail or another address. */
-  const giveBack = ({ address }: AwaitedCode) => {
-    awaitCode(null)
+  /** Leaves the code awaited, its digits with it, and gives its address back for a new mail. */
+  const giveBack = useCallback(({ challenge, address }: AwaitedCode, problem: string | null) => {
+    forgetAwaitedCode(challenge)
+    setCode('')
     setEmail(address)
+    setError(problem)
     setStep({ kind: 'email' })
-  }
+  }, [])
+  // The code's time ends while its field is open.
+  useEffect(() => {
+    if (step.kind !== 'code') return
+    const ended = setTimeout(() => giveBack(step.awaited, 'The code has expired.'), step.awaited.until - Date.now())
+    return () => clearTimeout(ended)
+  }, [step, giveBack])
   const ask = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
+    // The server's code ends LINK_MS after it is made, which is after this request starts.
+    const started = Date.now()
     const answer = await mailSignInLink(email)
     setBusy(false)
     setError('problem' in answer ? answer.problem : null)
-    if ('challenge' in answer) wait({ challenge: answer.challenge, address: email.trim(), until: Date.now() + LINK_MS, misses: 0 })
+    if (!('challenge' in answer)) return
+    const awaited = { challenge: answer.challenge, address: email.trim(), until: started + LINK_MS }
+    awaitCode(awaited)
+    setStep({ kind: 'code', awaited })
   }
   // The panel shows the account once the session is read.
   const read = async () => {
@@ -59,18 +68,12 @@ export default function SignInForm({ onSignedIn }: { onSignedIn: () => Promise<b
     setBusy(true)
     const failure = await signInWithCode(awaited.challenge, code)
     setBusy(false)
-    setError(failure?.problem ?? null)
-    if (failure == null) {
-      // Spent, the code leaves the screen and the browser at once.
-      awaitCode(null)
-      setCode('')
-      return void read()
-    }
-    if (!failure.missed) return
-    // The server ends a code at its fifth miss, and at its time, saying of each alike "wrong or expired".
-    const next = { ...awaited, misses: awaited.misses + 1 }
-    if (next.misses >= WRONG_CODES_A_CODE || Date.now() >= next.until) giveBack(next)
-    else wait(next)
+    setError(failure)
+    if (failure != null) return
+    // Spent, the code leaves the screen and the browser at once, unless another tab asked anew.
+    forgetAwaitedCode(awaited.challenge)
+    setCode('')
+    void read()
   }
   const alert = error && <p role="alert" className="text-xs text-destructive">{error}</p>
   if (step.kind === 'reading') return <p className="text-sm text-muted-foreground">Signing in…</p>
@@ -89,14 +92,7 @@ export default function SignInForm({ onSignedIn }: { onSignedIn: () => Promise<b
           <label htmlFor={field} data-testid="sign-in-sent" className="min-w-0 break-words text-sm text-muted-foreground">
             Code sent to <span className="font-medium text-foreground">{step.awaited.address}</span>
           </label>
-          <button
-            type="button"
-            onClick={() => {
-              setError(null)
-              giveBack(step.awaited)
-            }}
-            className={`text-sm text-muted-foreground ${TEXT_LINK}`}
-          >
+          <button type="button" disabled={busy} onClick={() => giveBack(step.awaited, null)} className={`text-sm text-muted-foreground disabled:opacity-50 ${TEXT_LINK}`}>
             Change
           </button>
         </div>

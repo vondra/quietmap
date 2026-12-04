@@ -2,8 +2,8 @@
 // right and under the history of places opened, and asks for a link; the mail's code typed there, with
 // the challenge the page was answered, signs that page in, as a phone's app added to the Home Screen
 // needs, the takes it sent without an account then claimed and its places left in it, a session the
-// map cannot read at once read again at a press, the code awaited kept through a reload and forgotten at
-// its fifth miss and at Change; the link's page signs in only at a press and
+// map cannot read at once read again at a press, the code awaited kept through a reload until its time,
+// Change or a sign-in by any way, the digits leaving with it; the link's page signs in only at a press and
 // adds the browser's places only at the visitor's word, keeping them in the browser too; a signed-in
 // visitor's names come from the account and go to it, the browser's own left as they were until
 // signing out at the top right.
@@ -109,17 +109,23 @@ test('a signed-out visitor finds the sign-in at the top right and under the plac
   await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
 })
 
-/** A signed-out map whose server mails a code, takes 482915 with the page's challenge, and answers the
- *  session as `me` does once signed in, asked for a link at the top right; the codes typed and the claims
- *  made are kept. */
-async function codeMap(page: Page, me: (route: Route) => Promise<void> = route => json(route, { email: ACCOUNT, titles: [], recent: [] })) {
+/** A signed-out map whose server mails a code, takes 482915 with the page's challenge once `answer`
+ *  resolves, answers the session as `me` does once signed in, and signs out, asked for a link at the top
+ *  right; the codes typed and the claims made are kept, and `signIn` signs in as a link elsewhere would. */
+async function codeMap(page: Page, { me = route => json(route, { email: ACCOUNT, titles: [], recent: [] }), answer = Promise.resolve() }:
+  { me?: (route: Route) => Promise<void>, answer?: Promise<void> } = {}) {
   await installHermeticMap(page, POINT)
   let signedIn = false
   await page.route('**/api/me', route => (signedIn ? me(route) : json(route, { error: 'Not signed in' }, 401)))
+  await page.route('**/api/auth/signout', route => {
+    signedIn = false
+    return route.fulfill({ status: 204 })
+  })
   await page.route('**/api/auth/email', route => json(route, { challenge: CHALLENGE }))
   const typed: unknown[] = []
-  await page.route('**/api/auth/code', route => {
+  await page.route('**/api/auth/code', async route => {
     typed.push(route.request().postDataJSON())
+    await answer
     if (route.request().postDataJSON().code !== '482915') return json(route, { error: 'Wrong or expired code.' }, 404)
     signedIn = true
     return route.fulfill({ status: 204 })
@@ -135,7 +141,7 @@ async function codeMap(page: Page, me: (route: Route) => Promise<void> = route =
   await account.getByRole('textbox', { name: 'E-mail' }).fill(ACCOUNT)
   await account.getByRole('button', { name: 'Send me a link' }).tap()
   const form = account.locator('form[name="sign-in-code"]')
-  return { account, form, code: form.getByRole('textbox', { name: 'Code' }), typed, claims }
+  return { account, form, code: form.getByRole('textbox', { name: 'Code' }), typed, claims, signIn: () => { signedIn = true } }
 }
 
 test("the mail's code typed where the link was asked signs that page in, claims its takes and leaves its places", async ({ page }) => {
@@ -167,9 +173,9 @@ test("the mail's code typed where the link was asked signs that page in, claims 
 
 test('a session the map cannot read once the code signed in is read again at a press, the code gone', async ({ page }) => {
   let reachable = false
-  const { account, form, code } = await codeMap(page, route => (reachable
+  const { account, form, code } = await codeMap(page, { me: route => (reachable
     ? json(route, { email: ACCOUNT, titles: [], recent: [] })
-    : route.abort('connectionfailed')))
+    : route.abort('connectionfailed')) })
   await code.fill('482915')
   await form.getByRole('button', { name: 'Sign in' }).tap()
   await expect(account.getByRole('alert')).toHaveText('The sign-in could not be confirmed.')
@@ -197,22 +203,55 @@ test("a code asked for before the page loaded anew, as a phone's app reloaded wh
   expect(await awaitedCode(page)).toBeNull()
 })
 
-test('the code awaited is forgotten at its fifth miss and at Change, the address given back for a new mail', async ({ page }) => {
-  const { account, form, code } = await codeMap(page)
-  const misses = async () => JSON.parse(await awaitedCode(page) ?? 'null')?.misses ?? 'forgotten'
-  for (let k = 1; k <= 5; k++) {
+test('the code step stays through wrong codes until its time ends, then gives the address back, its digits gone', async ({ page }) => {
+  const { account, form, code, typed } = await codeMap(page)
+  await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
+  // The code ends four seconds from now, as one asked for nearly fifteen minutes ago; the panel opens on it anew.
+  await page.evaluate(() => {
+    const awaited = JSON.parse(localStorage.getItem('quietmap.sign-in-code')!)
+    localStorage.setItem('quietmap.sign-in-code', JSON.stringify({ ...awaited, until: Date.now() + 4000 }))
+  })
+  await page.keyboard.press('Escape')
+  await account.getByRole('button', { name: 'Sign in' }).tap()
+  // Six wrong codes, one past the server's five: the field stays, as only its time ends it here.
+  for (let k = 1; k <= 6; k++) {
     await code.fill('111111')
     await form.getByRole('button', { name: 'Sign in' }).tap()
-    await expect.poll(misses).toBe(k < 5 ? k : 'forgotten')
+    await expect.poll(() => typed.length).toBe(k)
   }
-  await expect(account.getByRole('alert')).toHaveText('Wrong or expired code.')
-  await expect(account.getByRole('textbox', { name: 'E-mail' })).toHaveValue(ACCOUNT)
-  await account.getByRole('button', { name: 'Send me a link' }).tap()
-  await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
-  expect(await misses()).toBe(0)
-  await account.getByRole('button', { name: 'Change' }).tap()
+  await expect(account.getByRole('alert')).toHaveText('The code has expired.')
   await expect(account.getByRole('textbox', { name: 'E-mail' })).toHaveValue(ACCOUNT)
   expect(await awaitedCode(page)).toBeNull()
+  await account.getByRole('button', { name: 'Send me a link' }).tap()
+  await expect(code).toHaveValue('')
+})
+
+test("Change waits while a code is checked, leaves another tab's newer code, and takes the digits with it", async ({ page }) => {
+  let answer!: () => void
+  const { account, form, code } = await codeMap(page, { answer: new Promise(resolve => { answer = resolve }) })
+  await code.fill('111111')
+  await form.getByRole('button', { name: 'Sign in' }).tap()
+  await expect(form.getByRole('button', { name: 'Change' })).toBeDisabled()
+  answer()
+  await expect(form.getByRole('alert')).toHaveText('Wrong or expired code.')
+  const newer = { challenge: 'd'.repeat(43), address: ACCOUNT, until: Date.now() + 60_000 }
+  await page.evaluate(newer => localStorage.setItem('quietmap.sign-in-code', JSON.stringify(newer)), newer)
+  await form.getByRole('button', { name: 'Change' }).tap()
+  await expect(account.getByRole('textbox', { name: 'E-mail' })).toHaveValue(ACCOUNT)
+  expect(JSON.parse(await awaitedCode(page) ?? 'null')).toEqual(newer)
+  await account.getByRole('button', { name: 'Send me a link' }).tap()
+  await expect(code).toHaveValue('')
+})
+
+test('a sign-in by the link elsewhere forgets the code awaited, so a later sign-out opens no dead code step', async ({ page }) => {
+  const { account, signIn } = await codeMap(page)
+  await expect(account.getByTestId('sign-in-sent')).toContainText(ACCOUNT)
+  signIn()
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(account.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  expect(await awaitedCode(page)).toBeNull()
+  await account.getByRole('button', { name: 'Sign out' }).tap()
+  await expect(account.getByRole('textbox', { name: 'E-mail' })).toBeVisible()
 })
 
 test("a signed-in visitor's names come from the account and go to it; signed out, the browser's are back", async ({ page }) => {

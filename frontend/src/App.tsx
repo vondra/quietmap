@@ -29,7 +29,7 @@ import { usePlaces } from './hooks/usePlaces'
 import { createMediaKeeper } from './lib/media-keeper'
 import { isSignedIn } from './lib/places-keeper'
 import { startRecording } from './lib/recorder'
-import { awaitedCode } from './lib/sign-in-code'
+import { awaitedCode, forgetAwaitedCode } from './lib/sign-in-code'
 import { DESKTOP_QUERY, useIsDesktop } from './hooks/useIsDesktop'
 import { useSourceOutline } from './hooks/useSourceOutline'
 import type { DataLayerId } from './lib/data-layers'
@@ -101,10 +101,12 @@ export default function App() {
     rename, signOut, deleteAccount, confirmSignIn,
   } = usePlaces()
   const accountPanel = { account, onSignOut: signOut, onDeleteAccount: deleteAccount, onSignedIn: confirmSignIn }
-  // Signed out with a code still awaited, as when a phone's app was reloaded while its visitor read the
-  // mail, the page opens on the code's field.
+  // Signed in, by the link or the code, no code is awaited any more, so a later sign-out shows none; signed
+  // out with one awaited, as when a phone's app was reloaded while its visitor read the mail, the page
+  // opens on the code's field.
   useEffect(() => {
-    if (account === null && awaitedCode()) updateUrl({ controls: 'account' })
+    if (isSignedIn(account)) forgetAwaitedCode()
+    else if (account === null && awaitedCode()) updateUrl({ controls: 'account' })
   }, [account, updateUrl])
   const highlightedSource = highlighted?.startsWith('source:')
     ? noiseDetailData?.top_contributors.find(c => `source:${c.id}` === highlighted)

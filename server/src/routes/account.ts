@@ -27,10 +27,10 @@ const ACCOUNT_HEADER = 'x-quietmap-account'
 export const MAILS_A_DAY = 50
 /** Links one client may ask for, and look up or use, in an hour (an IPv4 address or an IPv6 /64, as
  *  ../rate-limit.ts keys them). */
-const LINKS_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 10, timeWindow: HOUR_MS } } }
-const LINK_USES_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 30, timeWindow: HOUR_MS } } }
+const LINKS_A_CLIENT_AN_HOUR = 10
+const LINK_USES_A_CLIENT_AN_HOUR = 30
 /** Codes one client may type in an hour, as many as the links it may ask for. */
-const CODES_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 10, timeWindow: HOUR_MS } } }
+const CODES_A_CLIENT_AN_HOUR = 10
 const DAY_MS = 86_400_000
 /** An address in plain ASCII: a lookalike letter from another script, a direction mark or a
  *  zero-width character would show the confirming page one address and mail another. */
@@ -86,10 +86,19 @@ export async function accountRoutes(app: FastifyInstance, { accounts }: { accoun
     forget.unref()
     app.addHook('onClose', async () => clearInterval(forget))
   }
+  /** At most `max` requests of a client an hour, counted only once they come from the map: the origin is
+   *  checked in the route's own hook, which runs before the one the limit adds, so another site's
+   *  requests, which a browser sends with that site's origin, use none of a client's allowance. */
+  const limited = (max: number) => ({
+    onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
+      if (accounts && request.headers.origin !== accounts.origin) return reply.status(403).send({ error: 'Not from the map' })
+    },
+    config: { rateLimit: { max, timeWindow: HOUR_MS } },
+  })
 
   // The same answer whether the address has an account or not, and whether its three links of the
   // hour ran out (../accounts/store.ts): a challenge, which then names no link.
-  app.post('/api/auth/email', LINKS_A_CLIENT_AN_HOUR, async (request, reply) => {
+  app.post('/api/auth/email', limited(LINKS_A_CLIENT_AN_HOUR), async (request, reply) => {
     const ready = checked(accounts, request, reply, { change: true })
     if (!ready) return
     const email = String(body(request).email ?? '').trim().toLowerCase()
@@ -118,14 +127,14 @@ export async function accountRoutes(app: FastifyInstance, { accounts }: { accoun
     return { challenge: link.challenge }
   })
 
-  app.post('/api/auth/link', LINK_USES_A_CLIENT_AN_HOUR, async (request, reply) => {
+  app.post('/api/auth/link', limited(LINK_USES_A_CLIENT_AN_HOUR), async (request, reply) => {
     const ready = checked(accounts, request, reply, { change: true })
     if (!ready) return
     const email = ready.store.linkEmail(String(body(request).token ?? ''), Date.now())
     return email ? { email } : reply.status(404).send({ error: 'This link has expired or was used' })
   })
 
-  app.post('/api/auth/link/use', LINK_USES_A_CLIENT_AN_HOUR, async (request, reply) => {
+  app.post('/api/auth/link/use', limited(LINK_USES_A_CLIENT_AN_HOUR), async (request, reply) => {
     const ready = checked(accounts, request, reply, { change: true })
     if (!ready) return
     const session = ready.store.useLink(String(body(request).token ?? ''), Date.now())
@@ -135,7 +144,7 @@ export async function accountRoutes(app: FastifyInstance, { accounts }: { accoun
 
   // One answer for a wrong code, a challenge that names no link, and a code ended or used; what is not
   // a challenge and six digits is refused before the database, and misses nothing.
-  app.post('/api/auth/code', CODES_A_CLIENT_AN_HOUR, async (request, reply) => {
+  app.post('/api/auth/code', limited(CODES_A_CLIENT_AN_HOUR), async (request, reply) => {
     const ready = checked(accounts, request, reply, { change: true })
     if (!ready) return
     const { challenge, code } = body(request)

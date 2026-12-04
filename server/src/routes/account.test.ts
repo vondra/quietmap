@@ -5,16 +5,17 @@
 // without being used, used once within its 15 minutes; its code typed with the challenge of the page that
 // asked, once, the link and the code using each other up, a fifth wrong code ending that code alone and
 // leaving its link, what is not a code refused before the database, no write lock for a challenge without
-// a code, ten codes a client an hour, a code kept under the process's key, a database from before the
-// codes; the session's cookie, renewed at most daily and ended after 180 days unused; a change refused for
+// a code, ten codes a client an hour counted only from the map, a code kept under the key beside the
+// database through a restart, a database from before the codes; the session's cookie, renewed at most
+// daily and ended after 180 days unused; a change refused for
 // a page that names another account; names under the 30 m rule and the later time, recent places
 // replaced one per place with their times, a database from before the times or from the counts read
 // without counts, a longitude from a repeated world wrapped, a browser's places added at the visitor's word;
 // addresses and sessions forgotten when they end; everything deleted with the account; what is sent
 // checked; a server without accounts that answers 503, and the four values configured all or none.
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash, createHmac } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -22,8 +23,8 @@ import test from 'node:test'
 import Fastify from 'fastify'
 import rateLimit from '@fastify/rate-limit'
 import { readConfig } from '../config.ts'
-import { AccountStore, HOUR_MS, SESSION_MS } from '../accounts/store.ts'
-import { LINK_MS, WRONG_CODES_A_CODE } from '../../../frontend/src/lib/sign-in-code.ts'
+import { AccountStore, HOUR_MS, SESSION_MS, WRONG_CODES_A_CODE } from '../accounts/store.ts'
+import { LINK_MS } from '../../../frontend/src/lib/sign-in-code.ts'
 import type { SendLink } from '../accounts/mail.ts'
 import { MAILS_A_DAY, accountRoutes } from './account.ts'
 
@@ -227,19 +228,33 @@ test('a client types ten codes an hour', async (t) => {
   assert.equal((await typed()).statusCode, 429)
 })
 
-test("a code is kept under the process's key: a copy of the database gives it not, and a restart voids it, not its link", async (t) => {
+test("another site's requests, refused, use none of a client's codes or links of the hour", async (t) => {
+  const { send } = await server(t, { limited: true })
+  const elsewhere = { origin: 'https://evil.test' }
+  for (let k = 0; k < 12; k++) {
+    assert.equal((await send('POST', '/api/auth/code', { challenge: 'A'.repeat(43), code: '000000' }, elsewhere)).statusCode, 403)
+    assert.equal((await send('POST', '/api/auth/email', { email: 'owner@example.org' }, elsewhere)).statusCode, 403)
+  }
+  assert.equal((await send('POST', '/api/auth/code', { challenge: 'A'.repeat(43), code: '000000' })).statusCode, 404)
+  assert.equal((await send('POST', '/api/auth/email', { email: 'owner@example.org' })).statusCode, 200)
+})
+
+test('a code is kept as an HMAC with its challenge under the key beside the database, which a restart keeps', async (t) => {
   const { mails, ask, database } = await server(t)
   const challenge = await ask('owner@example.org')
-  const [{ url, code }] = mails
+  const [{ code }] = mails
+  const key = await readFile(`${database}-code-key`)
+  assert.equal(key.length, 32)
+  assert.equal((await stat(`${database}-code-key`)).mode & 0o777, 0o600)
   const copy = new DatabaseSync(database, { readOnly: true })
-  const row = copy.prepare('SELECT * FROM login_links').get() as Record<string, unknown>
+  const row = copy.prepare('SELECT * FROM login_links').get() as Record<string, string>
   copy.close()
+  assert.equal(row.code_hmac, createHmac('sha256', key).update(row.challenge_sha256).update(code).digest('hex'))
   const sha256 = createHash('sha256').update(code).digest('hex')
   assert.ok(Object.values(row).every(value => value !== code && value !== sha256), JSON.stringify(row))
   const restarted = new AccountStore(database)
   t.after(() => restarted.close())
-  assert.equal(restarted.useCode(challenge, code, Date.now()), null)
-  assert.ok(restarted.useLink(new URL(url).hash.slice(1), Date.now()))
+  assert.ok(restarted.useCode(challenge, code, Date.now()))
 })
 
 test('a database from before the codes keeps its links working, and new links get codes', async (t) => {

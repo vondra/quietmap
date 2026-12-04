@@ -6,22 +6,30 @@
 // device claims it by becoming its owner, and one nobody claims stays. Tokens, and the challenge a page
 // that asked for a link types its code with, are 32 random bytes, and only their SHA-256 is kept, so the
 // database alone signs nobody in. A link's six-digit code, which a million tries would find from its
-// SHA-256, is kept as an HMAC under a key the server's process makes as the store opens and keeps in
-// memory alone: a copy of the database gives no code away, and a restart voids the codes on their way,
-// not their links. Every change that must not half happen is one transaction, and a file is written
-// before its row's: a crash leaves at most a file without a row, which a sweep removes.
+// SHA-256, is kept as an HMAC of its challenge's SHA-256 and itself, so that equal codes differ, under a
+// key in a file of its own beside the database (`<database>-code-key`), made once and readable by the
+// server's user alone. The backups copy the database and the media, not that file: a copy of them gives
+// no code away, and a code outlives a restart. Every change that must not half happen is one transaction,
+// and a file is written before its row's: a crash leaves at most a file without a row, which a sweep
+// removes.
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { bindPlaceTitles, historyOrder, mergedTitles, nearestPlace, readPointLevels, samePlace, withTitleAt, type PlaceTitle, type RecentPlace } from '../../../frontend/src/lib/place-rules.ts'
 import type { Point } from '../../../frontend/src/lib/coordinates.ts'
 import type { MediaItem } from '../../../frontend/src/lib/media.ts'
-import { LINK_MS, WRONG_CODES_A_CODE } from '../../../frontend/src/lib/sign-in-code.ts'
+import { LINK_MS } from '../../../frontend/src/lib/sign-in-code.ts'
 import { MEDIA_KINDS, type MediaKind } from '../media/check.ts'
 
 /** Links mailed to one address in an hour. */
 export const LINKS_AN_ADDRESS_AN_HOUR = 3
+/** Wrong codes that end a code, typed only with its challenge, so only by the page that asked for it; its
+ *  link stays. A code is one of a million, so five guesses find one code in 200,000 attacked: one in 67,000
+ *  for a batch of an address's three links of an hour, one in 4,000 for the 50 mails of a day. Those
+ *  counters are softer than they read: a link used frees its address's place among the three, and the
+ *  day's mails are counted in the server's process, from zero again after a restart. */
+export const WRONG_CODES_A_CODE = 5
 /** A code as the page sends it: six ASCII digits. */
 export const CODE_FORM = /^[0-9]{6}$/
 /** A token or a challenge: 32 random bytes in base64url. */
@@ -104,6 +112,23 @@ const sha256 = (token: string) => createHash('sha256').update(token).digest('hex
 export const newSecret = () => randomBytes(32).toString('base64url')
 const newCode = () => String(randomInt(1_000_000)).padStart(6, '0')
 
+/** The key in `file`, made the first time: written whole beside it, then linked in, so that a crash
+ *  leaves no short key and two servers starting at once keep the first one made. */
+function codeKey(file: string): Buffer {
+  if (!existsSync(file)) {
+    const part = `${file}.${randomBytes(6).toString('hex')}.part`
+    writeFileSync(part, randomBytes(32), { mode: 0o600 })
+    try {
+      linkSync(part, file)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    } finally {
+      rmSync(part, { force: true })
+    }
+  }
+  return readFileSync(file)
+}
+
 export interface Places {
   titles: PlaceTitle[]
   recent: RecentPlace[]
@@ -122,7 +147,7 @@ export class AccountStore {
   readonly #anonymous: string
   readonly #diskFreeMinBytes: number
   readonly #anonymousKeptBytesMax: number
-  readonly #codeKey = randomBytes(32)
+  readonly #codeKey: Buffer
   #swept = 0
 
   constructor(path: string, { diskFreeMinBytes = DISK_FREE_MIN_BYTES, anonymousKeptBytesMax = ANONYMOUS_KEPT_BYTES_MAX } = {}) {
@@ -132,6 +157,7 @@ export class AccountStore {
     this.#anonymousKeptBytesMax = anonymousKeptBytesMax
     mkdirSync(this.#media, { recursive: true, mode: 0o700 })
     mkdirSync(this.#anonymous, { recursive: true, mode: 0o700 })
+    this.#codeKey = codeKey(`${path}-code-key`)
     this.#db = new DatabaseSync(path)
     // What is deleted is gone from the file at its commit (the terms delete an account and its items at
     // once): secure_delete overwrites it, where node's SQLite would leave it in free space, and a rollback
@@ -200,8 +226,9 @@ export class AccountStore {
     }
   }
 
-  #codeHmac(code: string): string {
-    return createHmac('sha256', this.#codeKey).update(code).digest('hex')
+  /** The code's HMAC with its challenge's SHA-256, a fixed 64 hex digits ahead of it. */
+  #codeHmac(challengeSha256: string, code: string): string {
+    return createHmac('sha256', this.#codeKey).update(challengeSha256).update(code).digest('hex')
   }
 
   /** A new link for `email`: its token and code for the mail, and the challenge its code is typed with on
@@ -212,8 +239,9 @@ export class AccountStore {
         .get(email, now - HOUR_MS) as { count: number }
       if (count >= LINKS_AN_ADDRESS_AN_HOUR) return null
       const link = { token: newSecret(), code: newCode(), challenge: newSecret() }
+      const challengeSha256 = sha256(link.challenge)
       this.#db.prepare('INSERT INTO login_links (token_sha256, email, created_at, expires_at, challenge_sha256, code_hmac) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(sha256(link.token), email, now, now + LINK_MS, sha256(link.challenge), this.#codeHmac(link.code))
+        .run(sha256(link.token), email, now, now + LINK_MS, challengeSha256, this.#codeHmac(challengeSha256, link.code))
       return link
     })
   }
@@ -279,13 +307,14 @@ export class AccountStore {
    *  A wrong code is a miss of that link alone, whose WRONG_CODES_A_CODEth ends the code and leaves the
    *  link. A challenge without a code that works takes no write lock. */
   useCode(challenge: string, code: string, now: number): string | null {
+    const challengeSha256 = sha256(challenge)
     const working = this.#db.prepare(`SELECT token_sha256 AS token, email, code_hmac AS hmac FROM login_links
       WHERE challenge_sha256 = ? AND code_hmac IS NOT NULL AND expires_at > ?`)
-    if (!working.get(sha256(challenge), now)) return null
+    if (!working.get(challengeSha256, now)) return null
     return this.#transaction(() => {
-      const link = working.get(sha256(challenge), now) as { token: string, email: string, hmac: string } | undefined
+      const link = working.get(challengeSha256, now) as { token: string, email: string, hmac: string } | undefined
       if (!link) return null
-      if (timingSafeEqual(Buffer.from(this.#codeHmac(code), 'hex'), Buffer.from(link.hmac, 'hex'))) {
+      if (timingSafeEqual(Buffer.from(this.#codeHmac(challengeSha256, code), 'hex'), Buffer.from(link.hmac, 'hex'))) {
         this.#db.prepare('DELETE FROM login_links WHERE token_sha256 = ?').run(link.token)
         return this.#newSession(link.email, now)
       }

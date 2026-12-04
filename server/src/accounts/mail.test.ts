@@ -1,6 +1,7 @@
 // The sign-in mail: its links and its logo on the map's own origin, the link written out for a
-// client that drops the button, the code in the subject and in one line, one instruction for both the
-// link and the code in both forms, nothing embedded (Gmail drops data: images).
+// client that drops the button, the code in one line below the button and the link, never in the subject
+// or the first lines a notification shows, one instruction for both the link and the code in both forms,
+// nothing embedded (Gmail drops data: images).
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { signInMail } from './mail.ts'
@@ -19,10 +20,14 @@ test('the sign-in mail links only its own origin, writes the link out and embeds
   for (const part of [html, text]) assert.ok(part.includes(`within ${LINK_MS / 60_000} minutes`))
 })
 
-test("the sign-in mail names the code in its subject and one line, and tells how the link and the code work alike", () => {
-  const { subject, html, text } = signInMail('https://quietmap.org/signin#AbC-123_x', '482915')
-  assert.match(subject, /\b482915\b/)
+test("the sign-in mail names the code in one line below its link, not where a locked phone shows it, and tells how both work", () => {
+  const url = 'https://quietmap.org/signin#AbC-123_x'
+  const { subject, html, text } = signInMail(url, '482915')
+  assert.doesNotMatch(subject, /\d/)
+  assert.doesNotMatch(html.match(/<div style="display:none[^>]*>([^<]*)</)![1], /\d/)
   const words = html.replace(/<[^>]*>/g, '')
+  assert.ok(words.indexOf('Code: 482915') > words.indexOf('Sign in\n'))
+  assert.ok(text.indexOf('Code: 482915') > text.indexOf(url))
   for (const part of [words, text]) {
     assert.match(part, /\nCode: 482915\n/)
     assert.ok(part.includes("Open the link, or type the code in the map's field: either signs you in once, within 15 minutes, and using one spends both."))
