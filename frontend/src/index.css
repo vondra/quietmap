@@ -226,6 +226,21 @@ html, body {
   --radius-xl: calc(var(--radius) * 1.4);
 }
 
+/* index.html's bar under an iPhone app's status bar: over WebKit's 10 px, down to the search field. */
+.status-bar-backdrop {
+  display: none;
+}
+@media (display-mode: standalone) {
+  .status-bar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    height: calc(env(safe-area-inset-top, 0px) + 0.75rem);
+    z-index: 2002;
+    background: var(--background);
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -11,9 +11,6 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Quiet Map" />
-    <!-- As an app on an iPhone the map runs under the phone's status bar, edge to edge, as a map app
-         does; what floats over it keeps clear of the bars by the safe-area insets. -->
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#ffffff" />
     <!-- title/og:title kept in sync manually with src/utils/page-title.ts -->
     <title>quietmap.org - Find your quiet place</title>
@@ -24,6 +21,10 @@
     <meta property="og:description" content="Interactive world map of environmental noise — roads, railways, aircraft, and industry. See how loud any address is." />
   </head>
   <body>
+    <!-- An iPhone's Home Screen app blurs the page under its status bar, and darkens it under a
+         black-translucent one (deprecated since iOS 26.1), unless an opaque full-width bar stands at the
+         page's top: this is that bar, so the status bar is plain (index.css). -->
+    <div class="status-bar-backdrop" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

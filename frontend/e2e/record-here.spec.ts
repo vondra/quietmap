@@ -116,6 +116,8 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) {
       await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
       await expect(page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })).toBeVisible()
       await expect(page.getByTestId('record-here')).toHaveCount(0)
+      // The bar under an installed app's status bar is the app's alone: in a browser it covers nothing.
+      await expect(page.locator('.status-bar-backdrop')).toBeHidden()
       await expect(page.getByTestId('recording-time')).toHaveCount(0)
       expect(await page.evaluate(() => (window as unknown as { microphoneAsked: number }).microphoneAsked)).toBe(0)
       await page.screenshot(shot(`start-${name}`))
