@@ -378,7 +378,10 @@ left to the class estimate, that the March versions time whole and whose taking 
 track as the map draws it. The 82 are the squares where, by an estimate on the prepared counts,
 France's March versions change a French line by half a decibel or more, and where no line loses its
 timetable as the map draws it. The other French tracks keep the September timetables' busiest
-Wednesday, or the class estimate where no timetable reaches them. The other timetables of the 2026
+Wednesday, or the class estimate where no timetable reaches them. SNCF files coach trips among its
+trains (5,594 of the 49,772 trips of its national timetable of 1 March 2026, most under train
+routes): the March versions leave them out, while the September timetables' busiest Wednesday still
+counts them as trains where it stands. The other timetables of the 2026
 map give the trains of their busiest Wednesday
 (Wednesday 8 April 2026 for Czechia's national timetable), so DELFI, Denmark and Luxembourg all
 supply scheduled counts on the 2026 map.
@@ -446,8 +449,15 @@ implement the same year-selected movement format for timetables and other rail o
 
 Passenger and freight evidence are selected separately. Domestic national sources take priority
 over general feeds; cross-border services do not replace another country's national counts.
-Counts are assigned to their original track intervals, then shared across parallel tracks once
-for the line. The annual sum retains repeated passages and changes of direction. Trams, light
+A train is routed from stop to stop. At a stop it may use the nearest track and that track's line
+beside it: a track with the same line name or number within 50 m, one without a name within 15 m,
+no other line's. Between stops it takes the shortest way, kept to its trip's drawn path where the
+timetable draws one. A way longer than two and a half times the distance between the stops (along
+the drawn path, where there is one) plus 2 km is not taken: the train stays off the map there
+rather than counting on another line. Where the timetable draws no path and a second way at most a fifth longer parts from the
+first, the train counts only where the two run together. Each passage is shared equally among the
+track it runs on and its line's parallel tracks beside it, so a double-track line carries half its
+trains on each track, and a line's count is the sum of its tracks' trains. The annual sum retains repeated passages and changes of direction. Trams, light
 rail and metros are not routed: each track within 500 m of a station takes the station's
 departures in both directions (a station is a stop's topmost parent in the timetable, else the
 stops of its name within 150 m), and the line carries each station once, shared by its tracks; a
@@ -512,8 +522,9 @@ Where no count or national estimate exists, tracks start from the world defaults
 2026 map, six countries have main-line freight defaults of their own (Germany 24.5 trains a day,
 Switzerland 31.4), while on the 2024 map every country starts from the world 20. The country
 factors above then scale them: on the 2026 map, a French main line carries 23 passenger trains a
-day (28 on the 2024 map), and a German one 7 to 54 freight trains by its TEN-T tier (7 to 55 on the
-2024 map). Main, branch
+day; on the 2024 map, where France's timetables pass its national total, 46 on a line a passenger
+route runs on and none on a line no route runs on. A German main line carries 7 to 54 freight
+trains by its TEN-T tier (7 to 55 on the 2024 map). Main, branch
 and industrial use must be mapped; other lines take the unclassified row. Parallel tracks share
 their line's count.
 
