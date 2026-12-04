@@ -9,6 +9,7 @@
 // microphone, it ends with what it has. A take whose first seconds carry no sound at all (an input that
 // gives zeros, as a Bluetooth headset's may) ends with nothing, as a paused microphone's does.
 import workletUrl from './recorder-worklet.ts?worker&url'
+import { windListener } from './wind.ts'
 import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX, pcm16, wavFile } from './wav.ts'
 
 /** The voice processing asked off: requests, which a browser may not grant; what it did is kept. */
@@ -33,16 +34,10 @@ const NO_SOUND_CHECKED_S = 2
 const NO_SOUND = "No sound arrives from the microphone. Turn Bluetooth off, or choose the phone's own microphone, and record again."
 /** Raised when what a take keeps, or how, changes. */
 const RECORDER_VERSION = 1
-/** The worklet's blocks in a second (recorder-worklet.ts). */
-const TENTHS_A_SECOND = 10
-/** The tenths of a second whose levels the page draws while recording: three seconds. */
-export const LEVELS_SHOWN = 3 * TENTHS_A_SECOND
-/** Wind on a microphone is low and gusty, where a road's hum is as low but steady, and speech or birds
- *  are higher: over the last second, the energy below `lowHz` stands `overDb` above that of `bandHz`,
- *  and the low band's level jumps by `gustDb` between tenths (their standard deviation); the visitor
- *  is told for `toldS` after. On the first testers' takes it told 84 and 86 % of the time in the two
- *  windy ones, and at most 7 % in the calm ones. */
-const WIND = { lowHz: 150, bandHz: [300, 3000], overDb: 20, gustDb: 4, toldS: 3 }
+/** The blocks of samples the worklet hands over in a second: tenths. */
+const BLOCKS_A_SECOND = 10
+/** The blocks whose levels the page draws while recording: three seconds. */
+export const LEVELS_SHOWN = 3 * BLOCKS_A_SECOND
 
 /** Asking for the microphone; audio held back by the browser until a tap; recording. */
 export type RecordingPhase = 'asking' | 'held' | 'recording'
@@ -105,7 +100,7 @@ async function device(): Promise<Record<string, unknown> | null> {
 }
 
 /** Starts a recording, in the tap that asked for it, of at most `secondsMax`. `onPhase` hears its phase,
- *  the seconds taken, the last LEVELS_SHOWN tenths' levels (dBFS, oldest first) and whether wind blows
+ *  the seconds taken, the last LEVELS_SHOWN blocks' levels (dBFS, oldest first) and whether wind blows
  *  on the microphone; `onEnd` gets the take,
  *  or null and what went wrong when nothing was taken. */
 export function startRecording(
@@ -121,14 +116,10 @@ export function startRecording(
   const blocks: Int16Array<ArrayBuffer>[] = []
   let taken = 0
   let takenAt: number | null = null
-  /** The levels of the last LEVELS_SHOWN tenths, oldest first. */
+  /** The levels of the last LEVELS_SHOWN blocks, oldest first. */
   const recentLevels: number[] = []
-  /** The last second's tenths' energies below WIND.lowHz and in WIND.bandHz, as the analyser has them
-   *  when each tenth arrives, and the samples taken until which wind is told. */
-  const recentLow: number[] = []
-  const recentBand: number[] = []
-  let windToldUntil = 0
-  let analyser: AnalyserNode | null = null
+  const windBlows = windListener(rate, BLOCKS_A_SECOND)
+  let windy = false
   /** The squares of the samples of the first NO_SOUND_CHECKED_S, until they are judged. */
   let squaresAtStart: number | null = 0
   let phase: RecordingPhase = 'asking'
@@ -152,7 +143,7 @@ export function startRecording(
     if (ended) void lock.release()
     else wakeLock = lock
   }).catch(() => {})
-  const show = () => onPhase(phase, Math.floor(taken / rate), [...recentLevels], taken < windToldUntil)
+  const show = () => onPhase(phase, Math.floor(taken / rate), [...recentLevels], windy)
 
   const hidden = () => {
     if (document.visibilityState === 'hidden') end('hidden')
@@ -177,30 +168,6 @@ export function startRecording(
     onEnd({ wav, durationS: taken / rate, takenAt: takenAt ?? Date.now(), details: { ...details, endedAt: new Date().toISOString(), ended: why } })
   }
 
-  function windBlows(analyser: AnalyserNode): boolean {
-    const spectrum = new Float32Array(analyser.frequencyBinCount)
-    analyser.getFloatFrequencyData(spectrum)
-    const hz = rate / analyser.fftSize
-    let low = 0
-    let band = 0
-    spectrum.forEach((db, bin) => {
-      if (bin > 0 && bin * hz < WIND.lowHz) low += 10 ** (db / 10)
-      else if (bin * hz >= WIND.bandHz[0] && bin * hz < WIND.bandHz[1]) band += 10 ** (db / 10)
-    })
-    recentLow.push(low)
-    recentBand.push(band)
-    if (recentLow.length > TENTHS_A_SECOND) {
-      recentLow.shift()
-      recentBand.shift()
-    }
-    if (recentLow.length < TENTHS_A_SECOND) return false
-    const lowDb = recentLow.map(energy => 10 * Math.log10(Math.max(energy, 1e-30)))
-    const meanDb = lowDb.reduce((sum, db) => sum + db, 0) / lowDb.length
-    const gustDb = Math.sqrt(lowDb.reduce((sum, db) => sum + (db - meanDb) ** 2, 0) / lowDb.length)
-    const sum = (energies: number[]) => energies.reduce((total, energy) => total + energy, 0)
-    return 10 * Math.log10(sum(recentLow) / Math.max(sum(recentBand), 1e-30)) > WIND.overDb && gustDb > WIND.gustDb
-  }
-
   function begin() {
     if (ended) return
     phase = 'recording'
@@ -215,7 +182,7 @@ export function startRecording(
     const squares = kept.reduce((sum, sample) => sum + sample * sample, 0)
     recentLevels.push(dbfs(squares, kept.length))
     if (recentLevels.length > LEVELS_SHOWN) recentLevels.shift()
-    if (analyser && windBlows(analyser)) windToldUntil = taken + kept.length + WIND.toldS * rate
+    windy = windBlows(kept)
     blocks.push(pcm16(kept))
     taken += kept.length
     if (squaresAtStart !== null) {
@@ -247,14 +214,14 @@ export function startRecording(
       for (const lost of ['ended', 'mute']) track.addEventListener(lost, () => end('microphone'))
       await context.audioWorklet.addModule(workletUrl)
       if (ended) return
-      const node = new AudioWorkletNode(context, 'quietmap-recorder', { channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' })
+      const node = new AudioWorkletNode(context, 'quietmap-recorder', {
+        channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { blockSamples: Math.round(rate / BLOCKS_A_SECOND) },
+      })
       node.port.onmessage = (event: MessageEvent<Float32Array>) => keep(event.data)
       // Safari runs only nodes that reach the speakers; this one reaches them silent.
       const silence = context.createGain()
       silence.gain.value = 0
-      // The analyser passes the sound on unchanged and has its spectrum for the wind.
-      analyser = Object.assign(context.createAnalyser(), { fftSize: 4096, smoothingTimeConstant: 0 })
-      nodes = [context.createMediaStreamSource(stream), analyser, node, silence]
+      nodes = [context.createMediaStreamSource(stream), node, silence]
       nodes.reduce((from, to) => from.connect(to)).connect(context.destination)
       context.addEventListener('statechange', () => {
         if (ended) return

@@ -37,7 +37,6 @@ export interface Upload extends Omit<MediaItem, 'bytes'> {
 export const newMediaId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
 
 const DEVICE_KEY = 'quietmap.device'
-const TOLD_KEY = 'quietmap.told-without-account'
 /** This browser's random id, made once: under a lock where the browser has them, so that two tabs
  *  make one, else as the page starts; without storage, the page's own, which nothing can claim. */
 let device: string | null = null
@@ -76,26 +75,6 @@ function hasTakenWithoutAccount(): boolean {
     return took || localStorage.getItem(TOOK_KEY) !== null
   } catch {
     return took
-  }
-}
-
-/** What the page says once before a visitor's first take without an account: 'claimable' when this
- *  browser keeps what claims it, 'unclaimable' when it cannot (said every time), null once told. */
-export function withoutAccountNoteDue(): 'claimable' | 'unclaimable' | null {
-  try {
-    localStorage.setItem(`${TOLD_KEY}.probe`, '1')
-    localStorage.removeItem(`${TOLD_KEY}.probe`)
-    return localStorage.getItem(TOLD_KEY) ? null : 'claimable'
-  } catch {
-    return 'unclaimable'
-  }
-}
-
-export function toldWithoutAccount() {
-  try {
-    localStorage.setItem(TOLD_KEY, '1')
-  } catch {
-    // Without storage it is said again.
   }
 }
 

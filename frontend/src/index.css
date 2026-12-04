@@ -161,7 +161,8 @@ html, body {
   /* The right-hand card column (App.tsx) and the gutter every floating
      control keeps from the viewport edge; .map-top-bar is placed against them. */
   --map-card-column: 360px;
-  --map-gutter: 0.75rem;
+  /* Clear of a phone's notch in landscape, now that the page runs to the screen's edges. */
+  --map-gutter: calc(0.75rem + max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)));
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);

@@ -1,19 +1,23 @@
 // The recorder's audio thread, an AudioWorklet that recorder.ts loads from this file of its own (Safari
 // loads no worklet from a blob): the microphone's samples, mixed to one channel by its node, sent to
-// the page a tenth of a second at a time, where a message for each 128-frame quantum would be 375 a
-// second. The part block when the take ends, under a tenth of a second, the tap on Stop, is not sent.
+// the page a block at a time, as long as the page asks (a tenth of a second), where a message for each
+// 128-frame quantum would be 375 a second. The part block when the take ends, the tap on Stop, is not sent.
 export {}
 
 // The worklet's scope, which TypeScript's DOM library does not describe.
-declare const sampleRate: number
 declare abstract class AudioWorkletProcessor {
   readonly port: MessagePort
 }
-declare function registerProcessor(name: string, processor: new () => AudioWorkletProcessor): void
+declare function registerProcessor(name: string, processor: new (options: { processorOptions: { blockSamples: number } }) => AudioWorkletProcessor): void
 
 class RecorderProcessor extends AudioWorkletProcessor {
-  #block = new Float32Array(Math.round(sampleRate / 10))
+  #block: Float32Array<ArrayBuffer>
   #filled = 0
+
+  constructor(options: { processorOptions: { blockSamples: number } }) {
+    super()
+    this.#block = new Float32Array(options.processorOptions.blockSamples)
+  }
 
   process(inputs: Float32Array[][]): boolean {
     const samples = inputs[0]?.[0] ?? []

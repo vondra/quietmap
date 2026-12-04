@@ -33,7 +33,6 @@ async function failWhileRecording(page: Page) {
   await sendPopupLine(page, popupUpdate(1, false, tapped.lat, tapped.lng, FIXTURE_DB))
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  await media.getByRole('button', { name: 'OK, record' }).tap()
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
   await page.getByTestId('mobile-detail-sheet').getByTestId('calculation-toggle').tap()
 }

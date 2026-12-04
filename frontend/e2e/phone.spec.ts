@@ -276,7 +276,7 @@ test('a locate press waits out a resize of the map, as when the phone turns, and
   await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
 })
 
-test('a locate press while the installed map still finds the phone leaves Record here ready at the place found', async ({ page, context }) => {
+test('a locate press while the installed map still finds the phone opens the place found once, ready to record', async ({ page, context }) => {
   await emulatePhonePosition(page, { heldFromStart: true })
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation({ latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 })
@@ -287,7 +287,8 @@ test('a locate press while the installed map still finds the phone leaves Record
   await page.getByRole('button', { name: 'Show my location' }).tap()
   await releasePositions(page)
   await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
-  await expect(page.getByTestId('record-here').getByRole('button', { name: 'Record here' })).toBeVisible()
+  await expect(page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })).toBeVisible()
+  await expect(page.getByTestId('record-here')).toHaveCount(0)
 })
 
 test('the visitor opening a place while the installed map finds the phone stops its asking the phone', async ({ page, context }) => {

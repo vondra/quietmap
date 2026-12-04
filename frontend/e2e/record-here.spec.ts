@@ -1,8 +1,8 @@
 // The address that records where the visitor stands, /?record, which the map added to a phone's home
 // screen opens, in a real browser with Chromium's fake microphone and position, the server mocked: on an
 // iPhone's and a Pixel's screen, signed in or out, it opens the place where the phone stands with no take
-// started, and one tap records there until Stop; a position refused or too coarse is told and the map stays as
-// it is. A desktop opens the address as any link.
+// started, and one tap on the place's microphone records there until Stop; a position refused or too coarse
+// is told and the map stays as it is. A desktop opens the address as any link.
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { signedInMap } from './media-server'
@@ -17,7 +17,7 @@ const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 test.describe('phone', () => {
   test.use({ ...PHONE, permissions: ['microphone', 'geolocation'], geolocation: STANDING })
 
-  test('signed in, one tap records where the phone stands until Stop and keeps it with the account', async ({ page, context }) => {
+  test('signed in, the map opens where the phone stands and one tap on its microphone records there until Stop, kept with the account', async ({ page, context }) => {
     test.setTimeout(120_000)
     // How often the page asks where the phone stands: once, whatever the page draws anew.
     await page.addInitScript(() => {
@@ -29,9 +29,7 @@ test.describe('phone', () => {
         return watch(...given)
       }
     })
-    const { sent, holdMe } = await signedInMap(page)
-    // The session answers after the card shows, as it may at the start.
-    const releaseSession = holdMe()
+    const { sent } = await signedInMap(page)
     // A phone's fixes wander: each a few metres from the last.
     let fixes = 0
     const wander = setInterval(() => {
@@ -40,21 +38,15 @@ test.describe('phone', () => {
     }, 300)
     try {
       await page.goto('/?record')
-      const here = page.getByTestId('record-here')
-      const button = here.getByRole('button', { name: 'Record here' })
+      const button = page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })
       await expect(button).toBeVisible()
-      await expect(here).toContainText('It records until Stop.')
-      // Before the session is known the word on takes without an account is said; signed in, it goes.
-      await expect(here.getByTestId('without-account-note')).toBeVisible()
-      releaseSession()
-      await expect(here.getByTestId('without-account-note')).toHaveCount(0)
-      await expect(page.getByTestId('open-place')).toBeVisible()
+      // Nothing to read before the tap: the search for the phone is done once its place is open.
+      await expect(page.getByTestId('record-here')).toHaveCount(0)
       // The word left the address: a reload or a copied link does not record again.
       expect(new URL(page.url()).search).toBe('')
       await page.screenshot(shot('record-here-phone'))
-      // The button stays, at the place first opened: found again whenever the field under the search
-      // was drawn anew (it is, for each place), the position opened another place a few metres off,
-      // which drew the field anew, and so on; a take that had begun ended with the place it began at.
+      // The place first opened stays, its microphone ready: a position that opened another place a few
+      // metres off would end a take begun at the first.
       const placeOpened = new URL(page.url()).hash
       for (let look = 0; look < 16; look++) {
         await page.waitForTimeout(250)
@@ -66,7 +58,6 @@ test.describe('phone', () => {
       const media = page.getByTestId('place-media')
       // It counts up, with no end of its own: the visitor stops it.
       await expect(media.getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
-      await expect(here).toHaveCount(0)
       await page.screenshot(shot('recording-here-phone'))
       await media.getByRole('button', { name: 'Stop' }).tap()
       await expect(media.getByTestId('media-item')).toHaveCount(1, { timeout: 60_000 })
@@ -96,7 +87,7 @@ test.describe('phone', () => {
     })
     await signedInMap(page)
     await page.goto('/?record')
-    const button = page.getByTestId('record-here').getByRole('button', { name: 'Record here' })
+    const button = page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })
     await button.tap()
     await expect(page.getByText('The microphone is not allowed for the map')).toBeVisible()
     await expect(button).toBeVisible()
@@ -123,9 +114,8 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) {
       await signedInMap(page, { signedIn: false })
       await page.goto(START)
       await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
-      const here = page.getByTestId('record-here')
-      await expect(here.getByRole('button', { name: 'Record here' })).toBeVisible()
-      await expect(page.getByTestId('open-place')).toBeVisible()
+      await expect(page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })).toBeVisible()
+      await expect(page.getByTestId('record-here')).toHaveCount(0)
       await expect(page.getByTestId('recording-time')).toHaveCount(0)
       expect(await page.evaluate(() => (window as unknown as { microphoneAsked: number }).microphoneAsked)).toBe(0)
       await page.screenshot(shot(`start-${name}`))
@@ -140,7 +130,7 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) {
     test.describe('with the camera flying', () => {
       test.use({ contextOptions: { reducedMotion: 'no-preference' } })
 
-      test('Record here closed while the map flies to the phone opens nothing', async ({ page }) => {
+      test('the search for the phone closed while the map flies to it opens nothing', async ({ page }) => {
         await signedInMap(page, { signedIn: false })
         await page.goto(START)
         const here = page.getByTestId('record-here')
@@ -173,7 +163,6 @@ test.describe('phone without its position', () => {
     await page.goto('/?record')
     const here = page.getByTestId('record-here')
     await expect(here).toHaveText('The map may not know where you stand. Open your place on the map and record with its microphone.')
-    await expect(page.getByRole('button', { name: 'Record here' })).toHaveCount(0)
     await page.screenshot(shot('record-here-refused-phone'))
     await here.getByRole('button', { name: 'Close' }).tap()
     await expect(here).toHaveCount(0)
@@ -213,10 +202,11 @@ test.describe('phone without its position', () => {
     await page.clock.fastForward(20_000)
     await expect(here).toHaveText('Finding where you stand…')
     await page.clock.fastForward(5_000)
-    await expect(here.getByRole('button', { name: 'Record here' })).toBeVisible()
+    await expect(page.getByTestId('open-place')).toBeVisible()
+    await expect(here).toHaveCount(0)
   })
 
-  test('a position known to 35 m, as indoors, is taken after the 20 s and said with the button', async ({ page, context }) => {
+  test('a position known to 35 m, as indoors, is taken after the 20 s', async ({ page, context }) => {
     await context.grantPermissions(['microphone', 'geolocation'])
     await context.setGeolocation({ ...STANDING, accuracy: 35 })
     await signedInMap(page)
@@ -226,8 +216,8 @@ test.describe('phone without its position', () => {
     await expect(here).toHaveText('Finding where you stand…')
     await page.waitForTimeout(1500)
     await page.clock.fastForward(20_000)
-    await expect(here.getByRole('button', { name: 'Record here' })).toBeVisible()
-    await expect(here).toContainText('Your position is known to within 35 m.')
+    await expect(page.getByTestId('open-place')).toBeVisible()
+    await expect(here).toHaveCount(0)
   })
 })
 

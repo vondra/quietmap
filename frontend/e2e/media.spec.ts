@@ -19,27 +19,39 @@ test.use({ ...PHONE, permissions: ['microphone'] })
 
 const PHOTO = readFileSync(new URL('../../server/src/media/photo-with-gps.jpg', import.meta.url))
 
-test('wind on the microphone is told while it blows', async ({ page }) => {
-  // The microphone hears low noise in gusts, as wind on it sounds; a road's hum is as low but steady.
+test('wind on the microphone is told while it blows and not for a steady hum, then no more', async ({ page }) => {
+  // The microphone starts silent, then hears a steady low hum (as a road's) with a faint hiss; the test
+  // blows it in gusts, as wind on a microphone sounds, and stops them.
   await page.addInitScript(() => {
     navigator.mediaDevices.getUserMedia = async () => {
       const context = new AudioContext()
-      const noise = context.createBuffer(1, 2 * context.sampleRate, context.sampleRate)
-      noise.getChannelData(0).forEach((_, k, samples) => { samples[k] = Math.random() * 2 - 1 })
-      const source = Object.assign(context.createBufferSource(), { buffer: noise, loop: true })
-      const low = Object.assign(context.createBiquadFilter(), { type: 'lowpass' })
-      low.frequency.value = 40
-      const gusts = context.createGain()
-      gusts.gain.value = 0.5
+      const at = context.currentTime
+      const microphone = context.createMediaStreamDestination()
+      const started = context.createGain()
+      started.gain.setValueAtTime(0, at)
+      started.gain.setValueAtTime(1, at + 0.3)
+      started.connect(microphone)
+      const hum = context.createGain()
+      hum.gain.value = 0.25
+      hum.connect(started)
+      for (const hz of [45, 60, 80, 110]) {
+        const tone = context.createOscillator()
+        tone.frequency.value = hz
+        tone.connect(hum)
+        tone.start()
+      }
       const gust = context.createOscillator()
       gust.frequency.value = 1.3
       const depth = context.createGain()
-      depth.gain.value = 0.45
-      gust.connect(depth).connect(gusts.gain)
-      const microphone = context.createMediaStreamDestination()
-      source.connect(low).connect(gusts).connect(microphone)
-      source.start()
+      depth.gain.value = 0
+      gust.connect(depth).connect(hum.gain)
+      Object.assign(window, { gusts: (blowing: boolean) => depth.gain.setValueAtTime(blowing ? 0.22 : 0, context.currentTime) })
       gust.start()
+      const noise = context.createBuffer(1, context.sampleRate, context.sampleRate)
+      noise.getChannelData(0).forEach((_, k, samples) => { samples[k] = (Math.random() * 2 - 1) * 0.002 })
+      const hiss = Object.assign(context.createBufferSource(), { buffer: noise, loop: true })
+      hiss.connect(started)
+      hiss.start()
       await context.resume()
       return microphone.stream
     }
@@ -48,11 +60,17 @@ test('wind on the microphone is told while it blows', async ({ page }) => {
   const row = await openPoint(page)
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  await media.getByRole('button', { name: 'OK, record' }).tap()
-  await expect(media.getByRole('status')).toHaveText('Wind on the microphone: shelter it, behind a wall or with your back to the wind.')
+  const word = media.getByTestId('wind')
+  const gusts = (blowing: boolean) => page.evaluate(on => (window as unknown as { gusts: (blowing: boolean) => void }).gusts(on), blowing)
+  await expect(media.getByTestId('recording-time')).toHaveText('0:02')
+  expect(await word.textContent()).toBe('Record the noise, not the wind')
+  await gusts(true)
+  await expect(word).toHaveText('Wind: turn your back to it')
   await page.screenshot({ path: test.info().outputPath('recording-wind.png') })
+  await gusts(false)
+  await expect(word).toHaveText('Record the noise, not the wind')
   await media.getByRole('button', { name: 'Stop' }).tap()
-  await expect(media.getByRole('status')).toHaveCount(0)
+  await expect(word).toHaveCount(0)
 })
 
 test('a recording at the open place goes to the account as a WAV; one not kept waits and is sent again under its id at a tap', async ({ page }) => {
@@ -61,12 +79,8 @@ test('a recording at the open place goes to the account as a WAV; one not kept w
   const row = await openPoint(page)
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  // How to record, in two sentences; nothing is recorded before its OK, and Cancel takes it away.
-  await expect(media).toContainText('It records until Stop.')
-  await media.getByRole('button', { name: 'Cancel' }).tap()
-  await expect(media).toHaveCount(0)
-  await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  await media.getByRole('button', { name: 'OK, record' }).tap()
+  // The tap records at once, and how to help the take is said while it runs.
+  await expect(media.getByRole('listitem')).toHaveText(['Record the noise, not the wind', 'Hold it by the sides', 'Say anything about this place or the map'])
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
   // The fake microphone's beep shows on the level's bar.
   await expect.poll(async () => Number(await media.getByRole('meter', { name: 'Sound level' }).getAttribute('aria-valuenow'))).toBeGreaterThan(-60)
@@ -77,7 +91,7 @@ test('a recording at the open place goes to the account as a WAV; one not kept w
   await expect(media.getByTestId('recording-time')).toHaveText('0:03')
   await expect.poll(async () => new Set(await bars.evaluateAll(spans => spans.map(span => (span as HTMLElement).style.height))).size).toBeGreaterThan(1)
   // A beep is no wind.
-  await expect(media.getByText('Wind on the microphone')).toHaveCount(0)
+  await expect(media.getByTestId('wind')).toHaveText('Record the noise, not the wind')
   await page.screenshot({ path: test.info().outputPath('recording-level.png') })
   // The page's clock held, so that the tap, not the pause, sends it again.
   await page.clock.pauseAt(Date.now() + 1000)
@@ -134,7 +148,6 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     const row = await openPoint(page)
     const media = page.getByTestId('place-media')
     await row.getByRole('button', { name: 'Record the sound here' }).tap()
-    await media.getByRole('button', { name: 'OK, record' }).tap()
     await expect(media.getByTestId('recording-time')).toHaveText('0:01')
     await media.getByRole('button', { name: 'Stop' }).tap()
     await expect.poll(() => sent.length).toBeGreaterThanOrEqual(1)
@@ -170,7 +183,6 @@ test('a microphone the camera still holds is asked again until it comes; held lo
   const row = await openPoint(page)
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  await media.getByRole('button', { name: 'OK, record' }).tap()
   await page.clock.fastForward(1000)
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
   await media.getByRole('button', { name: 'Stop' }).tap()
@@ -178,7 +190,6 @@ test('a microphone the camera still holds is asked again until it comes; held lo
 
   await page.evaluate(() => Object.assign(window, { microphoneHeldFor: Infinity }))
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  await media.getByRole('button', { name: 'OK, record' }).tap()
   // Each pause passed once its timer is set, after the ask before it was refused.
   for (let ask = 0; ask < 3; ask++) await page.clock.fastForward(1500)
   await expect(media.getByRole('alert')).toHaveText('The microphone is busy, perhaps with the camera or another app: try again in a moment.')
@@ -203,7 +214,6 @@ test("a person's no to the browser's prompt for the microphone is told at once, 
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
   // The page's clock held: told at once is before any pause of asking again passes.
   await page.clock.pauseAt(Date.now() + 1000)
-  await media.getByRole('button', { name: 'OK, record' }).tap()
   await page.clock.runFor(2000)
   await expect(media.getByRole('alert')).toHaveText("The microphone is not allowed for the map: allow it in the browser's settings.")
   expect(await page.evaluate(() => (window as unknown as { microphoneAsks: number }).microphoneAsks)).toBe(1)
@@ -230,7 +240,6 @@ test('a microphone that gives no sound, a Bluetooth headset\'s, ends the take wi
   const row = await openPoint(page)
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  await media.getByRole('button', { name: 'OK, record' }).tap()
   await expect(media.getByRole('alert')).toHaveText("No sound arrives from the microphone. Turn Bluetooth off, or choose the phone's own microphone, and record again.")
   await expect(media.getByTestId('recording-time')).toHaveCount(0)
   await page.screenshot({ path: test.info().outputPath('no-sound.png') })
@@ -245,7 +254,6 @@ test('a take of no sound stopped in its first second is told the same, and nothi
   const row = await openPoint(page)
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  await media.getByRole('button', { name: 'OK, record' }).tap()
   // Half a second of its zeros arrived: a take stopped before any sample is no take.
   await expect(media.getByTestId('recording-time')).toBeVisible()
   await page.waitForTimeout(500)
@@ -270,7 +278,6 @@ test('a take\'s time is its first sound\'s, not the tap before a minute of the p
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
   const tapped = await page.evaluate(() => Date.now())
-  await media.getByRole('button', { name: 'OK, record' }).tap()
   await page.clock.fastForward(70_000)
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
   const stopped = await page.evaluate(() => Date.now())
@@ -311,7 +318,6 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) te
   const recordASecond = async (page: Page) => {
     const media = page.getByTestId('place-media')
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await media.getByRole('button', { name: 'OK, record' }).tap()
     await expect(media.getByTestId('recording-time')).toHaveText('0:01')
     await media.getByRole('button', { name: 'Stop' }).tap()
   }
@@ -322,7 +328,8 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) te
     await expect(row.getByTestId('photo-input')).toHaveCount(0)
     await recordASecond(page)
     const media = page.getByTestId('place-media')
-    await expect(media).toContainText('Sent without an account.')
+    await expect(media.getByRole('button', { name: 'Keep your recordings and places: sign in' })).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('sign-in-row.png') })
     await page.screenshot({ path: test.info().outputPath(`sent-without-account-${name}.png`) })
     expect(sent).toHaveLength(0)
     expect(anonymous).toHaveLength(1)
@@ -358,7 +365,6 @@ test.describe('signed out, the session, the claims and the limits', () => {
   const recordASecond = async (page: Page) => {
     const media = page.getByTestId('place-media')
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await media.getByRole('button', { name: 'OK, record' }).tap()
     await expect(media.getByTestId('recording-time')).toHaveText('0:01')
     await media.getByRole('button', { name: 'Stop' }).tap()
   }
@@ -414,7 +420,6 @@ test.describe('signed out, the session, the claims and the limits', () => {
     await openPoint(page)
     const media = page.getByTestId('place-media')
     await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await media.getByRole('button', { name: 'OK, record' }).tap()
     await expect(media.getByTestId('recording-time')).toHaveText('0:01')
     signIn()
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -437,22 +442,6 @@ test.describe('signed out, the session, the claims and the limits', () => {
     expect(anonymous).toHaveLength(1)
   })
 
-  test('before a first take without an account the page says once where it goes', async ({ page }) => {
-    await signedInMap(page, { signedIn: false })
-    await openPoint(page)
-    const media = page.getByTestId('place-media')
-    const note = media.getByTestId('without-account-note')
-    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(note).toHaveText('Sent to us with its place. Sign in to see it later.')
-    await page.screenshot({ path: test.info().outputPath('without-account-note.png') })
-    await media.getByRole('button', { name: 'OK, record' }).tap()
-    await expect(media.getByTestId('recording-time')).toHaveText('0:01')
-    await media.getByRole('button', { name: 'Stop' }).tap()
-    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(media.getByRole('button', { name: 'OK, record' })).toBeVisible()
-    await expect(note).toHaveCount(0)
-  })
-
   test('a session the map could not tell is asked again, and a take waits for it, then goes its way', async ({ page }) => {
     const { sent, anonymous } = await signedInMap(page, { signedIn: false })
     let asked = 0
@@ -466,20 +455,6 @@ test.describe('signed out, the session, the claims and the limits', () => {
     await page.clock.fastForward(6_000)
     await expect.poll(() => sent.length).toBe(1)
     expect(anonymous).toHaveLength(0)
-  })
-
-  test('the note shows while the session is not known yet, and once shown it is told', async ({ page }) => {
-    const { holdMe } = await signedInMap(page, { signedIn: false })
-    const release = holdMe()
-    await openPoint(page)
-    const media = page.getByTestId('place-media')
-    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(media.getByTestId('without-account-note')).toBeVisible()
-    release()
-    await media.getByRole('button', { name: 'Cancel' }).tap()
-    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(media.getByRole('button', { name: 'OK, record' })).toBeVisible()
-    await expect(media.getByTestId('without-account-note')).toHaveCount(0)
   })
 
   test('a take without an account that fails after the sign-in is sent again by its own route, then claimed', async ({ page }) => {
@@ -547,15 +522,6 @@ test.describe('signed out, the session, the claims and the limits', () => {
     expect(anonymous[1].device).toBe(anonymous[0].device)
   })
 
-  test('a browser that keeps nothing is told where its take without an account goes, and not to sign in for it', async ({ page }) => {
-    await page.addInitScript(() => {
-      Storage.prototype.setItem = () => { throw new DOMException('Storage is off', 'SecurityError') }
-    })
-    await signedInMap(page, { signedIn: false })
-    await openPoint(page)
-    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
-    await expect(page.getByTestId('without-account-note')).toHaveText('Sent to us with its place.')
-  })
 })
 
 test('on a desktop a signed-in visitor has no microphone or camera, and the popup starts with the loudness', async ({ browser }) => {

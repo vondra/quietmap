@@ -117,7 +117,7 @@ export default function MobileDetailSheet({ metric, expanded, onExpandedChange: 
       <div
         ref={sheetHeightRef}
         data-testid="mobile-detail-sheet"
-        className="relative bg-background rounded-t-xl shadow-2xl"
+        className="relative bg-background rounded-t-xl shadow-2xl pb-[env(safe-area-inset-bottom,0px)]"
         style={{ transform, transition }}
       >
         {/* A finger closes the sheet by its handle (owner 2026-11-17: no X on a phone); a mouse in a narrow

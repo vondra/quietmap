@@ -44,13 +44,11 @@ export interface MediaShown {
   items: MediaItem[] | null
   /** Recordings and photos not yet kept, of every place and account. */
   pending: Pending[]
-  /** The take while it runs: its phase, seconds taken, the level shown (dBFS, recorder.ts) and the
-   *  seconds it stops at by itself, if any. */
+  /** The take while it runs: its phase, seconds taken, the last blocks' levels (dBFS, recorder.ts),
+   *  whether wind blows on the microphone, and the seconds it stops at by itself, if any. */
   recording: { phase: RecordingPhase, seconds: number, levels: number[], windy: boolean, secondsMax: number | null } | null
   /** What went wrong with the last recording or photo before it could be sent. */
   problem: string | null
-  /** How to record is shown, its OK starting the take. */
-  asking: boolean
   /** A take of this page went without an account. */
   sentWithoutAccount: boolean
   /** Takes this browser sent without an account that the account signed in had no room to claim. */
@@ -68,7 +66,7 @@ const CLAIM_AGAIN_MS = 30_000
 
 /** The keeper, recording with `start` (recorder.ts's `startRecording`). */
 export function createMediaKeeper(start: typeof startRecording) {
-  let shown: MediaShown = { account: undefined, place: null, items: null, pending: [], recording: null, problem: null, asking: false, sentWithoutAccount: false, unclaimed: 0, claimFailed: false }
+  let shown: MediaShown = { account: undefined, place: null, items: null, pending: [], recording: null, problem: null, sentWithoutAccount: false, unclaimed: 0, claimFailed: false }
   const listeners = new Set<() => void>()
   const show = (next: Partial<MediaShown>) => {
     shown = { ...shown, ...next }
@@ -215,7 +213,7 @@ export function createMediaKeeper(start: typeof startRecording) {
       const ended = !samePoint(place, shown.place) || (accountChanged && Boolean(shown.account))
       if (ended) recorder?.stop()
       if (accountChanged || ended) {
-        show({ account, place, items: null, ...(ended ? { problem: null, asking: false } : {}), ...(accountChanged ? { unclaimed: 0, claimFailed: false } : {}) })
+        show({ account, place, items: null, ...(ended ? { problem: null } : {}), ...(accountChanged ? { unclaimed: 0, claimFailed: false } : {}) })
       }
       if (accountChanged) {
         clearTimeout(claimTimer)
@@ -228,12 +226,11 @@ export function createMediaKeeper(start: typeof startRecording) {
     },
 
     /** Shows how to record, or takes it back. */
-    ask: (asking: boolean) => show({ asking, problem: null }),
     /** Records at the open place until stopped, or `secondsMax` passed; called in a tap. */
     record(secondsMax: number | null = null) {
       if (recorder || !shown.place) return
       const at = { account: shown.account, place: shown.place }
-      show({ problem: null, asking: false })
+      show({ problem: null })
       recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy, secondsMax } }), (take: Take | null, problem?: string) => {
         recorder = null
         show({ recording: null, problem: problem ?? null })

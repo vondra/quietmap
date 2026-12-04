@@ -1,17 +1,17 @@
 // A visitor's recordings and photos of the open place (lib/media-keeper.ts), at its row under the search
 // field. On a touch screen, where a visitor stands at the place, the row carries a microphone, and signed
-// in a camera (MediaButtons; a desktop has neither). The microphone first says what a take hears and how
-// to help it, and its OK starts the take, which runs until Stop. Under the row (PlaceMedia): that, the take
-// while it runs with its level and a word while wind blows on it, what is on its way, waits to be sent or
-// was refused, a word once a take went without an account, and the place's items, each opened by a tap to
-// play or look at, from the page until the account keeps it.
+// in a camera (MediaButtons; a desktop has neither). A tap on the microphone records at once, until Stop.
+// Under the row (PlaceMedia): the take while it runs, with its level and how to help it in icons and a few
+// words, what is on its way, waits to be sent or was refused, signed out an invitation to sign in to keep
+// one's takes, and the place's items, each opened by a tap to play or look at, from the page until the
+// account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Camera, CircleStop, Clock, Image as ImageIcon, LoaderCircle, Mic, Play, X } from 'lucide-react'
-import { mediaUrl, toldWithoutAccount, withoutAccountNoteDue } from '../lib/media'
+import { Camera, CircleStop, Clock, Ear, Image as ImageIcon, LoaderCircle, MessageCircle, Mic, Play, UserRound, Wind, X } from 'lucide-react'
+import { mediaUrl } from '../lib/media'
 import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
 import { LEVELS_SHOWN } from '../lib/recorder'
-import { BUTTON, ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
+import { ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
 const CHIP = 'flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-sm hover:bg-accent'
 
@@ -32,7 +32,8 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
   if (!shown.place) return null
   return (
     <div className="hidden pointer-coarse:flex">
-      <button aria-label="Record the sound here" className={ICON_BUTTON} disabled={shown.recording != null} onClick={() => media.ask(true)}>
+      {/* A browser starts a microphone only in a tap: this is the one, and the take starts at once. */}
+      <button aria-label="Record the sound here" className={ICON_BUTTON} disabled={shown.recording != null} onClick={() => media.record()}>
         <Mic className="size-5" />
       </button>
       {shown.account && (
@@ -58,28 +59,32 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
   )
 }
 
-/** What a take hears and how to help it, said before a take; not signed in (or not known yet), once,
- *  that a take without an account comes to us with its place, and where this browser can claim it, that
- *  signing in shows it: told once shown to a session known to be signed out, and gone once it is known
- *  to be signed in. */
-export function HowToRecord({ account }: { account: string | null | undefined }) {
-  const [due] = useState(withoutAccountNoteDue)
-  const told = typeof account === 'string' ? null : due
-  useEffect(() => {
-    if (told && account === null) toldWithoutAccount()
-  }, [told, account])
+/** A phone held by its sides: a fingertip on each long side, a microphone at each end, in lucide's stroke. */
+function HeldBySides() {
   return (
-    <>
-      <p className="text-foreground">
-        It hears the noise around you, and wind spoils it: hold the phone by its sides, its microphones free.
-        Say anything about this place or the map, we read it, then let it be quiet for a while. It records until Stop.
-      </p>
-      {told && (
-        <p data-testid="without-account-note">
-          {told === 'claimable' ? 'Sent to us with its place. Sign in to see it later.' : 'Sent to us with its place.'}
-        </p>
-      )}
-    </>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="size-4 shrink-0" aria-hidden="true">
+      <rect x="8" y="2" width="8" height="20" rx="2" />
+      <path d="M12 6h.01M12 18h.01" />
+      <path fill="currentColor" d="M8 9a3 3 0 0 0 0 6zM16 9a3 3 0 0 1 0 6z" />
+    </svg>
+  )
+}
+
+/** How to help a take, said from the microphone's tap as icons with a few words, verb first (a scanner
+ *  reads two words): the noise, not the wind, which turns the row red while it blows; the phone held by
+ *  its sides; and that what the visitor says is read. */
+function WhileRecording({ windy }: { windy: boolean }) {
+  const ROW = 'flex items-center gap-2'
+  return (
+    <ul className="flex flex-col gap-1 text-foreground">
+      <li className={`${ROW} ${windy ? 'font-medium text-destructive' : ''}`}>
+        {windy ? <Wind className="size-4 shrink-0" aria-hidden="true" /> : <Ear className="size-4 shrink-0" aria-hidden="true" />}
+        {/* A status from the take's start, so that a screen reader hears the wind come. */}
+        <span data-testid="wind" role="status">{windy ? 'Wind: turn your back to it' : 'Record the noise, not the wind'}</span>
+      </li>
+      <li className={ROW}><HeldBySides />Hold it by the sides</li>
+      <li className={ROW}><MessageCircle className="size-4 shrink-0" aria-hidden="true" />Say anything about this place or the map</li>
+    </ul>
   )
 }
 
@@ -116,7 +121,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
   const sentWithoutAccount = shown.sentWithoutAccount && !shown.account
   const unclaimed = shown.account ? shown.unclaimed : 0
   const claimFailed = Boolean(shown.account) && shown.claimFailed
-  if (!shown.asking && !recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount && !unclaimed && !claimFailed) return null
+  if (!recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount && !unclaimed && !claimFailed) return null
   const upload = pending.find(each => each.id === opened?.id)
   const item = upload ? undefined : items.find(each => each.id === opened?.id)
   const close = () => {
@@ -139,15 +144,6 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
   const shownKind = (upload ?? item) && opened?.kind
   return (
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
-      {shown.asking && (
-        <div className="flex flex-col gap-2">
-          <HowToRecord account={shown.account} />
-          <div className="flex justify-end gap-2">
-            <button className={BUTTON} onClick={() => media.ask(false)}>Cancel</button>
-            <button className={PRIMARY_BUTTON} onClick={() => media.record()}>OK, record</button>
-          </div>
-        </div>
-      )}
       {recording && (
         <div className="flex items-center gap-3">
           {recording.phase === 'asking' && <span className="flex-1">Waiting for the microphone…</span>}
@@ -156,7 +152,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
           )}
           {recording.phase === 'recording' && (
             <span data-testid="recording-time" className="flex flex-1 items-center gap-2 font-medium text-foreground tabular-nums">
-              <span className="size-2.5 animate-pulse rounded-full bg-red-600" aria-hidden="true" />
+              <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true"><span className="size-2.5 animate-pulse rounded-full bg-red-600" /></span>
               {recording.secondsMax === null ? clock(recording.seconds) : `${clock(recording.secondsMax - recording.seconds)} left`}
               <SoundLevels levels={recording.levels} />
             </span>
@@ -166,7 +162,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
           </button>
         </div>
       )}
-      {recording?.windy && <p role="status" className="text-destructive">Wind on the microphone: shelter it, behind a wall or with your back to the wind.</p>}
+      {recording && <WhileRecording windy={recording.windy} />}
       {shown.problem && <p role="alert" className="text-destructive">{shown.problem}</p>}
       {(pending.length > 0 || items.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
@@ -189,26 +185,27 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
         </div>
       )}
       {claimFailed && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-destructive">
           The recordings this phone sent without an account could not be added to your account yet. The map tries again.
         </p>
       )}
       {unclaimed > 0 && (
-        <p role="alert" className="text-xs text-destructive">
+        <p role="alert" className="text-destructive">
           {unclaimed === 1 ? 'A recording' : `${unclaimed} recordings`} this phone sent without an account could not be added: your account is full.
         </p>
       )}
       {sentWithoutAccount && (
-        <p role="status" className="text-xs">
-          Sent without an account. <button className={TEXT_LINK} onClick={onSignIn}>Sign in</button> on this phone to keep your recordings in your account.
-        </p>
+        <button className="flex min-h-11 w-full items-center gap-2 text-left text-foreground" onClick={onSignIn}>
+          <UserRound className="size-4 shrink-0" aria-hidden="true" />
+          <span>Keep your recordings and places: <span className={TEXT_LINK}>sign in</span></span>
+        </button>
       )}
       {/* Always there, so that a tap can start it. */}
       <audio ref={player} controls preload="none" hidden={shownKind !== 'sound'} className="h-9 w-full" />
       {shownKind === 'photo' && <img src={opened?.src} alt="Photo of this place" className="max-h-[max(8rem,calc(50dvh-14rem))] w-full rounded object-contain" />}
       {/* Until it is kept it plays from the page; it can be sent at once, a save that never ends too, or given up. */}
       {upload && (
-        <p className="flex flex-wrap items-center gap-x-3 text-xs">
+        <p className="flex flex-wrap items-center gap-x-3">
           {{
             saving: <span className="flex-1">Saving…</span>,
             waiting: <span className="flex-1">Waiting to be sent{upload.problem ? `: ${upload.problem}` : '.'}</span>,
@@ -228,7 +225,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
         </p>
       )}
       {item && (
-        <p className="flex items-center gap-3 text-xs">
+        <p className="flex items-center gap-3">
           <span className="flex-1">{when(item.takenAt)}</span>
           <button
             className={TEXT_LINK}

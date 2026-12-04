@@ -1,19 +1,15 @@
 // The page opened to record where the visitor stands (lib/record-here.ts), as the map added to a phone's
-// home screen opens, on a touch screen, under the search field: it finds the phone's position, opens the
-// place there and shows what a take hears with one large button, whose tap records there until Stop, kept
-// as every take (lib/media-keeper.ts), with the account or, signed out, on the phone until a sign-in; a
-// position refused or coarser than a street block is said, and the map stays as it is for the place's
-// own microphone. A desktop opens the address as any.
+// home screen opens, on a touch screen, under the search field: it finds the phone's position and opens the
+// place there, whose row's microphone records at a tap (PlaceMedia). While it looks, and when a position is
+// refused or coarser than a street block, it says so, closable, and the map stays as it is for the
+// visitor's own place. A desktop opens the address as any.
 import { useEffect, useSyncExternalStore } from 'react'
 import { X } from 'lucide-react'
 import type { MediaKeeper } from '../lib/media-keeper'
-import { SAME_PLACE_M, samePlace } from '../lib/place-rules'
+import { samePlace } from '../lib/place-rules'
 import { recordHere } from '../lib/record-here'
 import type { Position } from '../lib/url-state'
-import { HowToRecord } from './PlaceMedia'
-import { ICON_BUTTON, LARGE_PRIMARY_BUTTON } from './ui/button'
-
-const CARD = 'flex gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground'
+import { ICON_BUTTON } from './ui/button'
 
 export default function RecordHere({ media, onOpen }: {
   media: MediaKeeper
@@ -21,43 +17,25 @@ export default function RecordHere({ media, onOpen }: {
   onOpen: (at: Position) => void
 }) {
   const { wanted, found } = useSyncExternalStore(recordHere.subscribe, recordHere.state)
-  const shown = useSyncExternalStore(media.subscribe, media.shown)
+  const { place } = useSyncExternalStore(media.subscribe, media.shown)
   useEffect(() => {
     if (wanted) recordHere.locate(onOpen)
   }, [wanted, onOpen])
-  // The button stays for another tap until a take records: a microphone asked for the first time may
-  // answer only after the browser's and the phone's own questions.
-  const recording = shown.recording?.phase === 'recording'
+  const opened = Boolean(found && !('problem' in found) && place && samePlace(place, found.at))
+  // Done once the place where the phone stands is open: a place the visitor opens later is theirs.
   useEffect(() => {
-    if (recording) recordHere.close()
-  }, [recording])
+    if (opened) recordHere.close()
+  }, [opened])
 
-  if (!wanted) return null
+  if (!wanted || opened) return null
   const problem = found && 'problem' in found ? found.problem : null
   // A problem is told until the visitor opens a place of their own.
-  if (problem && shown.place) return null
+  if (problem && place) return null
   // Closable while it looks too: a flight to the place that the visitor's drag ended opens no place.
-  if (!found || 'problem' in found || !shown.place || !samePlace(shown.place, found.at)) {
-    return (
-      <div data-testid="record-here" className={`${CARD} items-start`}>
-        {problem ? <p role="alert" className="flex-1 text-foreground">{problem}</p> : <p role="status" className="flex-1">Finding where you stand…</p>}
-        <button aria-label="Close" className={ICON_BUTTON} onClick={recordHere.close}><X className="size-4" /></button>
-      </div>
-    )
-  }
-  // The take's own row shows it starting.
-  if (shown.recording) return null
   return (
-    <div data-testid="record-here" className={`${CARD} flex-col`}>
-      {found.accuracyM > SAME_PLACE_M && <p>Your position is known to within {Math.round(found.accuracyM)} m.</p>}
-      <HowToRecord account={shown.account} />
-      {/* A browser starts a microphone only in a tap: this is the one. */}
-      <button
-        className={LARGE_PRIMARY_BUTTON}
-        onClick={() => media.record()}
-      >
-        Record here
-      </button>
+    <div data-testid="record-here" className="flex items-start gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
+      {problem ? <p role="alert" className="flex-1 text-foreground">{problem}</p> : <p role="status" className="flex-1">Finding where you stand…</p>}
+      <button aria-label="Close" className={ICON_BUTTON} onClick={recordHere.close}><X className="size-4" /></button>
     </div>
   )
 }

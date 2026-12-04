@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <!-- Added to a phone's home screen, the map opens as an app of its own: full screen, with its own
@@ -11,6 +11,9 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="Quiet Map" />
+    <!-- As an app on an iPhone the map runs under the phone's status bar, edge to edge, as a map app
+         does; what floats over it keeps clear of the bars by the safe-area insets. -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="theme-color" content="#ffffff" />
     <!-- title/og:title kept in sync manually with src/utils/page-title.ts -->
     <title>quietmap.org - Find your quiet place</title>
