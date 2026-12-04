@@ -333,7 +333,7 @@ export default function App() {
         accountAction={<AccountButton account={account} onSignOut={signOut} onDeleteAccount={deleteAccount} open={cardTab === 'account' && !desktop} onOpenChange={setAccountOpen} />}
       >
         {isochronPanel}
-        {detailPosition && <PlaceMedia key={`${isSignedIn(account) ? account.email : ''}@${detailPosition.lat},${detailPosition.lng}`} media={media} />}
+        {detailPosition && <PlaceMedia key={`${isSignedIn(account) ? account.email : ''}@${detailPosition.lat},${detailPosition.lng}`} media={media} onSignIn={() => setAccountOpen(true)} />}
         <RecordHere account={account} media={media} onOpen={openWhereStanding} onSignIn={() => setAccountOpen(true)} />
       </SearchBar>
 

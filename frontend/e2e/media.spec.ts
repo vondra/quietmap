@@ -6,12 +6,14 @@
 // time of its first sound and how it was recorded, unless its first seconds carry no sound; one the
 // server did not keep waits in the browser, through a reload, plays from the page, and is sent again
 // under the same id, by itself or at a tap, then listed, and a tap plays it from the server. A photo is
-// drawn again as a JPEG at most 2048 pixels a side without the camera's EXIF and kept. Signed out, or
-// on a desktop without touch, the place has no such buttons.
+// drawn again as a JPEG at most 2048 pixels a side without the camera's EXIF and kept. Signed out, on an
+// iPhone's and a Pixel's screen, the place has the microphone and no camera, and a take goes without an
+// account, carrying nothing written, claimed once signed in on the phone, its refusals said plainly. On
+// a desktop without touch the place has no such buttons.
 import { readFileSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { ACCOUNT, json, signedInMap } from './media-server'
-import { PHONE, POINT, canvasCenter, installHermeticMap, mapUrl, openPoint } from './support'
+import { IPHONE, PHONE, POINT, canvasCenter, mapUrl, openPoint } from './support'
 
 test.use({ ...PHONE, permissions: ['microphone'] })
 
@@ -259,13 +261,52 @@ test('a 12-megapixel phone photo is sent at most 2048 pixels a side', async ({ p
   expect(photo.about.details).toMatchObject({ width: 2048, height: 1536, file: { bytes: camera.length } })
 })
 
-test('signed out, a place has no recording or photo buttons', async ({ page }) => {
-  await installHermeticMap(page, POINT)
-  await page.route('**/api/me', route => json(route, { error: 'Not signed in' }, 401))
-  const row = await openPoint(page)
-  await expect(row).toBeVisible()
-  await expect(row.getByRole('button', { name: 'Record the sound here' })).toHaveCount(0)
-  await expect(row.getByTestId('photo-input')).toHaveCount(0)
+for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) test.describe(`${name}, signed out`, () => {
+  test.use(phone)
+  /** A take at the open place, its first second recorded. */
+  const recordASecond = async (page: Page) => {
+    const media = page.getByTestId('place-media')
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
+    await media.getByRole('button', { name: 'OK, record' }).tap()
+    await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+    await media.getByRole('button', { name: 'Stop' }).tap()
+  }
+
+  test('a place has the microphone and no camera; a take goes without an account, carrying nothing written, and is claimed once signed in', async ({ page }) => {
+    const { sent, anonymous, claims, signIn } = await signedInMap(page, { signedIn: false })
+    const row = await openPoint(page)
+    await expect(row.getByTestId('photo-input')).toHaveCount(0)
+    await recordASecond(page)
+    const media = page.getByTestId('place-media')
+    await expect(media).toContainText('Sent without an account.')
+    await page.screenshot({ path: test.info().outputPath(`sent-without-account-${name}.png`) })
+    expect(sent).toHaveLength(0)
+    expect(anonymous).toHaveLength(1)
+    const [take] = anonymous
+    expect(take.type).toBe('audio/wav')
+    expect(take.device).toMatch(/^[0-9a-f]{32}$/)
+    expect(Object.keys(take.about).sort()).toEqual(['lat', 'lng', 'takenAt'])
+    expect(take.about.lat as number).toBeCloseTo(POINT.lat, 3)
+    // Signed in on the phone, the account claims what this phone sent.
+    signIn()
+    await page.reload()
+    await expect.poll(() => claims).toEqual([take.device])
+  })
+
+  test("a take without an account refused for its size, or by the day's limit, is said plainly", async ({ page }) => {
+    const { answerAnonymous } = await signedInMap(page, { signedIn: false })
+    answerAnonymous(route => route.fulfill({ status: 413 }))
+    await openPoint(page)
+    const media = page.getByTestId('place-media')
+    await recordASecond(page)
+    await media.getByRole('button', { name: 'Not kept' }).tap()
+    await expect(media).toContainText('Not kept: Too large to keep.')
+    const limit = 'This phone sent its recordings without an account for today. Sign in to send more, or try tomorrow.'
+    answerAnonymous(route => json(route, { error: limit }, 429))
+    await recordASecond(page)
+    await media.getByRole('button', { name: 'Waiting' }).tap()
+    await expect(media).toContainText(`Waiting to be sent: ${limit}`)
+  })
 })
 
 test('on a desktop a signed-in visitor has no microphone or camera, and the popup starts with the loudness', async ({ browser }) => {

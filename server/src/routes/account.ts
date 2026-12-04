@@ -52,7 +52,7 @@ const body = (request: FastifyRequest) =>
 
 /** The accounts, once configured and, for a change, asked from the map's own pages; null after
  *  answering. */
-function checked(accounts: Accounts | null, request: FastifyRequest, reply: FastifyReply, needs: { change?: boolean }): Accounts | null {
+export function checked(accounts: Accounts | null, request: FastifyRequest, reply: FastifyReply, needs: { change?: boolean }): Accounts | null {
   if (!accounts) return void reply.status(503).send({ error: 'Sign-in is not available here' }), null
   if (needs.change && request.headers.origin !== accounts.origin) return void reply.status(403).send({ error: 'Not from the map' }), null
   reply.header('Cache-Control', 'no-store')

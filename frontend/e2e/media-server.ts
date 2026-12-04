@@ -1,5 +1,6 @@
 // The map's server for the recording specs, answered in the page: an account, signed in or not, whose
-// server keeps the recordings and photos sent to it and plays them back.
+// server keeps the recordings and photos sent to it and plays them back, the takes sent without an
+// account, as `answerAnonymous` answers them, and the claims of an account signed in on the phone.
 import type { Page, Route } from '@playwright/test'
 import { POINT, installHermeticMap } from './support'
 
@@ -8,6 +9,7 @@ export const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
 export interface Sent { id: string, type: string, account: string, about: { lat: number, lng: number, takenAt: number, details: Record<string, unknown> }, body: Buffer }
+export interface SentWithoutAccount { id: string, type: string, device: string, about: Record<string, unknown>, body: Buffer }
 
 /** A map signed in, or after `signIn()` when not `signedIn`, whose server keeps what is sent, refusing
  *  the first upload when `refuseFirst`, and reached by an upload only after `reach()` when not
@@ -42,5 +44,23 @@ export async function signedInMap(page: Page, { refuseFirst = false, reachable =
     kept.push(item)
     return json(route, item)
   })
-  return { sent, reach: () => { reachable = true }, signIn: () => { signedIn = true } }
+  const anonymous: SentWithoutAccount[] = []
+  let answerAnonymous = (route: Route, take: SentWithoutAccount) => json(route, { id: take.id, kind: 'sound', ...take.about, bytes: take.body.length, durationS: 1 })
+  await page.route(/\/api\/media\/anonymous\/[0-9a-f]{32}$/, route => {
+    const request = route.request()
+    const headers = request.headers()
+    const take = { id: new URL(request.url()).pathname.split('/').pop()!, type: headers['content-type'], device: headers['x-quietmap-device'],
+      about: JSON.parse(decodeURIComponent(headers['x-quietmap-media'])), body: request.postDataBuffer()! }
+    anonymous.push(take)
+    return answerAnonymous(route, take)
+  })
+  const claims: string[] = []
+  await page.route('**/api/media/claim', route => {
+    claims.push(route.request().headers()['x-quietmap-device'])
+    return json(route, { claimed: anonymous.length })
+  })
+  return {
+    sent, anonymous, claims, reach: () => { reachable = true }, signIn: () => { signedIn = true },
+    answerAnonymous: (answer: typeof answerAnonymous) => { answerAnonymous = answer },
+  }
 }

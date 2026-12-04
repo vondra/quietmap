@@ -1,12 +1,14 @@
-// A signed-in visitor's recordings and photos at the open place: one keeper for the page, above the
-// desktop card and the phone sheet that both draw it (components/PlaceMedia.tsx). It holds the place's
-// items, what is on its way to the account, and the recording, which belongs to the account and the
-// place it started at: another place or account ends it, kept for its own. A take or a photo stays in
-// the browser until its account keeps it, through a sign-out, a reload and back (pending-uploads.ts),
-// and goes one at a time, sent again by itself after a growing pause, at once when the browser is back
-// online or the page back on the screen, under its id, so one copy is kept; meanwhile the visitor can
-// send it again at once or discard it.
-import { deleteMedia, listMedia, newMediaId, uploadMedia, type MediaItem, type Upload } from './media.ts'
+// A visitor's recordings and photos at the open place: one keeper for the page, above the desktop card
+// and the phone sheet that both draw it (components/PlaceMedia.tsx). It holds the place's items, what is
+// on its way to the account, and the recording, which belongs to the account and the place it started
+// at: another place or account ends it, kept for its own. A take or a photo stays in the browser until
+// its account keeps it, through a sign-out, a reload and back (pending-uploads.ts), and goes one at a
+// time, sent again by itself after a growing pause, at once when the browser is back online or the page
+// back on the screen, under its id, so one copy is kept; meanwhile the visitor can send it again at once
+// or discard it. A take made signed out goes without an account (given with its pressing of record);
+// one not yet sent when the visitor signs in goes to the account, and the account claims those this
+// browser sent before.
+import { claimAnonymousTakes, deleteMedia, listMedia, newMediaId, uploadMedia, type MediaItem, type Upload } from './media.ts'
 import { forgetPendingUpload, storePendingUpload, storedPendingUploads } from './pending-uploads.ts'
 import { jpegOf } from './photo.ts'
 import { samePlace } from './place-rules.ts'
@@ -45,13 +47,18 @@ export interface MediaShown {
   problem: string | null
   /** How to record is shown, its OK starting the take. */
   asking: boolean
+  /** A take of this page went without an account. */
+  sentWithoutAccount: boolean
 }
 
 const samePoint = (a: Point | null, b: Point | null) => a?.lat === b?.lat && a?.lng === b?.lng
+/** What the browser keeps of an upload on its way. */
+const uploadOf = ({ id, account, kind, lat, lng, takenAt, durationS, body, details }: Pending): Upload =>
+  ({ id, account, kind, lat, lng, takenAt, durationS, body, details })
 
 /** The keeper, recording with `start` (recorder.ts's `startRecording`). */
 export function createMediaKeeper(start: typeof startRecording) {
-  let shown: MediaShown = { account: null, place: null, items: null, pending: [], recording: null, problem: null, asking: false }
+  let shown: MediaShown = { account: null, place: null, items: null, pending: [], recording: null, problem: null, asking: false, sentWithoutAccount: false }
   const listeners = new Set<() => void>()
   const show = (next: Partial<MediaShown>) => {
     shown = { ...shown, ...next }
@@ -79,10 +86,12 @@ export function createMediaKeeper(start: typeof startRecording) {
       change(id, { sending: null, problem: answer.problem, failures, resendAt: answer.refused ? null : Date.now() + pause })
     } else {
       void forgetPendingUpload(id)
-      const here = shown.account === upload.account && shown.place && samePlace(answer, shown.place)
+      // A take without an account is listed to nobody.
+      const here = upload.account !== null && shown.account === upload.account && shown.place && samePlace(answer, shown.place)
       show({
         pending: shown.pending.filter(pending => pending.id !== id),
         items: here ? [answer, ...(shown.items ?? []).filter(item => item.id !== answer.id)] : shown.items,
+        sentWithoutAccount: shown.sentWithoutAccount || upload.account === null,
       })
     }
     resendNextDue()
@@ -108,23 +117,56 @@ export function createMediaKeeper(start: typeof startRecording) {
     show({ pending: shown.pending.map(pending => pending.account === shown.account && pending.resendAt !== null ? { ...pending, resendAt: now } : pending) })
     resendNextDue()
   }
+
+  /** The account signed in takes the takes made signed out: those not sent yet go to it in their turn,
+   *  and those this browser sent without an account it claims, listed then at the open place. */
+  function adoptSignedOutTakes() {
+    const account = shown.account
+    if (!account) return
+    if (shown.pending.some(pending => pending.account === null)) {
+      show({ pending: shown.pending.map(pending => {
+        if (pending.account !== null || pending.sending) return pending
+        const adopted = { ...pending, account, resendAt: Date.now() }
+        void storePendingUpload(uploadOf(adopted))
+        return adopted
+      }) })
+    }
+    void claimAnonymousTakes(account).then(claimed => {
+      if (!claimed || shown.account !== account) return
+      show({ items: null })
+      listItems(account, shown.place)
+    })
+  }
   window.addEventListener('online', resendWaitingNow)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') resendWaitingNow()
   })
 
-  /** Holds what was made at the open place for its account, in the browser too, and sends it in its turn. */
-  function queueUpload(at: { account: string, place: Point }, fields: Pick<Upload, 'kind' | 'takenAt' | 'body' | 'durationS' | 'details'>) {
+  /** Holds what was made at the open place for its account, or for none, in the browser too, and sends
+   *  it in its turn. */
+  function queueUpload(at: { account: string | null, place: Point }, fields: Pick<Upload, 'kind' | 'takenAt' | 'body' | 'durationS' | 'details'>) {
     const upload: Upload = { id: newMediaId(), account: at.account, ...at.place, ...fields }
     void storePendingUpload(upload)
     show({ pending: [...shown.pending, waiting(upload)] })
     resendNextDue()
   }
 
+  /** Fetches the account's items at `place` for the page, if it still shows them. */
+  function listItems(account: string, place: Point | null) {
+    if (!place) return
+    void listMedia(place).then(items => {
+      if (!items || shown.account !== account || !samePoint(shown.place, place)) return
+      // A list asked before an upload was kept may lack it.
+      const merged = new Map([...items, ...(shown.items ?? [])].map(item => [item.id, item]))
+      show({ items: [...merged.values()].sort((a, b) => b.takenAt - a.takenAt) })
+    })
+  }
+
   void storedPendingUploads().then(stored => {
     const known = new Set(shown.pending.map(pending => pending.id))
     const restored = stored.filter(upload => !known.has(upload.id)).sort((a, b) => a.takenAt - b.takenAt).map(waiting)
     show({ pending: [...restored, ...shown.pending] })
+    if (restored.some(upload => upload.account === null)) adoptSignedOutTakes()
     resendNextDue()
   })
 
@@ -143,21 +185,19 @@ export function createMediaKeeper(start: typeof startRecording) {
         recorder?.stop()
         show({ account, place, items: null, problem: null, asking: false })
       }
-      if (accountChanged) resendWaitingNow()
+      if (accountChanged) {
+        adoptSignedOutTakes()
+        resendWaitingNow()
+      }
       if (!account || !place || shown.items) return
-      void listMedia(place).then(items => {
-        if (!items || shown.account !== account || !samePoint(shown.place, place)) return
-        // A list asked before an upload was kept may lack it.
-        const merged = new Map([...items, ...(shown.items ?? [])].map(item => [item.id, item]))
-        show({ items: [...merged.values()].sort((a, b) => b.takenAt - a.takenAt) })
-      })
+      listItems(account, place)
     },
 
     /** Shows how to record, or takes it back. */
     ask: (asking: boolean) => show({ asking, problem: null }),
     /** Records at the open place until stopped, or `secondsMax` passed; called in a tap. */
     record(secondsMax: number | null = null) {
-      if (recorder || !shown.account || !shown.place) return
+      if (recorder || !shown.place) return
       const at = { account: shown.account, place: shown.place }
       show({ problem: null, asking: false })
       recorder = start((phase, seconds, level) => show({ recording: { phase, seconds, level, secondsMax } }), (take: Take | null, problem?: string) => {

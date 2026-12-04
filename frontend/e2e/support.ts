@@ -67,6 +67,15 @@ export const PHONE = {
   hasTouch: true,
 }
 
+/** An iPhone's screen and browser name, in the Chromium the specs run: a phone too. */
+export const IPHONE = {
+  viewport: { width: 393, height: 659 },
+  deviceScaleFactor: 1,
+  userAgent: devices['iPhone 15'].userAgent,
+  isMobile: true,
+  hasTouch: true,
+}
+
 export function mapUrl(point: PixelCenter, layers = 'road', zoom = TILE_Z): string {
   return `/#lat=${point.lat}&lng=${point.lng}&z=${zoom}&bm=terrain&ro=${layers}`
 }

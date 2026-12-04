@@ -3,13 +3,17 @@
 // after a lost answer keeps one copy; listed within 30 m of a point; read and deleted by their
 // account alone. An upload is refused before its body is read when the sign-in's checks fail
 // (./account.ts), and checked again once it is in, as the account may have been deleted meanwhile.
+// A take recorded without an account, given with its pressing of record, comes from the map's own
+// pages as the page's WAV alone, with its point and time and nothing written, under a device's random
+// id; it is limited per client, per device and per day, kept apart, shown to nobody, and becomes the
+// items of an account signed in on that device when the page claims it.
 import send from '@fastify/send'
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 import { point } from '../accounts/places.ts'
 import { HOUR_MS } from '../accounts/store.ts'
 import { MEDIA_KINDS, photoOf, soundOf, type MediaKind } from '../media/check.ts'
-import { signedIn, type Accounts } from './account.ts'
+import { checked, signedIn, type Accounts } from './account.ts'
 
 /** An item's id: 128 random bits in hex. */
 const ID = /^[0-9a-f]{32}$/
@@ -20,10 +24,16 @@ const DETAILS_MAX = 4096
  *  1 MB and at most 3 (a square of noise); the room above takes those pages drew at 4096 pixels before. */
 const PHOTO_BYTES_MAX = 16 * 1024 ** 2
 const UPLOADS_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 60, timeWindow: HOUR_MS } } }
+const ANONYMOUS_TAKES_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 10, timeWindow: HOUR_MS, errorResponseBuilder: () => ({
+  statusCode: 429, error: 'Too many recordings without an account from this connection this hour. Sign in to send more, or try again in an hour.',
+}) } } }
+/** The browser's random id its takes without an account carry (frontend/src/lib/media.ts). */
+const DEVICE_HEADER = 'x-quietmap-device'
 const DAY_MS = 86_400_000
 
-/** An upload's point, time and details as its header sends them, or what is wrong with them. */
-function parseAbout(header: unknown, now: number): { at: { lat: number, lng: number }, takenAt: number, details: string } | string {
+/** An upload's point, time and details as its header sends them, or what is wrong with them; a take
+ *  without an account carries its point and time alone. */
+function parseAbout(header: unknown, now: number, signedOut = false): { at: { lat: number, lng: number }, takenAt: number, details: string } | string {
   let sent: unknown
   try {
     sent = JSON.parse(decodeURIComponent(String(header ?? '')))
@@ -35,6 +45,10 @@ function parseAbout(header: unknown, now: number): { at: { lat: number, lng: num
   if (!at) return 'lat must be within ±90 and lng a number'
   const { takenAt } = about
   if (!Number.isInteger(takenAt) || (takenAt as number) < 0 || (takenAt as number) > now + DAY_MS) return 'takenAt must be a time (ms)'
+  if (signedOut) {
+    return Object.keys(about).every(key => key === 'lat' || key === 'lng' || key === 'takenAt')
+      ? { at, takenAt: takenAt as number, details: '{}' } : 'A take without an account carries its point and time alone'
+  }
   const details = JSON.stringify(about.details)
   if (typeof about.details !== 'object' || about.details === null || details.length > DETAILS_MAX) {
     return `details must be an object of at most ${DETAILS_MAX} characters`
@@ -73,6 +87,47 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     if (item === 'full') return reply.status(507).send({ error: 'An account keeps at most 200 recordings and photos, 2 GiB' })
     if (item === 'disk full') return reply.status(507).send({ error: 'The map has no room for it now. Try again later.' })
     return item
+  })
+
+  /** The device's random id a request names, else null with the answer sent. */
+  const deviceOf = (request: FastifyRequest, reply: FastifyReply) => {
+    const device = request.headers[DEVICE_HEADER]
+    if (typeof device === 'string' && ID.test(device)) return device
+    return void reply.status(400).send({ error: `${DEVICE_HEADER} must be 32 hex digits` }), null
+  }
+
+  app.put<{ Params: { id: string } }>('/api/media/anonymous/:id', {
+    ...ANONYMOUS_TAKES_A_CLIENT_AN_HOUR,
+    onRequest: async (request, reply) => {
+      if (!checked(accounts, request, reply, { change: true })) return reply
+      if (request.headers['content-type'] !== MEDIA_KINDS.sound.mime) return reply.status(415).send({ error: 'A take without an account is a recording' })
+    },
+  }, async (request, reply) => {
+    const ready = checked(accounts, request, reply, { change: true })
+    if (!ready) return
+    const device = deviceOf(request, reply)
+    if (!device) return
+    const about = parseAbout(request.headers[ABOUT_HEADER], Date.now(), true)
+    if (typeof about === 'string') return reply.status(400).send({ error: about })
+    if (!ID.test(request.params.id)) return reply.status(400).send({ error: 'The id must be 32 hex digits' })
+    const sound = soundOf((request.body as { body: Buffer }).body)
+    if (typeof sound === 'string') return reply.status(400).send({ error: sound })
+    const take = ready.store.addAnonymousTake(device, { id: request.params.id, ...about.at, takenAt: about.takenAt, durationS: sound.durationS },
+      (request.body as { body: Buffer }).body, Date.now())
+    if (take === 'taken') return reply.status(409).send({ error: 'Another recording has this id' })
+    if (take === 'device') return reply.status(429).send({ error: 'This phone sent its recordings without an account for today. Sign in to send more, or try tomorrow.' })
+    if (take === 'day') return reply.status(429).send({ error: 'The map takes no more recordings without an account today. Sign in to send yours, or try tomorrow.' })
+    if (take === 'disk full') return reply.status(507).send({ error: 'The map has no room for it now. Try again later.' })
+    return take
+  })
+
+  app.post('/api/media/claim', async (request, reply) => {
+    const ready = signedIn(accounts, request, reply, { change: true })
+    if (!ready) return
+    const device = deviceOf(request, reply)
+    if (!device) return
+    const [{ store }, user] = ready
+    return { claimed: store.claimAnonymousTakes(user.id, device) }
   })
 
   app.get<{ Querystring: { lat?: string, lng?: string } }>('/api/media', async (request, reply) => {

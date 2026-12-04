@@ -1,9 +1,10 @@
-// A signed-in visitor's recordings and photos of the open place (lib/media-keeper.ts), at its row under
-// the search field. On a touch screen, where a visitor stands at the place, the row carries a microphone
-// and a camera (MediaButtons; a desktop has neither). The microphone first says in two sentences how to
+// A visitor's recordings and photos of the open place (lib/media-keeper.ts), at its row under the search
+// field. On a touch screen, where a visitor stands at the place, the row carries a microphone, and signed
+// in a camera (MediaButtons; a desktop has neither). The microphone first says in two sentences how to
 // record, and its OK starts the take, which runs until Stop. Under the row (PlaceMedia): that, the take
-// while it runs with its level, what is on its way, waits to be sent or was refused, and the place's items, each opened
-// by a tap to play or look at, from the page until the account keeps it.
+// while it runs with its level, what is on its way, waits to be sent or was refused, a word once a take
+// went without an account, and the place's items, each opened by a tap to play or look at, from the page
+// until the account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Camera, CircleStop, Clock, Image as ImageIcon, LoaderCircle, Mic, Play, X } from 'lucide-react'
 import { mediaUrl } from '../lib/media'
@@ -23,31 +24,35 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 /** An upload on its way, waiting to be sent again by itself, or refused, waiting for the visitor. */
 const stateOf = (upload: Pending) => upload.sending ? 'saving' : upload.resendAt === null ? 'refused' : 'waiting'
 
-/** The microphone and the camera in the open place's row, on a touch screen only. */
+/** The microphone, and signed in the camera, in the open place's row, on a touch screen only. */
 export function MediaButtons({ media }: { media: MediaKeeper }) {
   const shown = useSyncExternalStore(media.subscribe, media.shown)
   const camera = useRef<HTMLInputElement>(null)
-  if (!shown.account || !shown.place) return null
+  if (!shown.place) return null
   return (
     <div className="hidden pointer-coarse:flex">
       <button aria-label="Record the sound here" className={ICON_BUTTON} disabled={shown.recording != null} onClick={() => media.ask(true)}>
         <Mic className="size-5" />
       </button>
-      <button aria-label="Add a photo of this place" className={ICON_BUTTON} onClick={() => camera.current?.click()}>
-        <Camera className="size-5" />
-      </button>
-      <input
-        ref={camera}
-        data-testid="photo-input"
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={event => {
-          const file = event.target.files?.[0]
-          event.target.value = ''
-          if (file) void media.addPhoto(file)
-        }}
-      />
+      {shown.account && (
+        <>
+          <button aria-label="Add a photo of this place" className={ICON_BUTTON} onClick={() => camera.current?.click()}>
+            <Camera className="size-5" />
+          </button>
+          <input
+            ref={camera}
+            data-testid="photo-input"
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={event => {
+              const file = event.target.files?.[0]
+              event.target.value = ''
+              if (file) void media.addPhoto(file)
+            }}
+          />
+        </>
+      )}
     </div>
   )
 }
@@ -77,7 +82,7 @@ function SoundLevel({ level }: { level: number | null }) {
  *  from, made in the tap that opened it: the page's own copy for an upload. */
 type Opened = { id: string, kind: 'sound' | 'photo', src: string }
 
-export default function PlaceMedia({ media }: { media: MediaKeeper }) {
+export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, onSignIn: () => void }) {
   const shown = useSyncExternalStore(media.subscribe, media.shown)
   const [opened, setOpened] = useState<Opened | null>(null)
   const player = useRef<HTMLAudioElement>(null)
@@ -85,10 +90,11 @@ export default function PlaceMedia({ media }: { media: MediaKeeper }) {
     if (opened?.src.startsWith('blob:')) URL.revokeObjectURL(opened.src)
   }, [opened])
   const { place, recording } = shown
-  if (!shown.account || !place) return null
+  if (!place) return null
   const pending = shown.pending.filter(upload => upload.account === shown.account && samePlace(upload, place))
   const items = shown.items ?? []
-  if (!shown.asking && !recording && !shown.problem && pending.length === 0 && items.length === 0) return null
+  const sentWithoutAccount = shown.sentWithoutAccount && !shown.account
+  if (!shown.asking && !recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount) return null
   const upload = pending.find(each => each.id === opened?.id)
   const item = upload ? undefined : items.find(each => each.id === opened?.id)
   const close = () => {
@@ -158,6 +164,11 @@ export default function PlaceMedia({ media }: { media: MediaKeeper }) {
             </button>
           ))}
         </div>
+      )}
+      {sentWithoutAccount && (
+        <p role="status" className="text-xs">
+          Sent without an account. <button className={TEXT_LINK} onClick={onSignIn}>Sign in</button> on this phone to keep your recordings in your account.
+        </p>
       )}
       {/* Always there, so that a tap can start it. */}
       <audio ref={player} controls preload="none" hidden={shownKind !== 'sound'} className="h-9 w-full" />

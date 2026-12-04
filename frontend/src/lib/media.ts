@@ -1,7 +1,9 @@
-// A signed-in visitor's recordings and photos of places (server/src/routes/media.ts): listed within
-// 30 m of a place, uploaded under an id this page chose, so that a retry after a lost answer keeps
-// one copy, read by the account's cookie and deleted. An upload and a deletion name the account the
-// page shows, as every change of an account does (account.ts).
+// A visitor's recordings and photos of places (server/src/routes/media.ts): listed within 30 m of a
+// place, uploaded under an id this page chose, so that a retry after a lost answer keeps one copy, read
+// by the account's cookie and deleted. An upload and a deletion name the account the page shows, as
+// every change of an account does (account.ts). A take recorded signed out goes without an account,
+// with its point and time alone, under this browser's random device id, by which an account signed in
+// here later claims it.
 
 /** A recording or a photo an account keeps (the server's answer, and the row it keeps). */
 export interface MediaItem {
@@ -19,7 +21,8 @@ export interface MediaItem {
 
 /** A recording or a photo on its way to the account it was made for. */
 export interface Upload extends Omit<MediaItem, 'bytes'> {
-  account: string
+  /** null: recorded signed out, sent without an account. */
+  account: string | null
   body: Blob
   /** What the server keeps beside it, for levels computed later: the browser, the microphone, the
    *  processing the browser reports. */
@@ -27,6 +30,21 @@ export interface Upload extends Omit<MediaItem, 'bytes'> {
 }
 
 export const newMediaId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
+
+const DEVICE_KEY = 'quietmap.device'
+/** This browser's random id, made with its first take sent without an account; null before one was. */
+function deviceId(make: boolean): string | null {
+  try {
+    const kept = localStorage.getItem(DEVICE_KEY)
+    if (kept || !make) return kept
+    const made = newMediaId()
+    localStorage.setItem(DEVICE_KEY, made)
+    return made
+  } catch {
+    // Without storage the takes still go; no account can claim them.
+    return make ? newMediaId() : null
+  }
+}
 
 export const mediaUrl = (id: string) => `/api/media/${id}`
 
@@ -45,14 +63,15 @@ export interface NotKept {
   refused: boolean
 }
 
-/** Keeps `upload` with its account, until `signal` aborts it: the item kept, else why not. */
+/** Keeps `upload` with its account, or without one, until `signal` aborts it: the item kept, else why
+ *  not. A take without an account carries nothing written: no details. */
 export async function uploadMedia({ account, body, details, id, lat, lng, takenAt }: Upload, signal: AbortSignal): Promise<MediaItem | NotKept> {
-  const response = await fetch(mediaUrl(id), {
+  const response = await fetch(account ? mediaUrl(id) : `/api/media/anonymous/${id}`, {
     method: 'PUT',
     headers: {
       'Content-Type': body.type,
-      'X-Quietmap-Account': account,
-      'X-Quietmap-Media': encodeURIComponent(JSON.stringify({ lat, lng, takenAt, details })),
+      ...(account ? { 'X-Quietmap-Account': account } : { 'X-Quietmap-Device': deviceId(true)! }),
+      'X-Quietmap-Media': encodeURIComponent(JSON.stringify(account ? { lat, lng, takenAt, details } : { lat, lng, takenAt })),
     },
     body,
     signal,
@@ -68,6 +87,16 @@ export async function uploadMedia({ account, body, details, id, lat, lng, takenA
   if (response.status === 413) return { problem: 'Too large to keep.', refused }
   const answer = await response.json().catch(() => null) as { error?: string } | null
   return { problem: answer?.error ?? 'The map could not keep it.', refused }
+}
+
+/** The takes this browser sent without an account become `account`'s items: how many did; 0 when it
+ *  sent none, null when the map was not reached. */
+export async function claimAnonymousTakes(account: string): Promise<number | null> {
+  const device = deviceId(false)
+  if (!device) return 0
+  const response = await fetch('/api/media/claim', { method: 'POST', headers: { 'X-Quietmap-Account': account, 'X-Quietmap-Device': device } }).catch(() => null)
+  if (!response?.ok) return null
+  return ((await response.json().catch(() => null)) as { claimed: number } | null)?.claimed ?? null
 }
 
 /** Deletes the account's item `id`: whether it is gone. */
