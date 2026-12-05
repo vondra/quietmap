@@ -30,59 +30,75 @@ fn length(segment: &LineSegment) -> f64 {
     (b[0] - a[0]).hypot(b[1] - a[1])
 }
 
-/// For each segment, the other segments whose cells are near its own (50 m cells), in index order.
-fn near_segments(segments: &[Option<LineSegment>]) -> Vec<Vec<usize>> {
-    const CELL_M: f64 = 50.0;
-    let cell = |value: f64| (value / CELL_M).floor() as i64;
-    let bounds = |segment: &LineSegment| {
-        let [a, b] = segment.ends;
-        (
-            cell(a[0].min(b[0]))..=cell(a[0].max(b[0])),
-            cell(a[1].min(b[1]))..=cell(a[1].max(b[1])),
-        )
-    };
-    let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
-    for (index, segment) in segments.iter().enumerate() {
-        let Some(segment) = segment else { continue };
-        let (xs, ys) = bounds(segment);
-        for x in xs {
-            for y in ys.clone() {
-                cells.entry((x, y)).or_default().push(index);
+/// Segments by the 50 m cells their bounding boxes cover, to find the segments near one, one at a
+/// time: all the lists at once held a station's square's every pair of neighbours and took
+/// France's batch from 18 to over 40 GB (review of 2026-12-05).
+struct SegmentCells {
+    cells: HashMap<(i64, i64), Vec<usize>>,
+}
+
+const CELL_M: f64 = 50.0;
+
+fn cell_of(value: f64) -> i64 {
+    (value / CELL_M).floor() as i64
+}
+
+/// The cells a segment's bounding box covers, by x and by y.
+fn cell_bounds(
+    segment: &LineSegment,
+) -> (std::ops::RangeInclusive<i64>, std::ops::RangeInclusive<i64>) {
+    let [a, b] = segment.ends;
+    (
+        cell_of(a[0].min(b[0]))..=cell_of(a[0].max(b[0])),
+        cell_of(a[1].min(b[1]))..=cell_of(a[1].max(b[1])),
+    )
+}
+
+impl SegmentCells {
+    fn new(segments: &[Option<LineSegment>]) -> Self {
+        let mut cells: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for (index, segment) in segments.iter().enumerate() {
+            let Some(segment) = segment else { continue };
+            let (xs, ys) = cell_bounds(segment);
+            for x in xs {
+                for y in ys.clone() {
+                    cells.entry((x, y)).or_default().push(index);
+                }
             }
         }
+        Self { cells }
     }
-    segments
-        .iter()
-        .enumerate()
-        .map(|(index, segment)| {
-            let Some(segment) = segment else {
-                return Vec::new();
-            };
-            let (xs, ys) = bounds(segment);
-            let mut near: Vec<usize> = (xs.start() - 1..=xs.end() + 1)
-                .flat_map(|x| (ys.start() - 1..=ys.end() + 1).map(move |y| (x, y)))
-                .filter_map(|key| cells.get(&key))
-                .flatten()
-                .copied()
-                .filter(|&other| other != index)
-                .collect();
-            near.sort_unstable();
-            near.dedup();
-            near
-        })
-        .collect()
+
+    /// The other segments in the cells around `index`'s, in index order.
+    fn near(&self, segments: &[Option<LineSegment>], index: usize) -> Vec<usize> {
+        let Some(segment) = segments[index].as_ref() else {
+            return Vec::new();
+        };
+        let (xs, ys) = cell_bounds(segment);
+        let mut near: Vec<usize> = (xs.start() - 1..=xs.end() + 1)
+            .flat_map(|x| (ys.start() - 1..=ys.end() + 1).map(move |y| (x, y)))
+            .filter_map(|key| self.cells.get(&key))
+            .flatten()
+            .copied()
+            .filter(|&other| other != index)
+            .collect();
+        near.sort_unstable();
+        near.dedup();
+        near
+    }
 }
 
 /// For each segment, the segments beside it within their line's gate, in index order.
 fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
-    near_segments(segments)
-        .into_iter()
-        .enumerate()
-        .map(|(index, near)| {
+    let cells = SegmentCells::new(segments);
+    (0..segments.len())
+        .map(|index| {
             let Some(segment) = segments[index].as_ref() else {
                 return Vec::new();
             };
-            near.into_iter()
+            cells
+                .near(segments, index)
+                .into_iter()
                 .filter_map(|other| {
                     let beside = segments[other].as_ref()?;
                     let gate = line_gate(segment.tags, beside.tags)?;
@@ -102,14 +118,15 @@ fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
 /// a turnout, a crossover or a connecting curve beside them, not one of their running tracks.
 pub(super) fn steep_neighbours(segments: &[Option<LineSegment>]) -> Vec<Vec<usize>> {
     let physical = physical_tracks(segments);
-    near_segments(segments)
-        .into_iter()
-        .enumerate()
-        .map(|(index, near)| {
+    let cells = SegmentCells::new(segments);
+    (0..segments.len())
+        .map(|index| {
             let Some(segment) = segments[index].as_ref() else {
                 return Vec::new();
             };
-            near.into_iter()
+            cells
+                .near(segments, index)
+                .into_iter()
                 .filter(|&other| {
                     let Some(beside) = segments[other].as_ref() else {
                         return false;
@@ -263,18 +280,10 @@ pub(super) fn partition_cuts(
                 .map_or(1.0, |segment| CUT_TOLERANCE_M / length(segment).max(1e-9))
         })
         .collect();
+    // Gathered, then sorted and joined within the tolerance once: compared with every cut already
+    // made, the claims' ends beside a station's rows took time with the square of their number.
     let mut cuts: Vec<Vec<f64>> = vec![Vec::new(); segments.len()];
-    let add = |cuts: &mut Vec<Vec<f64>>, at: usize, cut: f64| -> bool {
-        let tolerance = tolerance[at];
-        if cut <= tolerance
-            || cut >= 1.0 - tolerance
-            || cuts[at].iter().any(|old| (old - cut).abs() < tolerance)
-        {
-            return false;
-        }
-        cuts[at].push(cut);
-        true
-    };
+    let add = |cuts: &mut Vec<Vec<f64>>, at: usize, cut: f64| cuts[at].push(cut);
     // Where the set of a segment's tracks abreast changes: at an end of a stretch beside it whose
     // two sides reach different physical tracks. Such a point cuts every track the section reaches
     // on either side, at its own fraction, at once: carried from track to track in rounds the cuts
@@ -311,8 +320,11 @@ pub(super) fn partition_cuts(
             }
         }
     }
-    for list in &mut cuts {
+    for (index, list) in cuts.iter_mut().enumerate() {
+        let tolerance = tolerance[index];
+        list.retain(|&cut| cut > tolerance && cut < 1.0 - tolerance);
         list.sort_by(f64::total_cmp);
+        list.dedup_by(|next, kept| *next - *kept < tolerance);
     }
     cuts
 }
