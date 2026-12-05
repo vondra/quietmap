@@ -234,8 +234,8 @@ impl<'a> TwinTracks<'a> {
         let mut queue = VecDeque::from([(edge, fraction, [0.0_f64, 1.0])]);
         while let Some((at, at_fraction, map)) = queue.pop_front() {
             let slope = map[1] - map[0];
-            let twins = self.twins(at).to_vec();
-            for twin in twins {
+            for index in 0..self.twins(at).len() {
+                let twin = self.twins(at)[index];
                 if slope.abs() > 1e-12 {
                     cuts.extend(twin.abreast.map(|end| (end - map[0]) / slope));
                 }
@@ -257,42 +257,64 @@ impl<'a> TwinTracks<'a> {
     }
 
     /// The partition of a whole edge, cached: cut wherever the set of its line's tracks abreast
-    /// changes, those beside a track beside it included, carried until no cut is new.
+    /// changes, those beside a track beside it included, carried until no cut is new, and pieces
+    /// with the same tracks joined again. Each piece's tracks are explored once, and new cuts are
+    /// sorted into the old ones rather than compared with each of them: in a station's web of
+    /// tracks the comparisons grew with the square of the cuts and France's matching stalled.
     fn partition(&mut self, edge: usize) -> &[PartitionPiece] {
         if !self.partitions.contains_key(&edge) {
             let tolerance = CUT_TOLERANCE_M / self.network.edges[edge].length.max(1e-9);
-            let mut cuts = vec![0.0, 1.0];
+            let mut cuts: Vec<f64> = vec![0.0, 1.0];
+            let mut explored = std::collections::HashSet::new();
             loop {
-                cuts.sort_by(f64::total_cmp);
-                cuts.dedup_by(|next, kept| *next - *kept < tolerance);
-                let mut new: Vec<f64> = Vec::new();
+                let mut candidates: Vec<f64> = Vec::new();
                 for pair in cuts.windows(2) {
-                    let (_, candidates) = self.closure(edge, 0.5 * (pair[0] + pair[1]));
-                    for cut in candidates {
-                        if cut > tolerance
-                            && cut < 1.0 - tolerance
-                            && cuts
-                                .iter()
-                                .chain(&new)
-                                .all(|old| (old - cut).abs() >= tolerance)
-                        {
-                            new.push(cut);
-                        }
+                    if explored.insert((pair[0].to_bits(), pair[1].to_bits())) {
+                        let (_, found) = self.closure(edge, 0.5 * (pair[0] + pair[1]));
+                        candidates.extend(
+                            found
+                                .into_iter()
+                                .filter(|cut| *cut > tolerance && *cut < 1.0 - tolerance),
+                        );
                     }
                 }
+                candidates.sort_by(f64::total_cmp);
+                candidates.dedup_by(|next, kept| *next - *kept < tolerance);
+                let new: Vec<f64> = candidates
+                    .into_iter()
+                    .filter(|cut| {
+                        let at = cuts.partition_point(|old| old < cut);
+                        (at == 0 || cut - cuts[at - 1] >= tolerance)
+                            && (at == cuts.len() || cuts[at] - cut >= tolerance)
+                    })
+                    .collect();
                 if new.is_empty() {
                     break;
                 }
                 cuts.extend(new);
+                cuts.sort_by(f64::total_cmp);
             }
-            let pieces = cuts
-                .windows(2)
-                .map(|pair| PartitionPiece {
-                    from: pair[0],
-                    to: pair[1],
-                    tracks: self.closure(edge, 0.5 * (pair[0] + pair[1])).0,
-                })
-                .collect();
+            let mut pieces: Vec<PartitionPiece> = Vec::new();
+            for pair in cuts.windows(2) {
+                let tracks = self.closure(edge, 0.5 * (pair[0] + pair[1])).0;
+                match pieces.last_mut() {
+                    Some(last)
+                        if last.tracks.len() == tracks.len()
+                            && last.tracks.iter().zip(&tracks).all(|(a, b)| {
+                                a.0 == b.0
+                                    && (a.1[0] - b.1[0]).abs() < 1e-9
+                                    && (a.1[1] - b.1[1]).abs() < 1e-9
+                            }) =>
+                    {
+                        last.to = pair[1];
+                    }
+                    _ => pieces.push(PartitionPiece {
+                        from: pair[0],
+                        to: pair[1],
+                        tracks,
+                    }),
+                }
+            }
             self.partitions.insert(edge, pieces);
         }
         &self.partitions[&edge]
