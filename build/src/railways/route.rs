@@ -463,10 +463,9 @@ fn route_between(
     // A second route nearly as short that parts from this one leaves the train's way unknown
     // where they part, not where they run together (SNCF's Lyon to Paris was refused over all
     // its 425 km, 336 of them on the high-speed line both routes take; France round 2026-12-03).
-    if shape.is_empty()
-        && let Some(alternative) = search.alternative(network, u, v, &path, &allowed)
-    {
-        let shared = shared_stretches(network, &path, &alternative);
+    if shape.is_empty() {
+        let alternatives = search.alternatives(network, u, v, &path, &allowed);
+        let shared = shared_stretches(network, &path, &alternatives);
         visits = visits
             .into_iter()
             .flat_map(|visit| {
@@ -1052,6 +1051,55 @@ mod tests {
             (5, 2, 5),
             (5, 5, 6),
             (5, 6, 3),
+        ] {
+            push_edge(&mut net, a, b, way, 0);
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let stop = |metres: f64| [45.0 - 0.000005, east(metres)];
+        let ways: Vec<i64> = walk(&net, &mut search, stop(-100.0), stop(10_100.0), &[])
+            .expect("a walk")
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert!(ways.contains(&2) && !ways.contains(&3), "{ways:?}");
+    }
+
+    /// The trunk and branches of the test above, the trunk with a 220 m loop 60 m off beside a
+    /// 100 m stretch of it: the leg keeps neither branch, where the second route found at three
+    /// times, round the loop and on the shorter branch, kept the search at ten times from running
+    /// and the shorter branch was kept whole (Grok 2 of the sixth reading).
+    #[test]
+    fn a_loop_on_the_trunk_does_not_hide_the_long_branch() {
+        let east = |metres: f64| 4.0 + metres / (111_320.0 * 45f64.to_radians().cos());
+        let north = |metres: f64| 45.0 + metres / 110_540.0;
+        let mut net = Network::default();
+        net.nodes = vec![
+            [45.0, east(-200.0)],
+            [45.0, east(0.0)],
+            [45.0, east(4000.0)],
+            [45.0, east(4100.0)],
+            [45.0, east(9500.0)],
+            [45.0, east(10_000.0)],
+            [45.0, east(10_200.0)],
+            [north(550.0), east(9500.0)],
+            [north(550.0), east(10_000.0)],
+            [north(60.0), east(4000.0)],
+            [north(60.0), east(4100.0)],
+        ];
+        for (way, a, b) in [
+            (1, 0, 1),
+            (2, 1, 2),
+            (2, 2, 3),
+            (2, 3, 4),
+            (3, 4, 5),
+            (4, 5, 6),
+            (5, 4, 7),
+            (5, 7, 8),
+            (5, 8, 5),
+            (6, 2, 9),
+            (6, 9, 10),
+            (6, 10, 3),
         ] {
             push_edge(&mut net, a, b, way, 0);
         }

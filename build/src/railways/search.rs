@@ -248,17 +248,17 @@ impl Search {
         Some((origin[&node], target, path))
     }
 
-    pub fn alternative(
+    pub fn alternatives(
         &mut self,
         network: &Network,
         from: usize,
         to: usize,
         best: &Path,
         allowed: &impl Fn(&Edge) -> bool,
-    ) -> Option<Path> {
+    ) -> Vec<Path> {
         let edges: HashSet<_> = best.edges.iter().copied().collect();
         if edges.is_empty() {
-            return None;
+            return Vec::new();
         }
         // Any second route that differs is one, however many edges it shares: the route is then
         // trimmed to where the two run together (`shared_stretches`), not let through whole. One
@@ -268,12 +268,23 @@ impl Search {
         // best route's edges at three times their length, a second route sharing its long trunk
         // and parting on a longer branch lost to the best again (a 9.5 km trunk, branches of 0.5
         // and 1.6 km: 30 against 30.1), so the branch was kept whole; at ten times it is found
-        // (Sol 9 of the review of 2026-12-05: 355 such legs in France, 1,085 in India).
-        [3.0, 10.0].into_iter().find_map(|penalty| {
-            let alternative = self.penalized(network, from, to, allowed, &edges, penalty)?;
-            let other: HashSet<_> = alternative.edges.iter().copied().collect();
-            (alternative.length <= 1.2 * best.length && other != edges).then_some(alternative)
-        })
+        // (Sol 9 of the review of 2026-12-05: 355 such legs in France, 1,085 in India). Both are
+        // searched, each route found a second one: the ten times' searched only where three found
+        // none, a loop's deviation found at three hid the long branch (Grok 2 of the sixth
+        // reading).
+        let mut found: Vec<Path> = Vec::new();
+        for penalty in [3.0, 10.0] {
+            if let Some(alternative) = self.penalized(network, from, to, allowed, &edges, penalty) {
+                let other: HashSet<_> = alternative.edges.iter().copied().collect();
+                if alternative.length <= 1.2 * best.length
+                    && other != edges
+                    && found.iter().all(|path| path.edges != alternative.edges)
+                {
+                    found.push(alternative);
+                }
+            }
+        }
+        found
     }
 
     pub fn flood(&mut self, network: &Network, from: usize, bound: f64) -> Vec<(usize, f64)> {
@@ -319,13 +330,45 @@ impl Search {
     }
 }
 
+/// Where every one of `alternatives` runs together with `best`, on each of `best`'s edges as
+/// fractions of it (all of each where there are none): the stretches shared with each, intersected.
+pub fn shared_stretches(
+    network: &Network,
+    best: &Path,
+    alternatives: &[Path],
+) -> HashMap<usize, Vec<[f64; 2]>> {
+    let mut shared: HashMap<usize, Vec<[f64; 2]>> = best
+        .edges
+        .iter()
+        .map(|&edge| (edge, vec![[0.0, 1.0]]))
+        .collect();
+    for alternative in alternatives {
+        let with = shared_with(network, best, alternative);
+        for (edge, stretches) in shared.iter_mut() {
+            let other = with.get(edge).map_or(&[][..], Vec::as_slice);
+            let mut both = Vec::new();
+            for a in stretches.iter() {
+                for b in other {
+                    let (from, to) = (a[0].max(b[0]), a[1].min(b[1]));
+                    if to > from {
+                        both.push([from, to]);
+                    }
+                }
+            }
+            *stretches = both;
+        }
+    }
+    shared.retain(|_, stretches| !stretches.is_empty());
+    shared
+}
+
 /// Where `alternative` runs together with `best`, on each of `best`'s edges as fractions of it:
 /// all of an edge both take, and the stretches of one along which an edge of the alternative stays
 /// within a line's widest gate (`parallel_geometry::RUNNING_TOGETHER`), measured as the corridor
 /// partition measures a twin (`twin_tracks::abreast_stretch`), whatever the lines. Where two
 /// nearly equal routes part, only these stretches are the train's: an edge that crosses the other
 /// route at more than 20 degrees is not, and a line mapped in short edges is whole.
-pub fn shared_stretches(
+fn shared_with(
     network: &Network,
     best: &Path,
     alternative: &Path,
