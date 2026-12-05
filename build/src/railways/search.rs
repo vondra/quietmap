@@ -257,17 +257,23 @@ impl Search {
         allowed: &impl Fn(&Edge) -> bool,
     ) -> Option<Path> {
         let edges: HashSet<_> = best.edges.iter().copied().collect();
-        let alternative = self.shortest(network, from, to, allowed, &edges)?;
-        if edges.is_empty() || alternative.length > 1.2 * best.length {
+        if edges.is_empty() {
             return None;
         }
-        let other: HashSet<_> = alternative.edges.iter().copied().collect();
         // Any second route that differs is one, however many edges it shares: the route is then
         // trimmed to where the two run together (`shared_stretches`), not let through whole. One
         // 20 m beside it for 8 km and 300 m off for 2 km passed a median test (review of
         // 2026-12-04); two sharing nine of ten edges, their branches 80 m apart, passed a test of
-        // the edges shared, which OSM's vertices alone could flip (review of 2026-12-05).
-        (other != edges).then_some(alternative)
+        // the edges shared, which OSM's vertices alone could flip (review of 2026-12-05). With the
+        // best route's edges at three times their length, a second route sharing its long trunk
+        // and parting on a longer branch lost to the best again (a 9.5 km trunk, branches of 0.5
+        // and 1.6 km: 30 against 30.1), so the branch was kept whole; at ten times it is found
+        // (Sol 9 of the review of 2026-12-05: 355 such legs in France, 1,085 in India).
+        [3.0, 10.0].into_iter().find_map(|penalty| {
+            let alternative = self.penalized(network, from, to, allowed, &edges, penalty)?;
+            let other: HashSet<_> = alternative.edges.iter().copied().collect();
+            (alternative.length <= 1.2 * best.length && other != edges).then_some(alternative)
+        })
     }
 
     pub fn flood(&mut self, network: &Network, from: usize, bound: f64) -> Vec<(usize, f64)> {

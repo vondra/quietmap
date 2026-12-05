@@ -1026,6 +1026,46 @@ mod tests {
         assert_eq!(walked(400.0, 1800.0, true), vec![2]);
     }
 
+    /// Two routes between stops 10 km apart sharing a 9.5 km trunk, then parting on branches of 0.5
+    /// and 1.6 km: the leg keeps the trunk alone, where the second route, 11.1 km and within 1.2
+    /// times the first, was never found (three times the trunk outweighed the longer branch, 30
+    /// against 30.1 km) and the shorter branch was kept whole (Sol 9 of the review of 2026-12-05).
+    #[test]
+    fn a_second_route_sharing_a_long_trunk_is_found() {
+        let east = |metres: f64| 4.0 + metres / (111_320.0 * 45f64.to_radians().cos());
+        let north = |metres: f64| 45.0 + metres / 110_540.0;
+        let mut net = Network::default();
+        net.nodes = vec![
+            [45.0, east(-200.0)],
+            [45.0, east(0.0)],
+            [45.0, east(9500.0)],
+            [45.0, east(10_000.0)],
+            [45.0, east(10_200.0)],
+            [north(550.0), east(9500.0)],
+            [north(550.0), east(10_000.0)],
+        ];
+        for (way, a, b) in [
+            (1, 0, 1),
+            (2, 1, 2),
+            (3, 2, 3),
+            (4, 3, 4),
+            (5, 2, 5),
+            (5, 5, 6),
+            (5, 6, 3),
+        ] {
+            push_edge(&mut net, a, b, way, 0);
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let stop = |metres: f64| [45.0 - 0.000005, east(metres)];
+        let ways: Vec<i64> = walk(&net, &mut search, stop(-100.0), stop(10_100.0), &[])
+            .expect("a walk")
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert!(ways.contains(&2) && !ways.contains(&3), "{ways:?}");
+    }
+
     /// A double line whose second track has a vertex abreast of the stop: that track is one of
     /// the stop's tracks, where each of its two edges, the stop's foot at its end, was left out
     /// (review of 2026-12-05).
