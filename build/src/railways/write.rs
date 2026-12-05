@@ -169,13 +169,18 @@ pub(super) fn expand_rows(
             if span <= 0.0 {
                 return Vec::new();
             }
-            claims
+            // Many passages end at the same points: each point once, so that a station's rows
+            // do not carry hundreds of copies to every track beside them.
+            let mut ends: Vec<f64> = claims
                 .iter()
                 .filter(|claim| claim.resolved_section.is_none())
                 .flat_map(|claim| [claim.from_m, claim.to_m])
                 .map(|end| (end - piece.from_m) / span)
                 .filter(|fraction| *fraction > 0.0 && *fraction < 1.0)
-                .collect()
+                .collect();
+            ends.sort_by(f64::total_cmp);
+            ends.dedup_by(|next, kept| (*next - *kept) * span < 0.5);
+            ends
         })
         .collect();
     let partition_cuts = super::cross_sections::partition_cuts(&segments, &claim_ends);
