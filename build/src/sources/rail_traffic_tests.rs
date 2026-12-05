@@ -542,3 +542,68 @@ fn a_run_keeps_the_partitions_shares_of_its_rows() {
     let passengers: Vec<f64> = resolved.iter().map(|trains| trains.passenger[0]).collect();
     assert_eq!(passengers, vec![0.5, 1.0 / 3.0, 0.0]);
 }
+
+/// A run of a long high-speed row with no guessed freight and a shorter freight track carrying a
+/// station pair's share the partition gave it: the share stays the row's own, where the run's
+/// freight-eligible fallback replaced it after the shared-freight guard had kept it (review of
+/// 2026-12-05).
+#[test]
+fn a_runs_freight_fallback_keeps_a_rows_own_freight() {
+    use crate::railways::encode::MATCHING_SHARED_BY_TRACKS;
+    use arrow_array::{ArrayRef, Float64Array, Int32Array, UInt8Array, UInt16Array};
+    use arrow_schema::{Field, Schema};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    let f64s = |values: Vec<f64>| Arc::new(Float64Array::from(values)) as ArrayRef;
+    let columns: Vec<(&str, ArrayRef)> = vec![
+        ("start_gx", Arc::new(Int32Array::from(vec![0, 6000, 7000]))),
+        ("start_gy", Arc::new(Int32Array::from(vec![0, 0, 0]))),
+        ("end_gx", Arc::new(Int32Array::from(vec![6000, 7000, 8000]))),
+        ("end_gy", Arc::new(Int32Array::from(vec![0, 0, 0]))),
+        ("rail_type", Arc::new(UInt8Array::from(vec![0, 0, 0]))),
+        ("traffic_mode", Arc::new(UInt8Array::from(vec![0, 0, 0]))),
+        (
+            "passenger_matching",
+            Arc::new(UInt8Array::from(vec![0, 0, 0])),
+        ),
+        (
+            "freight_matching",
+            Arc::new(UInt8Array::from(vec![0, 2 | MATCHING_SHARED_BY_TRACKS, 0])),
+        ),
+        (
+            "passenger_status",
+            Arc::new(UInt8Array::from(vec![2, 2, 2])),
+        ),
+        ("freight_status", Arc::new(UInt8Array::from(vec![2, 1, 2]))),
+        (
+            "passenger_source_id",
+            Arc::new(UInt16Array::from(vec![0, 0, 0])),
+        ),
+        (
+            "freight_source_id",
+            Arc::new(UInt16Array::from(vec![9793, 110, 9793])),
+        ),
+        ("trains_passenger_day", f64s(vec![80.0, 80.0, 80.0])),
+        ("trains_passenger_evening", f64s(vec![0.0; 3])),
+        ("trains_passenger_night", f64s(vec![0.0; 3])),
+        ("trains_freight_day", f64s(vec![0.0, 10.0, 30.0])),
+        ("trains_freight_evening", f64s(vec![0.0; 3])),
+        ("trains_freight_night", f64s(vec![0.0; 3])),
+    ];
+    let fields: Vec<Field> = columns
+        .iter()
+        .map(|(name, array)| Field::new(*name, array.data_type().clone(), false))
+        .collect();
+    let batch = RecordBatch::try_new(
+        Arc::new(Schema::new(fields)),
+        columns.into_iter().map(|(_, array)| array).collect(),
+    )
+    .unwrap();
+    let table = Table {
+        batches: vec![batch],
+        metadata: HashMap::new(),
+    };
+    let resolved = run_trains(&table, &[false, true, true]).unwrap();
+    assert_eq!(resolved[1].freight[0], 10.0);
+    assert_eq!(resolved[1].source[1], 110);
+}

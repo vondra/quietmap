@@ -196,8 +196,12 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
                 row_trains.status[0] = own.status[0];
                 row_trains.source[0] = own.source[0];
             }
-            // Freight the partition shared (a station pair's) stays each row's own in the same way.
-            if shared_freight[index] || shared_freight[median] {
+            // Freight the partition shared (a station pair's) or a section divided stays each row's
+            // own in the same way, nor does a freight-eligible row of the run replace it: the
+            // fallback beside a high-speed median overwrote a station pair's share it kept (review
+            // of 2026-12-05).
+            let own_freight = shared_freight[index] || shared_freight[median];
+            if own_freight {
                 let own = trains[index];
                 row_trains.freight = own.freight;
                 row_trains.missing_calendar_estimate[1] = own.missing_calendar_estimate[1];
@@ -207,6 +211,7 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
             if !takes_freight[index] && GUESSED_TRAIN_SOURCES.contains(&row_trains.source[1]) {
                 clear_guessed_freight(&mut row_trains);
             } else if takes_freight[index]
+                && !own_freight
                 && let Some(fallback) = eligible_freight_fallback
             {
                 row_trains.freight = fallback.freight;

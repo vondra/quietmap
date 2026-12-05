@@ -214,9 +214,19 @@ fn track_share(
     } else {
         tracks
     };
+    // A count divided among the section's tracks, a prior's or a whole line's, is each track's
+    // own, marked so that no run median undoes the division: a 1 km track's 800 m alone took 80
+    // and its 200 m beside a twin 40, and the run's median put the 80 back there, 120 over the
+    // overlap in the emission and the national fit (review of 2026-12-05).
+    let matching = if divisor > 1.0 {
+        line.matching | MATCHING_SHARED_BY_TRACKS
+    } else {
+        line.matching
+    };
     CategoryFlow {
         periods: line.periods.map(|value| value / divisor),
         missing_calendar_estimate: line.missing_calendar_estimate.map(|value| value / divisor),
+        matching,
         ..line
     }
 }

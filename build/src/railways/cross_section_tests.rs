@@ -70,6 +70,23 @@ fn a_short_piece_beside_a_long_track_shares_its_prior() {
     );
     assert!((on(&rows, &[], 0.10891) - 80.0).abs() < 1e-6, "{rows:?}");
     assert!((on(&rows, &[], 0.104) - 80.0).abs() < 1e-6, "{rows:?}");
+    // Each half is its track's own, so that the run of the long track, its 980 m alone carrying
+    // 80, does not put the 80 back beside the short piece (review of 2026-12-05).
+    let traffic = expand_traffic(
+        &[
+            straight(1, 0.0, 0.100, 0.109),
+            straight(2, 5.6, 0.10882, 0.109),
+        ],
+        &[("R", "", 0); 2],
+        &HashMap::new(),
+    );
+    for (way, west, east, flows) in traffic {
+        let halved = way == 2 || west > 0.1087;
+        for flow in [flows.passenger, flows.freight] {
+            let own = flow.matching & super::encode::MATCHING_SHARED_BY_TRACKS != 0;
+            assert_eq!(own, halved, "way {way} {west}..{east}: {flow:?}");
+        }
+    }
 }
 
 /// A neighbour's timetable of 200 trains, shared half and half on the first two tracks by the
