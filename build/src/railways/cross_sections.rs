@@ -284,7 +284,7 @@ fn section_at(
         )
     };
     let mut members = vec![(index, fraction)];
-    let mut seen = HashSet::from([track(index)]);
+    let mut seen = vec![track(index)];
     let mut queue = VecDeque::from([(index, fraction)]);
     while let Some((at, fraction)) = queue.pop_front() {
         let slack = slack_m / length(segments[at].as_ref().unwrap());
@@ -292,9 +292,11 @@ fn section_at(
             if fraction < beside.range[0] - slack || fraction > beside.range[1] + slack {
                 continue;
             }
-            if !seen.insert(track(beside.other)) {
+            let key = track(beside.other);
+            if seen.contains(&key) {
                 continue;
             }
+            seen.push(key);
             let foot = foot_fraction(beside.map, fraction);
             members.push((beside.other, foot));
             queue.push_back((beside.other, foot));
