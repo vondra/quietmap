@@ -8,9 +8,6 @@ use std::collections::{HashMap, VecDeque};
 /// Cuts closer together than this along a track are one.
 const CUT_TOLERANCE_M: f64 = 0.5;
 
-/// Rounds of carrying cuts from track to track; a chain of tracks abreast is rarely longer.
-const CUT_ROUNDS: usize = 8;
-
 /// A running track's straight segment in metres and the tags that tell its line.
 pub(super) struct LineSegment<'a> {
     pub ends: [[f64; 2]; 2],
@@ -278,7 +275,10 @@ pub(super) fn partition_cuts(segments: &[Option<LineSegment>]) -> Vec<Vec<f64>> 
             }
         }
     }
-    for _ in 0..CUT_ROUNDS {
+    // Carried until none is new, however long the chain of tracks abreast: a fixed number of
+    // rounds left a cut short of the far tracks in one order of the rows and not in another
+    // (review of 2026-12-05). No chain is longer than the square's segments.
+    for _ in 0..segments.len().max(1) {
         let mut added = false;
         for (index, list) in besides.iter().enumerate() {
             for beside in list {

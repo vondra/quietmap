@@ -257,7 +257,7 @@ fn corridor_fallback_pair(
                                 slot.is_none_or(|b| {
                                     e.distance
                                         .total_cmp(&b.distance)
-                                        .then(e.edge.cmp(&b.edge))
+                                        .then(network.osm_key(e.edge).cmp(&network.osm_key(b.edge)))
                                         .is_lt()
                                 })
                             };
@@ -999,6 +999,50 @@ mod tests {
             .map(|snap| net.edges[snap.edge].way)
             .collect();
         assert!(ways.contains(&2), "{ways:?}");
+    }
+
+    /// Three end tracks equally near the end of a leg the corridor fallback pairs: the same one is
+    /// taken whatever the order of the network's rows, where the two kept for a component were
+    /// the lowest edge indices (Sol 7 of the review of 2026-12-05).
+    #[test]
+    fn corridor_fallback_ends_are_taken_whatever_the_row_order() {
+        let chosen = |order: [usize; 3]| {
+            let mut net = Network::default();
+            net.nodes = vec![
+                [0.0, 0.0],
+                [0.0, 0.005],
+                [0.0001, 0.010],
+                [0.0001, 0.0125],
+                [0.0001, 0.015],
+                [-0.0001, 0.010],
+                [-0.0001, 0.015],
+            ];
+            push_edge(&mut net, 0, 1, 1, 0);
+            let ends = [(2, 3, 2), (3, 4, 3), (5, 6, 4)];
+            for index in order {
+                let (a, b, way) = ends[index];
+                push_edge(&mut net, a, b, way, 0);
+            }
+            push_edge(&mut net, 1, 2, 5, 0);
+            push_edge(&mut net, 1, 5, 6, 0);
+            net.index();
+            let (_, end) = corridor_fallback_pair(&net, [0.0, 0.0025], [0.0, 0.0125], &|_| true)
+                .expect("a pair");
+            net.edges[end.edge].way
+        };
+        assert_eq!(chosen([0, 1, 2]), 2);
+        assert_eq!(chosen([2, 1, 0]), 2);
+    }
+
+    /// A stop 22 m from its only track across the antimeridian finds it, where the cells either
+    /// side of it never met (Sol 7 of the review of 2026-12-05).
+    #[test]
+    fn a_stop_across_the_antimeridian_finds_its_track() {
+        let mut net = Network::default();
+        net.nodes = vec![[-0.002, -179.9998], [0.002, -179.9998]];
+        push_edge(&mut net, 0, 1, 1, 0);
+        net.index();
+        assert!(!snaps(&net, [0.0, 179.99999], &|_| true, false).is_empty());
     }
 
     /// Two equal branches between two stops on the equator, inside the trip's drawn path: the

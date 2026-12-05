@@ -167,6 +167,40 @@ fn a_short_twin_at_an_angle_and_the_main_answer_alike() {
     assert!((on(&rows, &[], east(97.0)) - 80.0).abs() < 1e-6, "{rows:?}");
 }
 
+/// Eleven tracks of one line 40 m apart, the last beginning 300 m into the others: the cut where
+/// it begins reaches the first track in either order of the rows, nine tracks away, where a fixed
+/// number of rounds carried it eight in one order (Sol 7 of the review of 2026-12-05).
+#[test]
+fn cuts_reach_every_track_whatever_the_row_order() {
+    let tracks: Vec<Track> = (0..11)
+        .map(|track| {
+            let west = if track == 10 { 0.1027 } else { 0.100 };
+            straight(track as i64 + 1, 40.0 * track as f64, west, 0.109)
+        })
+        .collect();
+    let sorted = |mut rows: Vec<Row>| {
+        let mut rows: Vec<(i64, i64, i64, i64)> = rows
+            .drain(..)
+            .map(|(way, west, east, trains)| {
+                let round = |value: f64| (value * 1e6).round() as i64;
+                (way, round(west), round(east), round(trains))
+            })
+            .collect();
+        rows.sort_unstable();
+        rows
+    };
+    let reversed: Vec<Track> = tracks.iter().rev().cloned().collect();
+    let tags = [("R", "", 0); 11];
+    assert_eq!(
+        sorted(expand(&tracks, &tags, &HashMap::new())),
+        sorted(expand(&reversed, &tags, &HashMap::new()))
+    );
+    assert!(
+        (on(&expand(&tracks, &tags, &HashMap::new()), &[1], 0.101) - 8.0).abs() < 1e-6,
+        "the first track's prior before the eleventh begins"
+    );
+}
+
 /// A timetabled main track and a 40 m turnout of the same line leaving it at 25 degrees: the
 /// turnout takes no prior beside the timetable, where it read the line's 80 on top of it (Grok 2
 /// of the review of 2026-12-05).

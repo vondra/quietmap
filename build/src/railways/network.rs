@@ -326,20 +326,28 @@ impl Network {
         nearest
     }
 
+    /// The edges in the cells within `radius` metres of `point`, each once, and near the
+    /// antimeridian those across it: a stop 22 m from its only track across it found none (review
+    /// of 2026-12-05).
     pub fn nearby(&self, point: [f64; 2], radius: f64) -> Vec<usize> {
-        let (y, x) = cell(point);
         let dy = (radius / (0.01 * 110_540.0)).ceil().max(1.0) as i32;
         let dx = (radius / (0.01 * 111_320.0 * point[0].to_radians().cos().max(0.05)))
             .ceil()
             .max(1.0) as i32;
+        let reach = f64::from(dx + 1) * 0.01;
+        let across = (point[1].abs() > 180.0 - reach)
+            .then(|| [point[0], point[1] - 360.0 * point[1].signum()]);
         let mut seen = HashSet::new();
         let mut result = Vec::new();
-        for offset_y in -dy..=dy {
-            for offset_x in -dx..=dx {
-                if let Some(edges) = self.cells.get(&(y + offset_y, x + offset_x)) {
-                    for &edge in edges {
-                        if seen.insert(edge) {
-                            result.push(edge);
+        for centre in std::iter::once(point).chain(across) {
+            let (y, x) = cell(centre);
+            for offset_y in -dy..=dy {
+                for offset_x in -dx..=dx {
+                    if let Some(edges) = self.cells.get(&(y + offset_y, x + offset_x)) {
+                        for &edge in edges {
+                            if seen.insert(edge) {
+                                result.push(edge);
+                            }
                         }
                     }
                 }
