@@ -175,13 +175,41 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
             else {
                 continue;
             };
-            if path.length > bound {
+            // Where a second route nearly as short parts from this one, a pair counts only where
+            // the two run together (`search::shared_stretches`), as a timetable's leg does, and
+            // the edges where they part keep out residual priors: refused whole, a pair on a
+            // double line lost its trains wherever the other track was a second route (Czechia's
+            // pairs failed 84 -> 304 once the parallel-twin shortcut went; review of 2026-12-04).
+            // The bound holds what is kept, as a leg's does: held to the whole route, a 12.1 km
+            // pair of routes with a 7 km trunk in common was refused (review of 2026-12-05).
+            let alternative = search.alternative(network, from.0, to.0, &path, &allowed);
+            let kept: Vec<(usize, [f64; 2])> = match &alternative {
+                None => path.edges.iter().map(|&edge| (edge, [0.0, 1.0])).collect(),
+                Some(alternative) => {
+                    let shared = shared_stretches(network, &path, alternative);
+                    path.edges
+                        .iter()
+                        .flat_map(|&edge| {
+                            shared
+                                .get(&edge)
+                                .into_iter()
+                                .flatten()
+                                .map(move |&stretch| (edge, stretch))
+                        })
+                        .collect()
+                }
+            };
+            let kept_m: f64 = kept
+                .iter()
+                .map(|(edge, stretch)| (stretch[1] - stretch[0]) * network.edges[*edge].length)
+                .sum();
+            if kept_m > bound {
                 continue;
             }
-            walked = Some((family, from.0, to.0, path));
+            walked = Some((family, from.0, to.0, path, alternative, kept));
             break;
         }
-        let Some((family, from, to, path)) = walked else {
+        let Some((family, from, to, path, alternative, kept)) = walked else {
             failed += 1;
             quarantine_gap(
                 network,
@@ -199,38 +227,18 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
             );
             continue;
         };
-        let allowed = |edge: &Edge| edge.traversal_only || edge.family() == family;
-        // Where a second route nearly as short parts from this one, a pair counts only where the
-        // two run together (`search::shared_stretches`), as a timetable's leg does, and the edges
-        // where they part keep out residual priors: refused whole, a pair on a double line lost
-        // its trains wherever the other track was a second route (Czechia's pairs failed 84 -> 304
-        // once the parallel-twin shortcut went; review of 2026-12-04).
-        let kept: Vec<(usize, [f64; 2])> =
-            match search.alternative(network, from, to, &path, &allowed) {
-                None => path.edges.iter().map(|&edge| (edge, [0.0, 1.0])).collect(),
-                Some(alternative) => {
-                    quarantine_alternatives(
-                        network,
-                        &mut search,
-                        [from, to],
-                        &path,
-                        &alternative,
-                        &allowed,
-                        &mut result.quarantine,
-                    );
-                    let shared = shared_stretches(network, &path, &alternative);
-                    path.edges
-                        .iter()
-                        .flat_map(|&edge| {
-                            shared
-                                .get(&edge)
-                                .into_iter()
-                                .flatten()
-                                .map(move |&stretch| (edge, stretch))
-                        })
-                        .collect()
-                }
-            };
+        if let Some(alternative) = alternative {
+            let allowed = |edge: &Edge| edge.traversal_only || edge.family() == family;
+            quarantine_alternatives(
+                network,
+                &mut search,
+                [from, to],
+                &path,
+                &alternative,
+                &allowed,
+                &mut result.quarantine,
+            );
+        }
         for (edge, stretch) in kept {
             if network.edges[edge].traversal_only {
                 continue;
@@ -324,5 +332,83 @@ mod tests {
             .map(|(_, kept)| kept[1] - kept[0])
             .sum();
         assert!((kept - 7.0).abs() < 1e-9, "{kept} edges kept");
+    }
+
+    /// A station pair 4 km apart whose route runs a 7 km trunk, then one of two branches of
+    /// 5.1 km, parting by 1 km: 12.1 km against the 12 km bound. The pair counts on the trunk both
+    /// routes take, where the bound held the whole route and refused it (review of 2026-12-05).
+    #[test]
+    fn a_station_pairs_bound_holds_what_it_keeps() {
+        let east = |metres: f64| metres / (111_320.0 * 45f64.to_radians().cos());
+        let north = |metres: f64| metres / 110_540.0;
+        let mut net = Network::default();
+        let (a, j, b) = (
+            [45.0, 4.0],
+            [45.0, 4.0 + east(7000.0)],
+            [45.0, 4.0 + east(4000.0)],
+        );
+        net.nodes = vec![a, j, b];
+        for rise in [1050.0, -1050.0] {
+            let first = net.nodes.len();
+            net.nodes
+                .extend([[45.0 + north(rise), j[1]], [45.0 + north(rise), b[1]]]);
+            for (from, to) in [(1, first), (first, first + 1), (first + 1, 2)] {
+                net.edges.push(test_edge(&net, from, to));
+            }
+        }
+        net.edges.push(test_edge(&net, 0, 1));
+        net.index();
+        let stop = |id: &str, point: [f64; 2]| Stop {
+            source_id: id.into(),
+            id: id.into(),
+            latitude: point[0],
+            longitude: point[1],
+        };
+        let movement = Movement {
+            id: "cz/2".into(),
+            source_id: 110,
+            country: "CZ".into(),
+            passenger: Some(10.0),
+            freight: None,
+            passenger_status: 2,
+            freight_status: 0,
+            matching: 2,
+            rail_types: vec![0],
+            coverage: Default::default(),
+            missing_calendar_estimate: [0.0, 0.0],
+            attributes: Default::default(),
+            location: Location::StationPair {
+                from: stop("A", a),
+                to: stop("B", b),
+            },
+        };
+        let matched = match_pairs(&net, &[movement]);
+        let trunk = net.edges.len() - 1;
+        assert_eq!(
+            matched.edges.get(&trunk).map(|kept| kept[0].1),
+            Some([0.0, 1.0]),
+            "{:?}",
+            matched.edges.keys().collect::<Vec<_>>()
+        );
+    }
+
+    fn test_edge(net: &Network, a: usize, b: usize) -> Edge {
+        let length = distance(net.nodes[a], net.nodes[b]);
+        Edge {
+            nodes: [a, b],
+            points: [net.nodes[a], net.nodes[b]],
+            length,
+            way: net.edges.len() as i64 + 1,
+            segment: 0,
+            square: [278, 172],
+            extent: [0.0, length],
+            rail_type: 0,
+            usage: 0,
+            traffic_mode: 0,
+            country: *b"CZ",
+            corridor: String::new(),
+            corridor_name: String::new(),
+            traversal_only: false,
+        }
     }
 }

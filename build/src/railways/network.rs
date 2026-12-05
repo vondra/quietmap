@@ -357,18 +357,41 @@ fn cell(point: [f64; 2]) -> (i32, i32) {
 }
 
 // The source matcher projects at the observation latitude; OSM prefix metres use segment latitude.
-pub fn project(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
+/// `point` and `b` in metres on the plane about `a`, and the squared length of `a`..`b`.
+fn plane_about(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> ([f64; 2], [f64; 2], f64) {
     let cosine = (point[0] * std::f64::consts::PI / 180.0).cos();
-    let px = geometry::wrapped_longitude_delta(a[1], point[1]) * 111_320.0 * cosine;
-    let py = (point[0] - a[0]) * 110_540.0;
-    let bx = geometry::wrapped_longitude_delta(a[1], b[1]) * 111_320.0 * cosine;
-    let by = (b[0] - a[0]) * 110_540.0;
-    let squared_length = bx * bx + by * by;
+    let p = [
+        geometry::wrapped_longitude_delta(a[1], point[1]) * 111_320.0 * cosine,
+        (point[0] - a[0]) * 110_540.0,
+    ];
+    let q = [
+        geometry::wrapped_longitude_delta(a[1], b[1]) * 111_320.0 * cosine,
+        (b[0] - a[0]) * 110_540.0,
+    ];
+    (p, q, q[0] * q[0] + q[1] * q[1])
+}
+
+/// Where the foot of `point` on the line through `a` and `b` falls, as a fraction of `a`..`b`,
+/// before `project` clamps it to the segment: within 0..=1 the segment passes the point, its ends
+/// included; 0 for a segment of no length.
+pub fn foot_parameter(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (p, q, squared_length) = plane_about(point, a, b);
+    if squared_length < 1e-6 {
+        return 0.0;
+    }
+    (p[0] * q[0] + p[1] * q[1]) / squared_length
+}
+
+pub fn project(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
+    let (p, q, squared_length) = plane_about(point, a, b);
     if squared_length < 1e-6 {
         return (distance(point, a), 0.0);
     }
-    let fraction = ((px * bx + py * by) / squared_length).clamp(0.0, 1.0);
-    ((px - fraction * bx).hypot(py - fraction * by), fraction)
+    let fraction = foot_parameter(point, a, b).clamp(0.0, 1.0);
+    (
+        (p[0] - fraction * q[0]).hypot(p[1] - fraction * q[1]),
+        fraction,
+    )
 }
 
 pub fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
