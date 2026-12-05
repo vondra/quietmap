@@ -7,7 +7,8 @@ use super::{
     model::RailModel,
     network::Network,
     parallel_tracks::{
-        carries_freight, carries_passengers, scope_value, scope_winner, subtract_passenger_periods,
+        carries_freight, carries_passengers, remainder, scope_value, scope_winner,
+        subtract_passenger_periods,
     },
     square_intervals::Interval,
 };
@@ -372,11 +373,11 @@ fn resolve_window_line_traffic(
         let passenger = if let Some(raw_pax) = win_tt {
             raw_pax
         } else if totals.has_explicit_pax {
-            let rem = (totals.total_daily - raw_frt.periods.iter().sum::<f64>()).max(0.0);
+            let rem = remainder(totals.total_daily, raw_frt.periods.iter().sum::<f64>());
             let pax_line = totals.known_pax_floor.clamp(0.0, rem);
             let periods = if totals.has_measured {
                 let rem_cap =
-                    [0, 1, 2].map(|p| (totals.total_periods[p] - raw_frt.periods[p]).max(0.0));
+                    [0, 1, 2].map(|p| remainder(totals.total_periods[p], raw_frt.periods[p]));
                 allocate_passenger_in_periods(rem_cap, pax_line, totals.pax_shares)
             } else {
                 totals.pax_shares.map(|s| pax_line * s)
@@ -384,7 +385,7 @@ fn resolve_window_line_traffic(
             est(periods)
         } else {
             let mut rem = if pax_eligible {
-                (totals.total_daily - raw_frt.periods.iter().sum::<f64>()).max(0.0)
+                remainder(totals.total_daily, raw_frt.periods.iter().sum::<f64>())
             } else {
                 0.0
             };
@@ -407,7 +408,7 @@ fn resolve_window_line_traffic(
             .iter()
             .sum::<f64>()
             .max(totals.known_pax_floor);
-        let target_frt = (totals.total_daily - effective_pax).max(0.0);
+        let target_frt = remainder(totals.total_daily, effective_pax);
         return RowTraffic {
             passenger: raw_pax,
             freight: est(split_sub(raw_pax.periods, target_frt, totals.frt_shares)),
@@ -437,9 +438,9 @@ fn resolve_window_line_traffic(
         totals.pax_shares.map(|s| pax_line * s)
     };
     let frt_periods = if totals.has_measured {
-        [0, 1, 2].map(|p| (totals.total_periods[p] - pax_periods[p]).max(0.0))
+        [0, 1, 2].map(|p| remainder(totals.total_periods[p], pax_periods[p]))
     } else {
-        let target_frt = (totals.total_daily - pax_line).max(0.0);
+        let target_frt = remainder(totals.total_daily, pax_line);
         totals.frt_shares.map(|s| target_frt * s)
     };
     RowTraffic {
@@ -660,4 +661,49 @@ pub(super) fn resolve_section(
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A crossing whose total is its timetabled passenger trains, summed another way: the freight
+    /// left is a floating residue (0.1 + 0.2 - 0.3), which is no train, where it was emitted and
+    /// fell under the sources' floor (review of 2026-12-05). Both ways the freight is the rest:
+    /// beside a winning timetable, and beside a counted passenger figure in measured periods.
+    #[test]
+    fn a_freight_rest_that_is_a_floating_residue_is_no_train() {
+        let total = 0.1 + 0.2;
+        let totals = |has_measured| LineTotals {
+            total_periods: [total, 0.0, 0.0],
+            total_daily: total,
+            has_measured,
+            known_pax_floor: 0.0,
+            has_explicit_pax: false,
+            pax_shares: [1.0, 0.0, 0.0],
+            frt_shares: [0.7, 0.2, 0.1],
+        };
+        let timetable = CategoryFlow {
+            periods: [0.3, 0.0, 0.0],
+            missing_calendar_estimate: [0.0; 3],
+            status: STATUS_ESTIMATED,
+            source_id: 2079,
+            matching: 2,
+            stop: 0,
+        };
+        let beside_timetable =
+            resolve_window_line_traffic(&[], &totals(false), 0.0, true, 111, Some(timetable), None);
+        assert_eq!(beside_timetable.freight.periods, [0.0; 3]);
+        let counted = AggregatedFlow {
+            measured_periods: [total, 0.0, 0.0],
+            unsplit_daily: 0.0,
+            total,
+            measured_passenger: Some(0.3),
+            passenger_cap: None,
+            obs_tracks: 1,
+        };
+        let beside_count =
+            resolve_window_line_traffic(&[counted], &totals(true), 0.0, true, 111, None, None);
+        assert_eq!(beside_count.freight.periods, [0.0; 3]);
+    }
 }

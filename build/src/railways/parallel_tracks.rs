@@ -223,6 +223,19 @@ fn track_share(
 
 /// Subtract per-period passenger trains from a crossing's measured END totals,
 /// conserving `target_daily` without creating phantom daytime or night freight.
+/// What is left of a count once a part is taken from it, none where the rest is a floating residue
+/// of the subtraction, under a billionth of the count: a residue is no train, and as an emission it
+/// fell under the sources' floor (US freight beside its timetabled passenger trains at -100.7 dB in
+/// Chicago's 131:190 stopped the 2024 build; review of 2026-12-05).
+pub(super) fn remainder(count: f64, part: f64) -> f64 {
+    let left = count - part;
+    if left <= 1e-9 * count.abs().max(part.abs()) {
+        0.0
+    } else {
+        left
+    }
+}
+
 pub(super) fn subtract_passenger_periods(
     total: [f64; 3],
     passenger: [f64; 3],
@@ -231,11 +244,7 @@ pub(super) fn subtract_passenger_periods(
     if target_daily <= 0.0 {
         return [0.0; 3];
     }
-    let raw = [
-        (total[0] - passenger[0]).max(0.0),
-        (total[1] - passenger[1]).max(0.0),
-        (total[2] - passenger[2]).max(0.0),
-    ];
+    let raw = [0, 1, 2].map(|p| remainder(total[p], passenger[p]));
     let raw_sum: f64 = raw.iter().sum();
     if raw_sum <= 1e-12 {
         return [0.0; 3];
