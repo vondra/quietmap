@@ -170,8 +170,13 @@ fn probe_leg_evidence(
 /// A leg's own share of a timetable the corridor partition shared among the line's tracks
 /// (`twin_tracks`): its domestic or neighbour's flow of that source, none if the partition left
 /// the leg none.
-fn own_shared_flow(domestic: &RowTraffic, foreign: &RowTraffic, source_id: u16) -> CategoryFlow {
-    [domestic.passenger, foreign.passenger]
+fn own_shared_flow(
+    domestic: &RowTraffic,
+    foreign: &RowTraffic,
+    source_id: u16,
+    get: fn(&RowTraffic) -> CategoryFlow,
+) -> CategoryFlow {
+    [get(domestic), get(foreign)]
         .into_iter()
         .find(|flow| flow.status != STATUS_UNKNOWN && flow.source_id == source_id)
         .unwrap_or(CategoryFlow {
@@ -573,32 +578,44 @@ pub(super) fn resolve_section(
             if s_b - s_a <= 1e-4 {
                 continue;
             }
-            // The partition's share of a timetable is each track's own: the section's slots do not
-            // spread the window's line count of it again, onto a track it left none (review of
-            // 2026-12-04); the crossing's count still sets the freight beside it.
-            let passenger =
-                match win_tt.filter(|flow| flow.matching & MATCHING_SHARED_BY_TRACKS != 0) {
+            // A count the partition shared among the line's tracks, a timetable's passengers or a
+            // station pair's freight, is each track's own: the section's slots do not spread the
+            // window's line count of it again, onto a track it left none (reviews of 2026-12-04
+            // and 2026-12-05: 20 freight trains, 10 and 10 on two tracks, became 6.7 on three);
+            // the crossing's count still sets the other category beside it.
+            let leg_flow = |winner: Option<CategoryFlow>,
+                            line: CategoryFlow,
+                            get: fn(&RowTraffic) -> CategoryFlow,
+                            eligible: bool,
+                            eligible_phys: f64| {
+                match winner.filter(|flow| flow.matching & MATCHING_SHARED_BY_TRACKS != 0) {
                     Some(flow) => {
-                        own_shared_flow(&domestic[leg_idx], &foreign[leg_idx], flow.source_id)
+                        own_shared_flow(&domestic[leg_idx], &foreign[leg_idx], flow.source_id, get)
                     }
                     None => scale_leg_flow(
-                        line_flow.passenger,
+                        line,
                         source_id,
-                        can_pax[leg_idx],
-                        pax_phys,
+                        eligible,
+                        eligible_phys,
                         leg.slot_weight,
                         phys_tracks,
                     ),
-                };
+                }
+            };
             let resolved = RowTraffic {
-                passenger,
-                freight: scale_leg_flow(
+                passenger: leg_flow(
+                    win_tt,
+                    line_flow.passenger,
+                    |t| t.passenger,
+                    can_pax[leg_idx],
+                    pax_phys,
+                ),
+                freight: leg_flow(
+                    high_frt,
                     line_flow.freight,
-                    source_id,
+                    |t| t.freight,
                     can_frt[leg_idx],
                     frt_phys,
-                    leg.slot_weight,
-                    phys_tracks,
                 ),
             };
             let run = &runs[leg.run_id];

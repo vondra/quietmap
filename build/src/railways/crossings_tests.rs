@@ -3064,3 +3064,69 @@ fn a_crossing_section_keeps_the_partitions_shares() {
     assert!((carried(2) - 47.5625).abs() < 1e-6, "{resolved:?}");
     assert_eq!(carried(3), 0.0, "{resolved:?}");
 }
+
+/// Three tracks of one line at a counted crossing, a station pair's 20 freight trains shared 10
+/// and 10 on two of them by the freight partition: each keeps its 10 and the third carries none,
+/// where the section's slots spread the line's 20 a third a track (review of 2026-12-05).
+#[test]
+fn a_crossing_section_keeps_the_partitions_freight_shares() {
+    let model = test_model();
+    let (lat, lon) = (40.70, -73.80);
+    let sq = [151, 192];
+    let squares = HashSet::from([sq]);
+    let mut net = Network::default();
+    let mut claims = Claims::new();
+    for (way, north_m, share) in [(1, 0.0, 0.5), (2, 4.0, 0.5), (3, 8.0, 0.0)] {
+        let start = net.nodes.len();
+        net.nodes.push(meters_to_latlon(lat, lon, 0.0, north_m));
+        net.nodes.push(meters_to_latlon(lat, lon, 200.0, north_m));
+        add_edge_named(
+            &mut net,
+            [start, start + 1],
+            way,
+            0,
+            sq,
+            [0.0, 200.0],
+            "LIRR",
+        );
+        if share > 0.0 {
+            let pair = Interval {
+                passenger: 0.0,
+                freight: 20.0,
+                passenger_status: STATUS_UNKNOWN,
+                freight_status: STATUS_ESTIMATED,
+                ..timetable_iv(way, 0, [0.0, 200.0], 2079, 0.0)
+            };
+            claims
+                .entry(sq)
+                .or_default()
+                .push((pair.shared_freight(share), 0));
+        }
+    }
+    net.index();
+    let resolved = match_no_yards(
+        &model,
+        &net,
+        &[crossing_at(
+            "LIRR",
+            meters_to_latlon(lat, lon, 100.0, 0.0),
+            [36.0, 12.0, 14.0],
+            Some(30.0),
+            3,
+        )],
+        111,
+        *b"US",
+        &squares,
+        &claims,
+    );
+    let carried = |way: i64| {
+        resolved
+            .iter()
+            .filter(|(_, interval)| interval.osm_id == way)
+            .map(|(_, interval)| claim_freight(interval))
+            .sum::<f64>()
+    };
+    assert!((carried(1) - 10.0).abs() < 1e-6, "{resolved:?}");
+    assert!((carried(2) - 10.0).abs() < 1e-6, "{resolved:?}");
+    assert_eq!(carried(3), 0.0, "{resolved:?}");
+}
