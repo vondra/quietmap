@@ -117,34 +117,48 @@ fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
         .collect()
 }
 
-/// For each segment, the segments of its line on other physical tracks that it comes within the
-/// line's lateral gate of while turning off them more steeply than its heading gate: there it is
-/// a turnout, a crossover or a connecting curve beside them, not one of their running tracks.
-pub(super) fn steep_neighbours(segments: &[Option<LineSegment>]) -> Vec<Vec<usize>> {
-    let physical = physical_tracks(segments);
-    let cells = SegmentCells::new(segments);
-    (0..segments.len())
-        .map(|index| {
-            let Some(segment) = segments[index].as_ref() else {
-                return Vec::new();
-            };
-            cells
-                .near(segments, index)
-                .into_iter()
-                .filter(|&other| {
-                    let Some(beside) = segments[other].as_ref() else {
-                        return false;
-                    };
-                    let Some((lateral, heading)) = line_gate(segment.tags, beside.tags) else {
-                        return false;
-                    };
-                    physical[other].0 != physical[index].0
-                        && crossing_angle_deg(segment.ends, beside.ends) >= heading
-                        && segment_distance_m(segment.ends, beside.ends) <= lateral
-                })
-                .collect()
-        })
-        .collect()
+/// The steep same-line neighbours of a square's segments, asked one segment at a time and never
+/// listed: listed for every row of Paris's 259:176 (508,721 rows), the pairs at its junctions
+/// took France's finalization past 47 GB (review of 2026-12-05).
+pub(super) struct SteepPairs<'s, 'a> {
+    segments: &'s [Option<LineSegment<'a>>],
+    physical: Vec<(usize, bool)>,
+    cells: SegmentCells,
+}
+
+impl<'s, 'a> SteepPairs<'s, 'a> {
+    pub(super) fn new(segments: &'s [Option<LineSegment<'a>>]) -> Self {
+        Self {
+            segments,
+            physical: physical_tracks(segments),
+            cells: SegmentCells::new(segments),
+        }
+    }
+
+    /// Whether a segment of `index`'s line on another physical track, coming within the line's
+    /// lateral gate of it while turning off it more steeply than its heading gate (`index` a
+    /// turnout, a crossover or a connecting curve beside it, not one of its running tracks), is
+    /// one `accept` takes.
+    pub(super) fn any(&self, index: usize, accept: impl Fn(usize) -> bool) -> bool {
+        let Some(segment) = self.segments[index].as_ref() else {
+            return false;
+        };
+        self.cells
+            .near(self.segments, index)
+            .into_iter()
+            .any(|other| {
+                let Some(beside) = self.segments[other].as_ref() else {
+                    return false;
+                };
+                let Some((lateral, heading)) = line_gate(segment.tags, beside.tags) else {
+                    return false;
+                };
+                self.physical[other].0 != self.physical[index].0
+                    && crossing_angle_deg(segment.ends, beside.ends) >= heading
+                    && segment_distance_m(segment.ends, beside.ends) <= lateral
+                    && accept(other)
+            })
+    }
 }
 
 /// The angle between two segments' lines, 0 to 90 degrees.

@@ -1,5 +1,5 @@
 //! Allocate category evidence once per corridor and share it among its tracks.
-use super::cross_sections::{LineSegment, cross_sections, steep_neighbours};
+use super::cross_sections::{LineSegment, SteepPairs, cross_sections};
 use super::encode::{Expanded, MATCHING_SHARED_BY_TRACKS};
 use super::merge::{CategoryFlow, RowTraffic, STATUS_ESTIMATED, STATUS_KNOWN, STATUS_UNKNOWN};
 use super::model::RailModel;
@@ -298,7 +298,6 @@ pub(crate) fn allocate_over_parallel_tracks(
         })
         .collect();
     let mut sections = cross_sections(&segments);
-    let steep = steep_neighbours(&segments);
     drop(segments);
     // Members by way, so that a section's sums do not depend on the order of the square's rows.
     for members in &mut sections {
@@ -367,29 +366,61 @@ pub(crate) fn allocate_over_parallel_tracks(
             ]
         })
         .collect();
-    for (index, row) in rows.iter_mut().enumerate() {
-        if row.service != 0 || row.child.resolved_section.is_some() {
-            continue;
-        }
-        let traffic = &mut row.child.traffic;
-        for (category, flow) in [&mut traffic.passenger, &mut traffic.freight]
-            .into_iter()
-            .enumerate()
-        {
-            if flow.source_id == 0
-                && flow.status != STATUS_UNKNOWN
-                && steep[index].iter().any(|&other| reached[other][category])
-            {
-                *flow = CategoryFlow {
-                    periods: [0.0; 3],
-                    missing_calendar_estimate: [0.0; 3],
-                    status: STATUS_ESTIMATED,
-                    source_id: 0,
-                    matching: MATCHING_SHARED_BY_TRACKS,
-                    stop: 0,
-                };
-            }
-        }
+    let on_prior: Vec<(usize, usize)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.service == 0 && row.child.resolved_section.is_none())
+        .flat_map(|(index, row)| {
+            [row.child.traffic.passenger, row.child.traffic.freight]
+                .into_iter()
+                .enumerate()
+                .filter(|(_, flow)| flow.source_id == 0 && flow.status != STATUS_UNKNOWN)
+                .map(move |(category, _)| (index, category))
+        })
+        .collect();
+    if on_prior.is_empty() {
+        return;
+    }
+    // The square's segments again, the rows' traffic set: each row on a prior asks its own steep
+    // neighbours, and stops at the first a count reaches.
+    let tracks = project_tracks(rows, square);
+    let segments: Vec<Option<LineSegment>> = rows
+        .iter()
+        .zip(tracks)
+        .map(|(row, ends)| {
+            ends.map(|ends| LineSegment {
+                ends,
+                tags: LineTags {
+                    rail_type: row.rail_type,
+                    usage: row.usage,
+                    corridor: &row.corridor,
+                    corridor_name: &row.corridor_name,
+                },
+            })
+        })
+        .collect();
+    let steep = SteepPairs::new(&segments);
+    let turnouts: Vec<(usize, usize)> = on_prior
+        .into_iter()
+        .filter(|&(index, category)| steep.any(index, |other| reached[other][category]))
+        .collect();
+    drop(steep);
+    drop(segments);
+    for (index, category) in turnouts {
+        let traffic = &mut rows[index].child.traffic;
+        let flow = if category == 0 {
+            &mut traffic.passenger
+        } else {
+            &mut traffic.freight
+        };
+        *flow = CategoryFlow {
+            periods: [0.0; 3],
+            missing_calendar_estimate: [0.0; 3],
+            status: STATUS_ESTIMATED,
+            source_id: 0,
+            matching: MATCHING_SHARED_BY_TRACKS,
+            stop: 0,
+        };
     }
 }
 
