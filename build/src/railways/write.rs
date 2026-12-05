@@ -158,7 +158,27 @@ pub(super) fn expand_rows(
             })
         })
         .collect();
-    let partition_cuts = super::cross_sections::partition_cuts(&segments);
+    // Each row's claims' ends as fractions of its piece, for the cuts beside them.
+    let claim_ends: Vec<Vec<f64>> = (0..merged.num_rows())
+        .map(|row| {
+            let key = (osm_id.value(row), segment_idx.value(row));
+            let (Some(piece), Some(claims)) = (pieces.get(&key), intervals.get(&key)) else {
+                return Vec::new();
+            };
+            let span = piece.to_m - piece.from_m;
+            if span <= 0.0 {
+                return Vec::new();
+            }
+            claims
+                .iter()
+                .filter(|claim| claim.resolved_section.is_none())
+                .flat_map(|claim| [claim.from_m, claim.to_m])
+                .map(|end| (end - piece.from_m) / span)
+                .filter(|fraction| *fraction > 0.0 && *fraction < 1.0)
+                .collect()
+        })
+        .collect();
+    let partition_cuts = super::cross_sections::partition_cuts(&segments, &claim_ends);
     let mut expanded = Vec::new();
     for row in 0..merged.num_rows() {
         let id = osm_id.value(row);

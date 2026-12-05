@@ -520,13 +520,13 @@ fn a_hairpins_other_arm_beside_the_walked_one_takes_its_share() {
 }
 
 /// Three tracks of one line 40 m apart, the third 80 m off the first, beyond its gate: a train
-/// walked over the first 400 m of the first track is shared a third on each, the third track
-/// beside the second included as a cross-section reaches it, and the rest of the kilometre keeps
-/// the prior a third a track. The third track took none of it, or, its row uncut, 80/3 over the
-/// whole kilometre beside the train's halves (Sol 1 and Grok 1 of the review of 2026-12-05).
-/// Likewise three tracks 10 m apart without a line number, the third beyond the 15 m gate.
+/// walked over the first 400 m of the first track is shared half and half on the first two, the
+/// third takes none of it and no prior beside it, and the rest of the kilometre keeps the prior a
+/// third a track. The third track's row, uncut, took the prior over its whole kilometre, 146.7 of
+/// 120 trains beside the train (Sol 1 of the review of 2026-12-05). Likewise three tracks 10 m
+/// apart without a line number, the third beyond the 15 m gate.
 #[test]
-fn a_third_track_beyond_the_walked_ones_gate_takes_its_share() {
+fn a_third_track_beyond_the_walked_ones_gate_adds_no_prior_beside_the_train() {
     for (offsets, tags) in [
         ([0.0, 40.0, 80.0], ("R", "", 0)),
         ([0.0, 10.0, 20.0], ("", "", 0)),
@@ -535,12 +535,8 @@ fn a_third_track_beyond_the_walked_ones_gate_takes_its_share() {
             .map(|track| straight(track as i64 + 1, offsets[track], 0.100, 0.109))
             .collect();
         let rows = allocated_between(&tracks, &[tags; 3], [(0.0, 0.1001), (0.0, 0.1037)]);
-        for way in 1..=3 {
-            assert!(
-                (on(&rows, &[way], 0.102) - 1.0 / 3.0).abs() < 1e-6,
-                "track {way}: {rows:?}"
-            );
-        }
+        assert!((on(&rows, &[], 0.102) - 1.0).abs() < 1e-6, "{rows:?}");
+        assert_eq!(on(&rows, &[3], 0.102), 0.0, "{rows:?}");
         let prior = on(&rows, &[], 0.106);
         assert!(prior == 0.0 || (prior - 80.0).abs() < 1e-6, "{rows:?}");
     }

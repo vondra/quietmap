@@ -245,7 +245,10 @@ fn section_at(
 /// where a track beside it, or beside a track beside it, begins or ends. The candidates, the ends
 /// of every stretch beside a segment carried from track to track until none is new, are kept only
 /// where the set differs on their two sides, so a twin's way split or a cut adds no row.
-pub(super) fn partition_cuts(segments: &[Option<LineSegment>]) -> Vec<Vec<f64>> {
+pub(super) fn partition_cuts(
+    segments: &[Option<LineSegment>],
+    claim_ends: &[Vec<f64>],
+) -> Vec<Vec<f64>> {
     let besides = besides(segments);
     let physical = physical_tracks(segments);
     let tolerance: Vec<f64> = segments
@@ -302,6 +305,22 @@ pub(super) fn partition_cuts(segments: &[Option<LineSegment>]) -> Vec<Vec<f64>> 
             section_at(segments, &besides, &physical, index, cut - half).1
                 != section_at(segments, &besides, &physical, index, cut + half).1
         });
+    }
+    // A claim's ends, carried to the tracks beside its row: a track of the section that no share
+    // of the passage reached is cut where the train beside it begins and ends, so that its prior
+    // stops there; uncut, a third track beyond the walked one's gate took the prior over its whole
+    // kilometre, beside the train's halves too, 146.7 of 120 trains (Sol 1 of the review of
+    // 2026-12-05). One step suffices: the walked track's twins carry the claim themselves.
+    for (index, list) in besides.iter().enumerate() {
+        for beside in list {
+            for &end in &claim_ends[index] {
+                if beside.range[0] < end && end < beside.range[1] {
+                    add(&mut cuts, beside.other, foot_fraction(beside.map, end));
+                }
+            }
+        }
+    }
+    for list in &mut cuts {
         list.sort_by(f64::total_cmp);
     }
     cuts
