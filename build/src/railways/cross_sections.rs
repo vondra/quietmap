@@ -7,6 +7,7 @@ use std::collections::{HashMap, VecDeque};
 
 /// Cuts closer together than this along a track are one.
 const CUT_TOLERANCE_M: f64 = 0.5;
+
 /// Rounds of carrying cuts from track to track; a chain of tracks abreast is rarely longer.
 const CUT_ROUNDS: usize = 8;
 
@@ -71,12 +72,40 @@ fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
                 .filter_map(|other| {
                     let beside = segments[other].as_ref()?;
                     let gate = line_gate(segment.tags, beside.tags)?;
-                    let (range, map) = beside_m(segment.ends, beside.ends, gate)?;
-                    Some(Beside { other, range, map })
+                    abreast_either_way(segment.ends, beside.ends, gate)
+                        .map(|(range, map)| Beside { other, range, map })
                 })
                 .collect()
         })
         .collect()
+}
+
+/// Where `other` runs beside `track` by the feet of either on the other: the stretch of `track`
+/// and the map to `other`'s fractions. Held to the track's own feet the relation was one-sided:
+/// a short twin at an angle reached the main track by its feet while the main's never reached it,
+/// so the twin took half the prior beside the main's whole (review of 2026-12-05).
+pub(super) fn abreast_either_way(
+    track: [[f64; 2]; 2],
+    other: [[f64; 2]; 2],
+    limits: (f64, f64),
+) -> Option<([f64; 2], [f64; 2])> {
+    if let Some(found) = beside_m(track, other, limits) {
+        return Some(found);
+    }
+    let (range, map) = beside_m(other, track, limits)?;
+    let ends = [foot_fraction(map, range[0]), foot_fraction(map, range[1])];
+    let span = ends[1] - ends[0];
+    if span.abs() < 1e-9 {
+        return None;
+    }
+    let slope = (range[1] - range[0]) / span;
+    Some((
+        [ends[0].min(ends[1]), ends[0].max(ends[1])],
+        [
+            range[0] - ends[0] * slope,
+            range[0] + (1.0 - ends[0]) * slope,
+        ],
+    ))
 }
 
 /// The tracks of `index`'s cross-section at `fraction` of it: itself and every track reached from
@@ -86,7 +115,7 @@ fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
 fn section_at(
     segments: &[Option<LineSegment>],
     besides: &[Vec<Beside>],
-    physical: &[usize],
+    physical: &[(usize, bool)],
     index: usize,
     fraction: f64,
 ) -> (Vec<usize>, Vec<(usize, bool)>) {
@@ -100,9 +129,10 @@ fn section_at(
     let heading = direction(own);
     let track = |at: usize| {
         let along = direction(segments[at].as_ref().unwrap());
+        let (root, flipped) = physical[at];
         (
-            physical[at],
-            along[0] * heading[0] + along[1] * heading[1] >= 0.0,
+            root,
+            (along[0] * heading[0] + along[1] * heading[1] >= 0.0) != flipped,
         )
     };
     let mut members = vec![index];
@@ -189,34 +219,84 @@ pub(super) fn partition_cuts(segments: &[Option<LineSegment>]) -> Vec<Vec<f64>> 
     cuts
 }
 
-/// Which physical track each segment is part of: segments meeting at an end no third segment
-/// meets continue one track (a way split, a cut), segments at a switch are tracks of their own.
-fn physical_tracks(segments: &[Option<LineSegment>]) -> Vec<usize> {
-    let mut ends: HashMap<[u64; 2], Vec<usize>> = HashMap::new();
+/// Physical tracks: pieces joined where they continue each other at an end no third piece meets,
+/// each with its way along its track, so that a track's key at a point (its root, and whether it
+/// runs along the reference there) does not depend on how OSM split or ordered its ways (the same
+/// twin stored the other way round took a second slot; review of 2026-12-05), while a hairpin's
+/// arms, running opposite ways along one track, count twice.
+pub(super) struct OrientedTracks {
+    parent: Vec<usize>,
+    flipped: Vec<bool>,
+}
+
+impl OrientedTracks {
+    pub(super) fn new(count: usize) -> Self {
+        Self {
+            parent: (0..count).collect(),
+            flipped: vec![false; count],
+        }
+    }
+
+    /// The track's root and whether `index` runs against the root's way.
+    pub(super) fn root(&mut self, index: usize) -> (usize, bool) {
+        let mut path = Vec::new();
+        let (mut at, mut against) = (index, false);
+        while self.parent[at] != at {
+            path.push(at);
+            against ^= self.flipped[at];
+            at = self.parent[at];
+        }
+        let mut to_root = against;
+        for node in path {
+            let own = self.flipped[node];
+            self.parent[node] = at;
+            self.flipped[node] = to_root;
+            to_root ^= own;
+        }
+        (at, against)
+    }
+
+    /// Joins `a` and `b` into one track, `b` running against `a` where `against`.
+    pub(super) fn join(&mut self, a: usize, b: usize, against: bool) {
+        let ((root_a, flip_a), (root_b, flip_b)) = (self.root(a), self.root(b));
+        if root_a != root_b {
+            let (keep, attach) = (root_a.min(root_b), root_a.max(root_b));
+            self.parent[attach] = keep;
+            self.flipped[attach] = flip_a ^ flip_b ^ against;
+        }
+    }
+
+    /// Every piece's root and whether it runs against the root's way.
+    pub(super) fn all(mut self) -> Vec<(usize, bool)> {
+        (0..self.parent.len())
+            .map(|index| self.root(index))
+            .collect()
+    }
+}
+
+/// Which physical track each segment is part of, and its way along it (`OrientedTracks`):
+/// segments meeting at an end no third segment meets continue one track (a way split, a cut),
+/// segments at a switch are tracks of their own.
+fn physical_tracks(segments: &[Option<LineSegment>]) -> Vec<(usize, bool)> {
+    let mut ends: HashMap<[u64; 2], Vec<(usize, usize)>> = HashMap::new();
     for (index, segment) in segments.iter().enumerate() {
         if let Some(segment) = segment {
-            for end in segment.ends {
-                ends.entry(end.map(f64::to_bits)).or_default().push(index);
+            for (end, point) in segment.ends.iter().enumerate() {
+                ends.entry(point.map(f64::to_bits))
+                    .or_default()
+                    .push((index, end));
             }
         }
     }
-    let mut chain: Vec<usize> = (0..segments.len()).collect();
-    fn root(chain: &mut [usize], mut at: usize) -> usize {
-        while chain[at] != at {
-            chain[at] = chain[chain[at]];
-            at = chain[at];
-        }
-        at
-    }
+    let mut tracks = OrientedTracks::new(segments.len());
     for meeting in ends.values() {
-        if let [a, b] = meeting[..] {
-            let (ra, rb) = (root(&mut chain, a), root(&mut chain, b));
-            chain[ra.max(rb)] = ra.min(rb);
+        if let [(a, end_a), (b, end_b)] = meeting[..]
+            && a != b
+        {
+            tracks.join(a, b, end_a == end_b);
         }
     }
-    (0..segments.len())
-        .map(|index| root(&mut chain, index))
-        .collect()
+    tracks.all()
 }
 
 /// Each segment's cross-section at its middle (`section_at`).

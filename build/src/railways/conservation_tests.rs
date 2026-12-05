@@ -518,3 +518,57 @@ fn a_hairpins_other_arm_beside_the_walked_one_takes_its_share() {
     let rows = allocated_between(&[hairpin], &[("R", "", 0)], [(0.0, 0.1002), (0.0, 0.1058)]);
     assert_conserved(&rows, &[0.102, 0.104]);
 }
+
+/// Three tracks of one line 40 m apart, the third 80 m off the first, beyond its gate: a train
+/// walked over the first 400 m of the first track is shared a third on each, the third track
+/// beside the second included as a cross-section reaches it, and the rest of the kilometre keeps
+/// the prior a third a track. The third track took none of it, or, its row uncut, 80/3 over the
+/// whole kilometre beside the train's halves (Sol 1 and Grok 1 of the review of 2026-12-05).
+/// Likewise three tracks 10 m apart without a line number, the third beyond the 15 m gate.
+#[test]
+fn a_third_track_beyond_the_walked_ones_gate_takes_its_share() {
+    for (offsets, tags) in [
+        ([0.0, 40.0, 80.0], ("R", "", 0)),
+        ([0.0, 10.0, 20.0], ("", "", 0)),
+    ] {
+        let tracks: Vec<Track> = (0..3)
+            .map(|track| straight(track as i64 + 1, offsets[track], 0.100, 0.109))
+            .collect();
+        let rows = allocated_between(&tracks, &[tags; 3], [(0.0, 0.1001), (0.0, 0.1037)]);
+        for way in 1..=3 {
+            assert!(
+                (on(&rows, &[way], 0.102) - 1.0 / 3.0).abs() < 1e-6,
+                "track {way}: {rows:?}"
+            );
+        }
+        let prior = on(&rows, &[], 0.106);
+        assert!(prior == 0.0 || (prior - 80.0).abs() < 1e-6, "{rows:?}");
+    }
+}
+
+/// A twin beside a straight track, bent at its middle and mapped as two ways, the second stored
+/// the other way round: one track, so the walked train is shared half and half at the bend, where
+/// the reversed way took a slot of its own there and a third (Sol 3 of the review of 2026-12-05).
+#[test]
+fn a_twin_stored_either_way_round_is_one_track() {
+    let east = |metres: f64| 0.100 + metres / 111_320.0;
+    for reversed in [false, true] {
+        let second = if reversed {
+            vec![(20.0, east(200.0)), (30.0, east(100.0))]
+        } else {
+            vec![(30.0, east(100.0)), (20.0, east(200.0))]
+        };
+        let tracks = vec![
+            straight(1, 0.0, east(0.0), east(200.0)),
+            (2, vec![(20.0, east(0.0)), (30.0, east(100.0))]),
+            (3, second),
+        ];
+        let rows = allocated(&tracks);
+        for metres in [50.0, 99.0, 101.0, 150.0] {
+            assert!(
+                (on(&rows, &[1], east(metres)) - 0.5).abs() < 1e-6,
+                "reversed {reversed}, {metres} m: {rows:?}"
+            );
+        }
+    }
+}

@@ -149,3 +149,20 @@ fn a_station_pairs_freight_is_shared_once() {
         assert!((on(&rows, &[], longitude) - 20.0).abs() < 1e-6, "{rows:?}");
     }
 }
+
+/// A main track and a short same-line twin at an angle whose feet reach the main while the main's
+/// never reach it: both answer alike, so the line carries its prior of 80 once beside the twin,
+/// where the twin took 40 and the main kept 80 (Sol 3 of the review of 2026-12-05).
+#[test]
+fn a_short_twin_at_an_angle_and_the_main_answer_alike() {
+    let east = |metres: f64| 0.100 + metres / 111_320.0;
+    let rows = expand(
+        &[
+            straight(1, 0.0, east(0.0), east(100.0)),
+            (2, vec![(40.0, east(95.0)), (43.0, east(105.0))]),
+        ],
+        &[("R", "", 0); 2],
+        &HashMap::new(),
+    );
+    assert!((on(&rows, &[], east(97.0)) - 80.0).abs() < 1e-6, "{rows:?}");
+}

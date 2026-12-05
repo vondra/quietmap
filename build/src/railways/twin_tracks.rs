@@ -1,9 +1,10 @@
 //! The corridor partition of a line's tracks: along each track, the stretches where one set of its
 //! line's parallel tracks runs abreast, over which a passage's trains are shared evenly.
+use super::cross_sections::{OrientedTracks, abreast_either_way};
 use super::network::{Edge, Network};
-use super::parallel_geometry::{LineTags, beside_m, foot_fraction, line_gate};
+use super::parallel_geometry::{LineTags, foot_fraction, line_gate};
 use crate::osm::geometry::wrapped_longitude_delta;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 /// Cells of 0.001 degrees of latitude by 0.001 degrees of longitude times the latitude's cosine,
 /// about 110 m on a side anywhere: a point and its neighbouring cells hold every edge passing
@@ -32,15 +33,20 @@ pub struct SharedPiece {
 }
 
 /// A twin edge beside a track: the stretch of the track it runs abreast of, as fractions of the
-/// track, the map from a fraction of the track to the twin's fraction at its foot, and the
-/// physical track it is part of: the twins it continues through nodes no third track meets, each
-/// way along the track (a way split or bent beside the track is one track, a hairpin's arms two).
+/// track, and the map from a fraction of the track to the twin's fraction at its foot.
 #[derive(Clone, Copy)]
 struct Twin {
     edge: usize,
-    track: (usize, bool),
     abreast: [f64; 2],
     map: [f64; 2],
+}
+
+/// A piece of an edge's partition, as fractions of the edge: the other tracks of its line abreast
+/// there, one edge a physical track, each with the map from the edge's fractions to its own.
+struct PartitionPiece {
+    from: f64,
+    to: f64,
+    tracks: Vec<(usize, [f64; 2])>,
 }
 
 pub struct TwinTracks<'a> {
@@ -48,6 +54,11 @@ pub struct TwinTracks<'a> {
     carries: fn(u8) -> bool,
     cells: EdgeCells,
     twins: HashMap<usize, Vec<Twin>>,
+    partitions: HashMap<usize, Vec<PartitionPiece>>,
+    /// Each edge's physical track and whether it runs against the track's way
+    /// (`cross_sections::OrientedTracks`): edges continuing each other through nodes no third
+    /// track meets are one track, a way split or bent beside a track one, a hairpin's arms two.
+    tracks: Vec<(usize, bool)>,
 }
 
 /// Edges by the cells their points pass through, to find the edges near another.
@@ -133,9 +144,10 @@ fn tags(edge: &Edge) -> LineTags<'_> {
     }
 }
 
-/// Where `other` runs beside `track` within `limits` (`parallel_geometry::beside_m`, in metres
-/// about `other`'s start): the stretch of `track` and the map to `other`'s fractions. A track runs
-/// beside every other edge, of its own way too, that is not itself.
+/// Where `other` runs beside `track` within `limits` (`cross_sections::abreast_either_way`, by the
+/// feet of either on the other, in metres about `other`'s start): the stretch of `track` and the
+/// map to `other`'s fractions. A track runs beside every other edge, of its own way too, that is
+/// not itself.
 pub(super) fn abreast_stretch(
     track: &Edge,
     other: &Edge,
@@ -146,7 +158,7 @@ pub(super) fn abreast_stretch(
     }
     let origin = other.points[0];
     let plane = |point: [f64; 2]| metres(origin, point);
-    beside_m(track.points.map(plane), other.points.map(plane), limits)
+    abreast_either_way(track.points.map(plane), other.points.map(plane), limits)
 }
 
 impl<'a> TwinTracks<'a> {
@@ -161,11 +173,22 @@ impl<'a> TwinTracks<'a> {
                 && carries(edge.traffic_mode)
                 && !network.yard_edges.contains(&index)
         });
+        let mut tracks = OrientedTracks::new(network.edges.len());
+        for (node, edges) in network.adjacency.iter().enumerate() {
+            if let [a, b] = edges[..]
+                && a != b
+            {
+                let starts = |edge: usize| network.edges[edge].nodes[0] == node;
+                tracks.join(a, b, starts(a) == starts(b));
+            }
+        }
         Self {
             network,
             carries,
             cells: EdgeCells::new(network, takes_shares),
             twins: HashMap::new(),
+            partitions: HashMap::new(),
+            tracks: tracks.all(),
         }
     }
 
@@ -178,49 +201,101 @@ impl<'a> TwinTracks<'a> {
         let cells = &self.cells;
         self.twins.entry(edge).or_insert_with(|| {
             let track = &network.edges[edge];
-            let mut found: Vec<(usize, [f64; 2], [f64; 2])> = cells
+            let mut found: Vec<Twin> = cells
                 .near(track)
                 .into_iter()
                 .filter_map(|other| {
                     let beside = &network.edges[other];
                     let limits = line_gate(tags(track), tags(beside))?;
                     let (abreast, map) = abreast_stretch(track, beside, limits)?;
-                    Some((other, abreast, map))
+                    Some(Twin {
+                        edge: other,
+                        abreast,
+                        map,
+                    })
                 })
                 .collect();
-            found.sort_by_key(|&(other, _, _)| network.osm_key(other));
-            // Twins meeting at a node of two edges continue one physical track.
-            let mut chain: Vec<usize> = (0..found.len()).collect();
-            fn root(chain: &mut [usize], mut at: usize) -> usize {
-                while chain[at] != at {
-                    chain[at] = chain[chain[at]];
-                    at = chain[at];
+            found.sort_by_key(|twin| network.osm_key(twin.edge));
+            found
+        })
+    }
+
+    /// The other tracks of `edge`'s line abreast of it at `fraction`: those beside it, and those
+    /// beside them in turn, as a cross-section reaches them (`cross_sections::section_at`), one edge
+    /// a physical track, each with the map from `edge`'s fractions to its own; and where any twin of
+    /// those tracks begins or ends abreast, as fractions of `edge`, where the set may change.
+    fn closure(&mut self, edge: usize, fraction: f64) -> (Vec<(usize, [f64; 2])>, Vec<f64>) {
+        let key = |tracks: &[(usize, bool)], at: usize, along: bool| {
+            let (root, flipped) = tracks[at];
+            (root, along != flipped)
+        };
+        let mut seen = vec![key(&self.tracks, edge, true)];
+        let (mut members, mut cuts) = (Vec::new(), Vec::new());
+        let mut queue = VecDeque::from([(edge, fraction, [0.0_f64, 1.0])]);
+        while let Some((at, at_fraction, map)) = queue.pop_front() {
+            let slope = map[1] - map[0];
+            let twins = self.twins(at).to_vec();
+            for twin in twins {
+                if slope.abs() > 1e-12 {
+                    cuts.extend(twin.abreast.map(|end| (end - map[0]) / slope));
                 }
-                at
+                if at_fraction < twin.abreast[0] || at_fraction > twin.abreast[1] {
+                    continue;
+                }
+                let step = twin.map[1] - twin.map[0];
+                let composed = [twin.map[0] + map[0] * step, twin.map[0] + map[1] * step];
+                let track = key(&self.tracks, twin.edge, composed[1] >= composed[0]);
+                if seen.contains(&track) {
+                    continue;
+                }
+                seen.push(track);
+                members.push((twin.edge, composed));
+                queue.push_back((twin.edge, foot_fraction(twin.map, at_fraction), composed));
             }
-            for i in 0..found.len() {
-                for j in i + 1..found.len() {
-                    let (a, b) = (&network.edges[found[i].0], &network.edges[found[j].0]);
-                    if a.nodes
-                        .iter()
-                        .any(|&node| b.nodes.contains(&node) && network.adjacency[node].len() == 2)
-                    {
-                        let (ra, rb) = (root(&mut chain, i), root(&mut chain, j));
-                        chain[ra.max(rb)] = ra.min(rb);
+        }
+        (members, cuts)
+    }
+
+    /// The partition of a whole edge, cached: cut wherever the set of its line's tracks abreast
+    /// changes, those beside a track beside it included, carried until no cut is new.
+    fn partition(&mut self, edge: usize) -> &[PartitionPiece] {
+        if !self.partitions.contains_key(&edge) {
+            let tolerance = CUT_TOLERANCE_M / self.network.edges[edge].length.max(1e-9);
+            let mut cuts = vec![0.0, 1.0];
+            loop {
+                cuts.sort_by(f64::total_cmp);
+                cuts.dedup_by(|next, kept| *next - *kept < tolerance);
+                let mut new: Vec<f64> = Vec::new();
+                for pair in cuts.windows(2) {
+                    let (_, candidates) = self.closure(edge, 0.5 * (pair[0] + pair[1]));
+                    for cut in candidates {
+                        if cut > tolerance
+                            && cut < 1.0 - tolerance
+                            && cuts
+                                .iter()
+                                .chain(&new)
+                                .all(|old| (old - cut).abs() >= tolerance)
+                        {
+                            new.push(cut);
+                        }
                     }
                 }
+                if new.is_empty() {
+                    break;
+                }
+                cuts.extend(new);
             }
-            let mut twins: Vec<Twin> = Vec::with_capacity(found.len());
-            for (index, &(other, abreast, map)) in found.iter().enumerate() {
-                twins.push(Twin {
-                    edge: other,
-                    track: (root(&mut chain, index), map[1] >= map[0]),
-                    abreast,
-                    map,
-                });
-            }
-            twins
-        })
+            let pieces = cuts
+                .windows(2)
+                .map(|pair| PartitionPiece {
+                    from: pair[0],
+                    to: pair[1],
+                    tracks: self.closure(edge, 0.5 * (pair[0] + pair[1])).0,
+                })
+                .collect();
+            self.partitions.insert(edge, pieces);
+        }
+        &self.partitions[&edge]
     }
 
     /// The pieces of a passage over `from`..`to` of `edge`, cut where its line's twin tracks
@@ -228,51 +303,40 @@ impl<'a> TwinTracks<'a> {
     /// a timetable says which line a train takes, not which of its tracks, and the router walks
     /// both directions on the track nearest the stops (the Paris to Marseille line at Livron, all
     /// 81 patterns on one of its two tracks; France round 2026-12-03). A point counts its physical
-    /// tracks, a hairpin's two arms two of them, a twin beside part of the passage shares only that
-    /// part, and the shares at every point sum to the passage. A twin
-    /// mapped as several ways in a row counts once at any point. A walked track not mapped for
-    /// the kind of train gives its passage to the line's tracks beside it, and keeps it only where
-    /// it runs alone; a walked yard track is the yard's no longer, and keeps its share.
+    /// tracks abreast, those beside a track beside it too, as a cross-section does, so a third track
+    /// beyond the walked one's gate takes its share and no prior beside it (a third of the train,
+    /// where it took none or 80/3 over the walked train's whole; review of 2026-12-05); a hairpin's
+    /// two arms count two, a twin beside part of the passage shares only that part, and the shares
+    /// at every point sum to the passage. A twin mapped as several ways in a row counts once at any
+    /// point. A walked track not mapped for the kind of train gives its passage to the line's tracks
+    /// beside it, and keeps it only where it runs alone; a walked yard track is the yard's no
+    /// longer, and keeps its share.
     pub fn share(&mut self, edge: usize, from: f64, to: f64) -> Vec<SharedPiece> {
-        let network = self.network;
-        let walked_takes_share = (self.carries)(network.edges[edge].traffic_mode);
-        let twins = self.twins(edge);
+        let walked_takes_share = (self.carries)(self.network.edges[edge].traffic_mode);
         let (low, high) = (from.min(to), from.max(to));
-        // Cuts closer than a tenth of a millimetre are one: two twins meeting at a point leave no
-        // piece between them that both would claim.
-        let tolerance = CUT_TOLERANCE_M / network.edges[edge].length.max(1e-9);
-        let mut cuts = vec![low, high];
-        for twin in twins {
-            cuts.extend(
-                twin.abreast
-                    .into_iter()
-                    .filter(|&cut| cut > low + tolerance && cut < high - tolerance),
-            );
-        }
-        cuts.sort_by(f64::total_cmp);
-        cuts.dedup_by(|next, kept| *next - *kept < tolerance);
-        let stretch = |twin: &Twin, a: f64, b: f64| TwinStretch {
-            edge: twin.edge,
-            from: foot_fraction(twin.map, a),
-            to: foot_fraction(twin.map, b),
-        };
+        let tolerance = CUT_TOLERANCE_M / self.network.edges[edge].length.max(1e-9);
+        let partition = self.partition(edge);
+        let middle = 0.5 * (low + high);
         let mut pieces: Vec<SharedPiece> = Vec::new();
-        for pair in cuts.windows(2) {
-            let (a, b) = (pair[0], pair[1]);
-            let middle = 0.5 * (a + b);
-            // One twin edge a physical track at a point.
-            let mut beside: Vec<&Twin> = Vec::new();
-            for twin in twins {
-                if twin.abreast[0] <= middle
-                    && middle <= twin.abreast[1]
-                    && beside.iter().all(|other| other.track != twin.track)
-                {
-                    beside.push(twin);
-                }
+        for piece in partition {
+            let (a, b) = (piece.from.max(low), piece.to.min(high));
+            // A sliver under the cut tolerance at the passage's end is no piece, unless it is the
+            // whole passage.
+            let whole = piece.from <= middle && middle <= piece.to;
+            if b - a <= 0.0 || (b - a < tolerance && !whole) {
+                continue;
             }
-            let walked = walked_takes_share || beside.is_empty();
-            let share = 1.0 / (beside.len() + usize::from(walked)) as f64;
-            let twins: Vec<TwinStretch> = beside.iter().map(|twin| stretch(twin, a, b)).collect();
+            let walked = walked_takes_share || piece.tracks.is_empty();
+            let share = 1.0 / (piece.tracks.len() + usize::from(walked)) as f64;
+            let twins: Vec<TwinStretch> = piece
+                .tracks
+                .iter()
+                .map(|&(twin, map)| TwinStretch {
+                    edge: twin,
+                    from: foot_fraction(map, a),
+                    to: foot_fraction(map, b),
+                })
+                .collect();
             // A piece sharing as the last one did continues it: the walked track is cut only where
             // the number of tracks changes, not where a twin's way or edge does.
             if let Some(last) = pieces.last_mut()
