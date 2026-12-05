@@ -231,8 +231,6 @@ fn track_share(
     }
 }
 
-/// Subtract per-period passenger trains from a crossing's measured END totals,
-/// conserving `target_daily` without creating phantom daytime or night freight.
 /// What is left of a count once a part is taken from it, none where the rest is a floating residue
 /// of the subtraction, under a billionth of the count: a residue is no train, and as an emission it
 /// fell under the sources' floor (US freight beside its timetabled passenger trains at -100.7 dB in
@@ -246,6 +244,8 @@ pub(super) fn remainder(count: f64, part: f64) -> f64 {
     }
 }
 
+/// Subtract per-period passenger trains from a crossing's measured END totals,
+/// conserving `target_daily` without creating phantom daytime or night freight.
 pub(super) fn subtract_passenger_periods(
     total: [f64; 3],
     passenger: [f64; 3],
