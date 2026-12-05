@@ -262,11 +262,12 @@ impl Search {
             return None;
         }
         let other: HashSet<_> = alternative.edges.iter().copied().collect();
-        // An alternative beside the route is trimmed to where they run together
-        // (`shared_stretches`), not let through whole: one 20 m beside it for 8 km and 300 m off
-        // for 2 km passed a median test and kept the whole route (review of 2026-12-04).
-        (other.intersection(&edges).count() as f64 / (edges.len() as f64) < 0.5)
-            .then_some(alternative)
+        // Any second route that differs is one, however many edges it shares: the route is then
+        // trimmed to where the two run together (`shared_stretches`), not let through whole. One
+        // 20 m beside it for 8 km and 300 m off for 2 km passed a median test (review of
+        // 2026-12-04); two sharing nine of ten edges, their branches 80 m apart, passed a test of
+        // the edges shared, which OSM's vertices alone could flip (review of 2026-12-05).
+        (other != edges).then_some(alternative)
     }
 
     pub fn flood(&mut self, network: &Network, from: usize, bound: f64) -> Vec<(usize, f64)> {

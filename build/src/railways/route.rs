@@ -1045,6 +1045,54 @@ mod tests {
         assert!(!snaps(&net, [0.0, 179.99999], &|_| true, false).is_empty());
     }
 
+    /// Two routes nearly as short sharing nine edges of a trunk and the tail, each with its own
+    /// branch of two edges, their middles 80 m apart: the leg keeps the trunk and not the middle of
+    /// its branch, where the second route was dropped for the edges it shared and the branch was
+    /// kept whole (Sol 4 of the review of 2026-12-05).
+    #[test]
+    fn a_second_route_sharing_most_edges_still_trims_its_branch() {
+        let east = |metres: f64| metres / 111_320.0;
+        let north = |metres: f64| metres / 110_540.0;
+        let mut net = Network::default();
+        net.nodes = (0..10)
+            .map(|step| [0.0, east(500.0 * step as f64)])
+            .collect();
+        let junction = 9;
+        net.nodes.extend([
+            [north(40.0), east(4700.0)],
+            [-north(40.0), east(4700.0)],
+            [0.0, east(4900.0)],
+            [0.0, east(5200.0)],
+        ]);
+        for step in 0..9 {
+            push_edge(&mut net, step, step + 1, 1, 0);
+        }
+        for (way, middle) in [(2, 10), (3, 11)] {
+            push_edge(&mut net, junction, middle, way, 0);
+            push_edge(&mut net, middle, 12, way, 0);
+        }
+        push_edge(&mut net, 12, 13, 4, 0);
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let visits = walk(
+            &net,
+            &mut search,
+            [-north(0.5), east(100.0)],
+            [-north(0.5), east(5100.0)],
+            &[],
+        )
+        .expect("a walk");
+        let kept = |ways: &[i64]| -> f64 {
+            visits
+                .iter()
+                .filter(|visit| ways.contains(&net.edges[visit.edge].way))
+                .map(|visit| (visit.to - visit.from).abs() * net.edges[visit.edge].length)
+                .sum()
+        };
+        assert!(kept(&[1]) > 4300.0, "{visits:?}");
+        assert!(kept(&[2, 3]) < 300.0, "{visits:?}");
+    }
+
     /// Two equal branches between two stops on the equator, inside the trip's drawn path: the
     /// train takes the same one whatever the order the network's rows were read in, where the
     /// search kept the branch it met first.
