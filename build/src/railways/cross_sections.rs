@@ -30,8 +30,8 @@ fn length(segment: &LineSegment) -> f64 {
     (b[0] - a[0]).hypot(b[1] - a[1])
 }
 
-/// For each segment, the segments beside it within their line's gate, in index order.
-fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
+/// For each segment, the other segments whose cells are near its own (50 m cells), in index order.
+fn near_segments(segments: &[Option<LineSegment>]) -> Vec<Vec<usize>> {
     const CELL_M: f64 = 50.0;
     let cell = |value: f64| (value / CELL_M).floor() as i64;
     let bounds = |segment: &LineSegment| {
@@ -68,16 +68,104 @@ fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
                 .collect();
             near.sort_unstable();
             near.dedup();
+            near
+        })
+        .collect()
+}
+
+/// For each segment, the segments beside it within their line's gate, in index order.
+fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
+    near_segments(segments)
+        .into_iter()
+        .enumerate()
+        .map(|(index, near)| {
+            let Some(segment) = segments[index].as_ref() else {
+                return Vec::new();
+            };
             near.into_iter()
                 .filter_map(|other| {
                     let beside = segments[other].as_ref()?;
                     let gate = line_gate(segment.tags, beside.tags)?;
-                    abreast_either_way(segment.ends, beside.ends, gate)
-                        .map(|(range, map)| Beside { other, range, map })
+                    abreast_either_way(segment.ends, beside.ends, gate).map(|(range, map)| Beside {
+                        other,
+                        range,
+                        map,
+                    })
                 })
                 .collect()
         })
         .collect()
+}
+
+/// For each segment, the segments of its line on other physical tracks that it comes within the
+/// line's lateral gate of while turning off them more steeply than its heading gate: there it is
+/// a turnout, a crossover or a connecting curve beside them, not one of their running tracks.
+pub(super) fn steep_neighbours(segments: &[Option<LineSegment>]) -> Vec<Vec<usize>> {
+    let physical = physical_tracks(segments);
+    near_segments(segments)
+        .into_iter()
+        .enumerate()
+        .map(|(index, near)| {
+            let Some(segment) = segments[index].as_ref() else {
+                return Vec::new();
+            };
+            near.into_iter()
+                .filter(|&other| {
+                    let Some(beside) = segments[other].as_ref() else {
+                        return false;
+                    };
+                    let Some((lateral, heading)) = line_gate(segment.tags, beside.tags) else {
+                        return false;
+                    };
+                    physical[other].0 != physical[index].0
+                        && crossing_angle_deg(segment.ends, beside.ends) >= heading
+                        && segment_distance_m(segment.ends, beside.ends) <= lateral
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The angle between two segments' lines, 0 to 90 degrees.
+fn crossing_angle_deg(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> f64 {
+    let (u, v) = (
+        [a[1][0] - a[0][0], a[1][1] - a[0][1]],
+        [b[1][0] - b[0][0], b[1][1] - b[0][1]],
+    );
+    let cross = u[0] * v[1] - u[1] * v[0];
+    let dot = u[0] * v[0] + u[1] * v[1];
+    cross.abs().atan2(dot.abs()).to_degrees()
+}
+
+/// The least distance between two segments in metres: none where they cross, else the nearest of
+/// their ends to the other.
+fn segment_distance_m(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> f64 {
+    let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    };
+    let crosses = side(a[0], a[1], b[0]) * side(a[0], a[1], b[1]) < 0.0
+        && side(b[0], b[1], a[0]) * side(b[0], b[1], a[1]) < 0.0;
+    if crosses {
+        return 0.0;
+    }
+    let to_segment = |p: [f64; 2], [s, t]: [[f64; 2]; 2]| {
+        let (dx, dy) = (t[0] - s[0], t[1] - s[1]);
+        let squared = dx * dx + dy * dy;
+        let fraction = if squared > 0.0 {
+            (((p[0] - s[0]) * dx + (p[1] - s[1]) * dy) / squared).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        (p[0] - s[0] - fraction * dx).hypot(p[1] - s[1] - fraction * dy)
+    };
+    [
+        to_segment(a[0], b),
+        to_segment(a[1], b),
+        to_segment(b[0], a),
+        to_segment(b[1], a),
+    ]
+    .into_iter()
+    .fold(f64::INFINITY, f64::min)
 }
 
 /// Where `other` runs beside `track` by the feet of either on the other: the stretch of `track`

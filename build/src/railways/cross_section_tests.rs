@@ -166,3 +166,32 @@ fn a_short_twin_at_an_angle_and_the_main_answer_alike() {
     );
     assert!((on(&rows, &[], east(97.0)) - 80.0).abs() < 1e-6, "{rows:?}");
 }
+
+/// A timetabled main track and a 40 m turnout of the same line leaving it at 25 degrees: the
+/// turnout takes no prior beside the timetable, where it read the line's 80 on top of it (Grok 2
+/// of the review of 2026-12-05).
+#[test]
+fn a_steep_turnout_of_a_timetabled_line_takes_no_prior() {
+    let east = |metres: f64| 0.100 + metres / 111_320.0;
+    let tracks = [
+        (
+            1,
+            vec![(0.0, east(0.0)), (0.0, east(400.0)), (0.0, east(800.0))],
+        ),
+        (2, vec![(0.0, east(400.0)), (17.0, east(436.25))]),
+    ];
+    let mut timetable = claim(1, 0, 0.0, 400.0, 1.0);
+    timetable.passenger = 30.0;
+    let mut beyond = claim(1, 1, 0.0, 400.0, 1.0);
+    beyond.passenger = 30.0;
+    let rows = expand(
+        &tracks,
+        &[("R", "", 0); 2],
+        &HashMap::from([((1, 0), vec![timetable]), ((1, 1), vec![beyond])]),
+    );
+    assert_eq!(on(&rows, &[2], east(420.0)), 0.0, "{rows:?}");
+    assert!(
+        (on(&rows, &[1], east(420.0)) - 30.0).abs() < 1e-6,
+        "{rows:?}"
+    );
+}

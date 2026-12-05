@@ -1,5 +1,5 @@
 //! Allocate category evidence once per corridor and share it among its tracks.
-use super::cross_sections::{LineSegment, cross_sections};
+use super::cross_sections::{LineSegment, cross_sections, steep_neighbours};
 use super::encode::{Expanded, MATCHING_SHARED_BY_TRACKS};
 use super::merge::{CategoryFlow, RowTraffic, STATUS_ESTIMATED, STATUS_KNOWN, STATUS_UNKNOWN};
 use super::model::RailModel;
@@ -298,6 +298,7 @@ pub(crate) fn allocate_over_parallel_tracks(
         })
         .collect();
     let mut sections = cross_sections(&segments);
+    let steep = steep_neighbours(&segments);
     drop(segments);
     // Members by way, so that a section's sums do not depend on the order of the square's rows.
     for members in &mut sections {
@@ -345,6 +346,50 @@ pub(crate) fn allocate_over_parallel_tracks(
             |member| takes_freight[member],
         );
         row.child.traffic = RowTraffic { passenger, freight };
+    }
+    // A track of a line that the line's count reaches beside it, turning off its tracks more
+    // steeply than they run (a turnout, a crossover, a connecting curve with the line's number),
+    // is none of its running tracks: it takes no class prior there, where it read the prior on
+    // top of the timetable beside it (Grok 2 of the review of 2026-12-05). The class prior is for
+    // a line no count reaches.
+    let counted = |flow: &CategoryFlow| {
+        flow.status != STATUS_UNKNOWN
+            && flow.source_id != 0
+            && !GUESSED_TRAIN_SOURCES.contains(&flow.source_id)
+            && !model.is_residual(flow.source_id)
+    };
+    let reached: Vec<[bool; 2]> = rows
+        .iter()
+        .map(|row| {
+            [
+                row.service == 0 && counted(&row.child.traffic.passenger),
+                row.service == 0 && counted(&row.child.traffic.freight),
+            ]
+        })
+        .collect();
+    for (index, row) in rows.iter_mut().enumerate() {
+        if row.service != 0 || row.child.resolved_section.is_some() {
+            continue;
+        }
+        let traffic = &mut row.child.traffic;
+        for (category, flow) in [&mut traffic.passenger, &mut traffic.freight]
+            .into_iter()
+            .enumerate()
+        {
+            if flow.source_id == 0
+                && flow.status != STATUS_UNKNOWN
+                && steep[index].iter().any(|&other| reached[other][category])
+            {
+                *flow = CategoryFlow {
+                    periods: [0.0; 3],
+                    missing_calendar_estimate: [0.0; 3],
+                    status: STATUS_ESTIMATED,
+                    source_id: 0,
+                    matching: MATCHING_SHARED_BY_TRACKS,
+                    stop: 0,
+                };
+            }
+        }
     }
 }
 
