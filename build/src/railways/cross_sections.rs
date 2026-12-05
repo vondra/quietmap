@@ -302,7 +302,7 @@ fn section_at(
             queue.push_back((beside.other, foot));
         }
     }
-    let mut members = one_line(segments, members);
+    let mut members = one_line(segments, besides, members);
     members[1..].sort_unstable_by_key(|member| member.0);
     let mut keys: Vec<TrackKey> = members.iter().map(|&(at, _)| track(at)).collect();
     keys.sort_unstable();
@@ -313,9 +313,14 @@ fn section_at(
 /// closure through tracks with neither ref nor name reaches two lines (Sol 2 of the sixth reading:
 /// a line left at the zero another line's train gave its section, 56.6 km in India, a prior shared
 /// over two lines' tracks, 673 km outside Europe), so where two of its tracks' lines conflict, a
-/// track with tags counts with the tracks of its line, and one without with the nearest track that
-/// has tags. Every track of the closure groups it alike, so a section still counts one set.
-fn one_line(segments: &[Option<LineSegment>], members: Vec<(usize, f64)>) -> Vec<(usize, f64)> {
+/// track with tags counts with the tracks of its line, and one without with the line that reaches
+/// it first through the closure's tracks beside each other, the lowest where two reach it in one
+/// step: the closure's graph, the same from each of its tracks, so a section still counts one set.
+fn one_line(
+    segments: &[Option<LineSegment>],
+    besides: &[Vec<Beside>],
+    members: Vec<(usize, f64)>,
+) -> Vec<(usize, f64)> {
     let tokens = |position: usize| {
         let tags = segments[members[position].0].as_ref().unwrap().tags;
         (tags.corridor, tags.corridor_name)
@@ -333,50 +338,46 @@ fn one_line(segments: &[Option<LineSegment>], members: Vec<(usize, f64)>) -> Vec
     {
         return members;
     }
-    let mut line: Vec<usize> = (0..members.len()).collect();
-    let root = |line: &mut Vec<usize>, mut at: usize| {
-        while line[at] != at {
-            line[at] = line[line[at]];
-            at = line[at];
-        }
-        at
-    };
-    for (position, &a) in named.iter().enumerate() {
-        for &b in &named[position + 1..] {
-            if relation(a, b) == TokenRel::Same {
-                let (a, b) = (root(&mut line, a), root(&mut line, b));
-                line[a.max(b)] = a.min(b);
+    // A named track's line by the lowest segment of the closure with its tokens.
+    let mut line: Vec<Option<usize>> = vec![None; members.len()];
+    for &a in &named {
+        line[a] = named
+            .iter()
+            .filter(|&&b| relation(a, b) == TokenRel::Same)
+            .map(|&b| members[b].0)
+            .min();
+    }
+    let position: HashMap<usize, usize> = members
+        .iter()
+        .enumerate()
+        .map(|(position, &(at, _))| (at, position))
+        .collect();
+    let mut frontier = named;
+    while !frontier.is_empty() {
+        let mut reached: HashMap<usize, usize> = HashMap::new();
+        for &from in &frontier {
+            for beside in &besides[members[from].0] {
+                if let Some(&to) = position.get(&beside.other)
+                    && line[to].is_none()
+                {
+                    let label = line[from].unwrap();
+                    reached
+                        .entry(to)
+                        .and_modify(|lowest| *lowest = (*lowest).min(label))
+                        .or_insert(label);
+                }
             }
         }
+        for (&to, &label) in &reached {
+            line[to] = Some(label);
+        }
+        frontier = reached.into_keys().collect();
     }
-    let point = |position: usize| {
-        let (at, fraction) = members[position];
-        point_at(segments[at].as_ref().unwrap().ends, fraction)
-    };
-    let labels: Vec<usize> = (0..members.len())
-        .map(|position| {
-            let nearest = if named.contains(&position) {
-                position
-            } else {
-                let here = point(position);
-                *named
-                    .iter()
-                    .min_by(|&&a, &&b| {
-                        let (pa, pb) = (point(a), point(b));
-                        (pa[0] - here[0])
-                            .hypot(pa[1] - here[1])
-                            .total_cmp(&(pb[0] - here[0]).hypot(pb[1] - here[1]))
-                            .then(members[a].0.cmp(&members[b].0))
-                    })
-                    .unwrap()
-            };
-            root(&mut line, nearest)
-        })
-        .collect();
+    let own = line[0];
     members
         .into_iter()
-        .zip(&labels)
-        .filter(|(_, label)| **label == labels[0])
+        .zip(&line)
+        .filter(|(_, label)| **label == own)
         .map(|(member, _)| member)
         .collect()
 }
