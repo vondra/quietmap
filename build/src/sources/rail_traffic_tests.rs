@@ -543,10 +543,10 @@ fn a_run_keeps_the_partitions_shares_of_its_rows() {
     assert_eq!(passengers, vec![0.5, 1.0 / 3.0, 0.0]);
 }
 
-/// A run of a long high-speed row with no guessed freight and a shorter freight track carrying a
-/// station pair's share the partition gave it: the share stays the row's own, where the run's
-/// freight-eligible fallback replaced it after the shared-freight guard had kept it (review of
-/// 2026-12-05).
+/// A run of a long high-speed row with no guessed freight, a 1 km freight track carrying a station
+/// pair's share the partition gave it, and a 2 km freight track with 30 guessed trains: the share
+/// stays the row's own, where the run's freight-eligible fallback put the 30 over it after the
+/// shared-freight guard had kept it (review of 2026-12-05).
 #[test]
 fn a_runs_freight_fallback_keeps_a_rows_own_freight() {
     use crate::railways::encode::MATCHING_SHARED_BY_TRACKS;
@@ -558,7 +558,7 @@ fn a_runs_freight_fallback_keeps_a_rows_own_freight() {
     let columns: Vec<(&str, ArrayRef)> = vec![
         ("start_gx", Arc::new(Int32Array::from(vec![0, 6000, 7000]))),
         ("start_gy", Arc::new(Int32Array::from(vec![0, 0, 0]))),
-        ("end_gx", Arc::new(Int32Array::from(vec![6000, 7000, 8000]))),
+        ("end_gx", Arc::new(Int32Array::from(vec![6000, 7000, 9000]))),
         ("end_gy", Arc::new(Int32Array::from(vec![0, 0, 0]))),
         ("rail_type", Arc::new(UInt8Array::from(vec![0, 0, 0]))),
         ("traffic_mode", Arc::new(UInt8Array::from(vec![0, 0, 0]))),
