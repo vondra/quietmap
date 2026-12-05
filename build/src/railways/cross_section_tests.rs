@@ -457,3 +457,43 @@ fn a_closure_through_untagged_tracks_keeps_two_lines_apart() {
     assert!(on(&rows, &[12], 0.104) > 0.0, "{rows:?}");
     assert!((on(&rows, &[], 0.104) - 81.0).abs() < 1e-6, "{rows:?}");
 }
+
+/// Twenty freight trains a day over the whole of `way`'s piece `segment`, `to_m` long.
+fn freight_over(way: i64, segment: i16, to_m: f64) -> Interval {
+    let mut freight = claim(way, segment, 0.0, to_m, 1.0);
+    freight.passenger = 0.0;
+    freight.passenger_status = 0;
+    freight.freight = 20.0;
+    freight.freight_status = 1;
+    freight
+}
+
+/// Three tracks of a line 40 m apart, the first two mapped in two pieces meeting at 400 m: the
+/// passenger train over their first pieces and freight over both: the third takes no passenger
+/// prior beside the passenger train, where the freight running on past the pieces' meeting hid the
+/// passenger train's end and the third track's row took a third of the prior beside it, 146.7 of
+/// 120 (Sol 1 of the sixth reading).
+#[test]
+fn a_passenger_end_where_freight_runs_on_cuts_the_tracks_beside() {
+    let split = 0.100 + 400.0 / 111_320.0;
+    let tracks: Vec<Track> = vec![
+        (1, vec![(0.0, 0.100), (0.0, split), (0.0, 0.109)]),
+        (2, vec![(40.0, 0.100), (40.0, split), (40.0, 0.109)]),
+        straight(3, 80.0, 0.100, 0.109),
+    ];
+    let tags = [("R", "", 0); 3];
+    let (_, pieces) = super::conservation_tests::network(&tracks, &tags);
+    let mut intervals = half_and_half([pieces[&(1, 0)].to_m, pieces[&(2, 0)].to_m]);
+    for way in [1, 2] {
+        for segment in [0, 1] {
+            let to_m = pieces[&(way, segment)].to_m;
+            intervals
+                .entry((way, segment))
+                .or_default()
+                .push(freight_over(way, segment, to_m));
+        }
+    }
+    let rows = expand(&tracks, &tags, &intervals);
+    assert!((on(&rows, &[], 0.102) - 1.0).abs() < 1e-6, "{rows:?}");
+    assert_eq!(on(&rows, &[3], 0.102), 0.0, "{rows:?}");
+}

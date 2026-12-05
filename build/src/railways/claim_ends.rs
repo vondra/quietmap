@@ -17,21 +17,31 @@ fn counted(claims: &[Interval]) -> impl Iterator<Item = &Interval> {
 }
 
 /// Each running piece's claim ends, fractions of its segment: every end inside it, and each of its
-/// own ends where it is claimed and no running piece meeting it there is, or the reverse (a train
-/// stopping where two pieces of its track meet, the track running on; Sol 2 of the review of
-/// 2026-12-05), not where a train runs on from piece to piece.
+/// own ends where it is claimed and a running piece meeting it there carries other categories of
+/// claims (a train stopping where two pieces of its track meet, the track running on; Sol 2 of the
+/// review of 2026-12-05), not where its trains run on from piece to piece. Asked whether a piece's
+/// end was claimed at all and whether that was unique at the node, a freight train running on hid
+/// the passenger trains' end, 146.7 of 120 beside them, and a node of two claimed and two
+/// unclaimed ends cut nothing (Sol 1, Grok 4 of the sixth reading).
 pub(super) fn claim_ends(
     segments: &[Option<LineSegment>],
     claims: &[(Option<&Piece>, &[Interval])],
 ) -> Vec<Vec<f64>> {
-    let claimed: Vec<[bool; 2]> = claims
+    // Whether claims of passenger and of freight trains touch each end of each piece.
+    let claimed: Vec<[[bool; 2]; 2]> = claims
         .iter()
         .map(|&(piece, claims)| {
-            piece.map_or([false; 2], |piece| {
+            piece.map_or([[false; 2]; 2], |piece| {
                 [piece.from_m, piece.to_m].map(|at| {
-                    counted(claims).any(|claim| {
-                        claim.from_m <= at + SAME_END_M && claim.to_m >= at - SAME_END_M
-                    })
+                    let touching = || {
+                        counted(claims).filter(move |claim| {
+                            claim.from_m <= at + SAME_END_M && claim.to_m >= at - SAME_END_M
+                        })
+                    };
+                    [
+                        touching().any(|claim| claim.passenger_status != 0),
+                        touching().any(|claim| claim.freight_status != 0),
+                    ]
                 })
             })
         })
@@ -49,12 +59,10 @@ pub(super) fn claim_ends(
     }
     let ends_here = |row: usize, end: usize, point: [f64; 2]| {
         let own = claimed[row][end];
-        let others: Vec<bool> = meetings[&point.map(f64::to_bits)]
-            .iter()
-            .filter(|&&meeting| meeting != (row, end))
-            .map(|&(other, other_end)| claimed[other][other_end])
-            .collect();
-        (own || others.contains(&true)) && !others.contains(&own)
+        own != [false; 2]
+            && meetings[&point.map(f64::to_bits)]
+                .iter()
+                .any(|&(other, other_end)| claimed[other][other_end] != own)
     };
     claims
         .iter()
