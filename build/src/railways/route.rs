@@ -324,81 +324,60 @@ fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
     parts
 }
 
-/// The shortest walk from one of a stop's tracks to one of the next stop's: one search from every
-/// end of the start tracks to every end of the end tracks, each end at its distance from its stop
-/// (off the track, then along it). Without a shape, a second route nearly as short leaves the
-/// train only the stretches both run together; the detour bound then holds what is kept, so a
-/// tail one route alone takes cannot refuse the trunk both share.
+/// The cheapest walk from one of a stop's tracks to one of the next stop's that keeps some track
+/// within the detour bound, every candidate priced alike, each end at its distance from its stop
+/// (off the track, then along it): the stretch between two of the tracks on one edge, which no
+/// junction interrupts (a search between the edge's ends could only add a reversal at one of
+/// them); the route one search finds from every end of the start tracks to every end of the end
+/// tracks; and, where what that route keeps passes the bound, the route between each pair of
+/// tracks (a 12.04 km route from the nearest tracks refused a leg that a 11.98 km one 40 m away
+/// fitted, on the stops' own line and, held to the nearest track of each line, on the lines
+/// beside; reviews of 2026-12-04 and 2026-12-05). Without a shape, a second route nearly as short
+/// leaves the train only the stretches both run together, and the bound holds what is kept, so a
+/// tail one route alone takes cannot refuse the trunk both share. The stretch on one edge, once
+/// taken before any pricing, walked a siding 200 m off both stops past the line 20 m off, and
+/// where both stops fell on one point walked nothing (review of 2026-12-05).
 fn shortest_between(
     network: &Network,
     search: &mut Search,
     (starts, ends): (&[Snap], &[Snap]),
-    (start_pairs, end_pairs): (&[Snap], &[Snap]),
     shape: &[[f64; 2]],
     corridor: &impl Fn(&Edge) -> bool,
     detour_bound: f64,
 ) -> Result<(Vec<Visit>, f64), &'static str> {
-    // Two stops on one edge: the train runs the stretch between them, which no junction
-    // interrupts, even on a loop a shape draws beyond the edge's end; a search between the edge's
-    // ends could only add a reversal at one of them, on the loop's side or the other.
-    if let Some((start, end)) = starts
-        .iter()
-        .flat_map(|start| ends.iter().map(move |end| (start, end)))
-        .find(|(start, end)| start.edge == end.edge)
-    {
-        let cost = start.distance
-            + end.distance
-            + (end.fraction - start.fraction).abs() * network.edges[start.edge].length;
-        return Ok((
-            if start.fraction == end.fraction {
-                Vec::new()
-            } else {
-                vec![visit(network, start.edge, start.fraction, end.fraction)]
-            },
-            cost,
-        ));
-    }
-    // The cheapest route over all the stops' tracks, else, where what it keeps passes the bound,
-    // the cheapest whose kept part fits between one track of the pairs' at each stop: a 12.04 km
-    // route from the nearest tracks refused a leg that a 11.98 km one 40 m away fitted (review of
-    // 2026-12-04).
-    let Some((visits, kept, cost)) =
-        route_between(network, search, (starts, ends), shape, corridor)
-    else {
-        return Err("disconnected");
+    let take = |cheapest: &mut Option<(Vec<Visit>, f64)>, (visits, kept, cost)| {
+        if kept > 0.0
+            && kept <= detour_bound
+            && cheapest.as_ref().is_none_or(|(_, best)| cost < *best)
+        {
+            *cheapest = Some((visits, cost));
+        }
     };
-    if kept <= detour_bound {
-        return Ok((visits, cost));
+    let mut cheapest = None;
+    for start in starts {
+        for end in ends.iter().filter(|end| end.edge == start.edge) {
+            let kept = (end.fraction - start.fraction).abs() * network.edges[start.edge].length;
+            let stretch = visit(network, start.edge, start.fraction, end.fraction);
+            let cost = start.distance + end.distance + kept;
+            take(&mut cheapest, (vec![stretch], kept, cost));
+        }
     }
-    let mut fitting: Option<(Vec<Visit>, f64)> = None;
-    for start in start_pairs {
-        for end in end_pairs {
-            let pair = (std::slice::from_ref(start), std::slice::from_ref(end));
-            if let Some((visits, kept, cost)) =
-                route_between(network, search, pair, shape, corridor)
-                && kept <= detour_bound
-                && fitting.as_ref().is_none_or(|(_, best)| cost < *best)
-            {
-                fitting = Some((visits, cost));
+    let Some(route) = route_between(network, search, (starts, ends), shape, corridor) else {
+        return cheapest.ok_or("disconnected");
+    };
+    let refused = route.1 > detour_bound;
+    take(&mut cheapest, route);
+    if refused {
+        for start in starts {
+            for end in ends {
+                let pair = (std::slice::from_ref(start), std::slice::from_ref(end));
+                if let Some(route) = route_between(network, search, pair, shape, corridor) {
+                    take(&mut cheapest, route);
+                }
             }
         }
     }
-    fitting.ok_or("detour")
-}
-
-/// The nearest track of each line among a stop's tracks, nearest first (tracks without a line
-/// number or name one line): the any-track fallback's pairs, where trying every track of a large
-/// station against every other would cost a search each.
-fn nearest_of_each_line(network: &Network, tracks: &[Snap]) -> Vec<Snap> {
-    let mut lines = std::collections::HashSet::new();
-    tracks
-        .iter()
-        .copied()
-        .filter(|snap| {
-            let edge = &network.edges[snap.edge];
-            lines.insert((edge.corridor.as_str(), edge.corridor_name.as_str()))
-        })
-        .collect()
+    cheapest.ok_or(if refused { "detour" } else { "disconnected" })
 }
 
 /// The shortest route from a track at the first stop to one at the second, its stretches kept
@@ -530,7 +509,6 @@ pub fn walk(
             network,
             search,
             (start, end),
-            (start, end),
             shape,
             &corridor,
             detour_bound,
@@ -545,7 +523,6 @@ pub fn walk(
         match shortest_between(
             network,
             search,
-            (&[start], &[end]),
             (&[start], &[end]),
             shape,
             &corridor,
@@ -562,23 +539,16 @@ pub fn walk(
     // 10.1 km round the Ringbahn, Varese's Ferrovienord track 28 m off the stop those of the
     // state line's platform 67 m off; once trimmed under the bound and drawn there, then
     // refused (review of 2026-12-04, the rule decided by the coordinator).
-    // The cheapest that fits, over every component the stops share and, where a component's
-    // cheapest passes the bound, between the nearest track of one line at each stop: the first
-    // component that fitted, or its cheapest alone, missed a shorter route that fitted (review of
-    // 2026-12-05).
+    // The cheapest that fits over every component the stops share: the first component that
+    // fitted missed a shorter route that fitted (review of 2026-12-05).
     let starts = snaps(network, from, &corridor, true);
     let ends = snaps(network, to, &corridor, true);
     let mut cheapest: Option<(Vec<Visit>, f64)> = None;
     for (start, end) in shared_components(network, &starts, &ends) {
-        let lines = (
-            nearest_of_each_line(network, start),
-            nearest_of_each_line(network, end),
-        );
         match shortest_between(
             network,
             search,
             (start, end),
-            (&lines.0, &lines.1),
             shape,
             &corridor,
             detour_bound,
@@ -973,6 +943,87 @@ mod tests {
         push_edge(&mut two, z, y, 6, 0);
         two.index();
         assert_eq!(walked_ways(&two), vec![5]);
+    }
+
+    /// The any-track fallback tries every track of a line beside the stops: two stops 4 km apart
+    /// whose own line runs 13 km, the bound 12 km, and another line's two tracks linked far west,
+    /// the nearer 10 m off running 12.04 km and the other 50 m off 11.98 km. The leg runs on the
+    /// second, where held to the nearest track of each line it was refused (review of
+    /// 2026-12-05).
+    #[test]
+    fn the_any_track_fallback_tries_every_track_of_a_line() {
+        let north = |metres: f64| metres / 110_540.0;
+        let far = 4.0 + 4000.0 / (111_320.0 * 45f64.to_radians().cos());
+        let mut net = Network::default();
+        let own = detour_line(&mut net, 1, "O", 0.0, 4500.0);
+        let near = detour_line(&mut net, 2, "X", 10.0, 4020.0);
+        let other = detour_line(&mut net, 3, "X", 50.0, 3990.0);
+        push_edge(&mut net, own, near, 4, 0);
+        push_edge(&mut net, near, other, 5, 0);
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let from_to = ([45.0 - north(0.5), 4.0], [45.0 - north(0.5), far]);
+        let mut ways: Vec<i64> = walk(&net, &mut search, from_to.0, from_to.1, &[])
+            .expect("a route within the bound")
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        ways.dedup();
+        assert_eq!(ways, vec![3]);
+    }
+
+    /// The stretch between two stops on one edge is priced with the other routes. Two stops 4 km
+    /// apart whose own line runs 13 km take the line 20 m off, not a siding 200 m off whose one
+    /// edge passes both; and two stops 400 m apart take that line, not a track crossing it midway,
+    /// onto one point of which both project, where the first stretch on one edge was taken
+    /// unpriced and that one walked nothing (review of 2026-12-05).
+    #[test]
+    fn the_stretch_on_one_edge_is_priced_with_the_other_routes() {
+        let east = |metres: f64| metres / (111_320.0 * 45f64.to_radians().cos());
+        let north = |metres: f64| metres / 110_540.0;
+        let walked = |apart: f64, rise: f64, crossing: bool| {
+            let far = 4.0 + east(apart);
+            let mut net = Network::default();
+            let own = detour_line(&mut net, 1, "O", 0.0, rise);
+            let line = net.nodes.len();
+            net.nodes.extend([
+                [45.0 + north(20.0), 3.995],
+                [45.0 + north(20.0), 4.0 + east(0.5 * apart)],
+                [45.0 + north(20.0), far + 0.005],
+            ]);
+            push_edge(&mut net, line, line + 1, 2, 0);
+            push_edge(&mut net, line + 1, line + 2, 2, 0);
+            let extra = net.nodes.len();
+            net.nodes.extend(if crossing {
+                [
+                    [45.0 - north(150.0), 4.0 + east(0.5 * apart)],
+                    [45.0 + north(150.0), 4.0 + east(0.5 * apart)],
+                ]
+            } else {
+                [
+                    [45.0 + north(200.0), 3.995],
+                    [45.0 + north(200.0), far + 0.005],
+                ]
+            });
+            push_edge(&mut net, extra, extra + 1, 3, 0);
+            push_edge(&mut net, own, line, 4, 0);
+            push_edge(&mut net, line, extra, 5, 0);
+            for edge in &mut net.edges[5..] {
+                edge.corridor = format!("W{}", edge.way);
+            }
+            net.index();
+            let mut search = Search::new(net.nodes.len());
+            let stops = ([45.0 - north(0.5), 4.0], [45.0 - north(0.5), far]);
+            let mut ways: Vec<i64> = walk(&net, &mut search, stops.0, stops.1, &[])
+                .expect("a route within the bound")
+                .iter()
+                .map(|visit| net.edges[visit.edge].way)
+                .collect();
+            ways.dedup();
+            ways
+        };
+        assert_eq!(walked(4000.0, 4500.0, false), vec![2]);
+        assert_eq!(walked(400.0, 1800.0, true), vec![2]);
     }
 
     /// A double line whose second track has a vertex abreast of the stop: that track is one of
