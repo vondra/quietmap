@@ -11,6 +11,8 @@ const CUT_TOLERANCE_M: f64 = 0.5;
 
 /// A physical track and whether it runs along a reference segment there (`OrientedTracks`).
 type TrackKey = (usize, bool);
+/// Pairs of physical tracks meeting at a switch, the lower root first.
+type Junctions = HashSet<(usize, usize)>;
 
 /// A running track's straight segment in metres and the tags that tell its line.
 pub(super) struct LineSegment<'a> {
@@ -95,7 +97,7 @@ impl SegmentCells {
 struct SquareTracks {
     cells: SegmentCells,
     physical: Vec<(usize, bool)>,
-    junctions: HashSet<(usize, usize)>,
+    junctions: Junctions,
 }
 
 impl SquareTracks {
@@ -465,9 +467,7 @@ impl OrientedTracks {
 /// Which physical track each segment is part of, and its way along it (`OrientedTracks`):
 /// segments meeting at an end no third segment meets continue one track (a way split, a cut),
 /// segments at a switch are tracks of their own; and the pairs of tracks meeting at a switch.
-fn physical_tracks(
-    segments: &[Option<LineSegment>],
-) -> (Vec<(usize, bool)>, HashSet<(usize, usize)>) {
+fn physical_tracks(segments: &[Option<LineSegment>]) -> (Vec<(usize, bool)>, Junctions) {
     let mut ends: HashMap<[u64; 2], Vec<(usize, usize)>> = HashMap::new();
     for (index, segment) in segments.iter().enumerate() {
         if let Some(segment) = segment {
