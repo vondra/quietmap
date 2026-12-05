@@ -402,3 +402,30 @@ fn cuts_within_the_tolerance_are_kept_whatever_the_row_order() {
         sorted(expand(&reversed, &tags, &HashMap::new()))
     );
 }
+
+/// A track of a line bent 2.4 degrees at a vertex and its twin 4.9 m off, 85.8 m long, whose
+/// middle falls where its feet reach neither of the track's two segments, a stretch of 0.14 m too
+/// short for the partition to cut: the twin carries half the line's prior of 80 like the track
+/// beside it, where it read the whole of it alone (Sol 3 of the review of 2026-12-05; EFVM's
+/// double track at 40.48 W, 19.54 S).
+#[test]
+fn a_twin_whose_middle_faces_a_bend_shares_its_prior() {
+    let east = |metres: f64| 0.100 + metres / 111_320.0;
+    let tracks = [
+        (
+            1,
+            vec![
+                (0.0, east(0.0)),
+                (4.838, east(43.13)),
+                (10.9, east(129.818)),
+            ],
+        ),
+        (2, vec![(4.9, east(0.0)), (11.632, east(85.536))]),
+    ];
+    let rows = expand(&tracks, &[("R", "", 0); 2], &HashMap::new());
+    assert!(
+        (on(&rows, &[2], east(42.0)) - 40.0).abs() < 1e-6,
+        "{rows:?}"
+    );
+    assert!((on(&rows, &[], east(42.0)) - 80.0).abs() < 1e-6, "{rows:?}");
+}

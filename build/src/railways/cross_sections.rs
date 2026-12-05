@@ -252,15 +252,16 @@ pub(super) fn abreast_either_way(
 /// The tracks of `index`'s cross-section at `fraction` of it: itself and every track reached from
 /// it through tracks abreast of each other, one segment a physical track (`physical_tracks`, each
 /// way along the segment, so a hairpin's two arms count twice), each found at the point `fraction`
-/// maps to; the segments, and the physical tracks with their way along `index`. Bounded by a
-/// distance from the point asked, the tracks of one section counted different sets, an 80-train
-/// prior over four tracks 40 m apart 93.3 trains (Sol 1 of the review of 2026-12-05).
+/// maps to, or within `slack_m` metres of where it runs beside; the segments, and the physical
+/// tracks with their way along `index`. Bounded by a distance from the point asked, the tracks of
+/// one section counted different sets, an 80-train prior over four tracks 40 m apart 93.3 trains
+/// (Sol 1 of the review of 2026-12-05).
 fn section_at(
     segments: &[Option<LineSegment>],
     besides: &[Vec<Beside>],
     physical: &[(usize, bool)],
-    index: usize,
-    fraction: f64,
+    (index, fraction): (usize, f64),
+    slack_m: f64,
 ) -> (Vec<(usize, f64)>, Vec<TrackKey>) {
     let Some(own) = segments[index].as_ref() else {
         return (vec![(index, fraction)], Vec::new());
@@ -282,8 +283,9 @@ fn section_at(
     let mut seen = vec![track(index)];
     let mut queue = VecDeque::from([(index, fraction)]);
     while let Some((at, fraction)) = queue.pop_front() {
+        let slack = slack_m / length(segments[at].as_ref().unwrap());
         for beside in &besides[at] {
-            if fraction < beside.range[0] || fraction > beside.range[1] {
+            if fraction < beside.range[0] - slack || fraction > beside.range[1] + slack {
                 continue;
             }
             let key = track(beside.other);
@@ -368,16 +370,17 @@ pub(super) fn partition_cuts(
                 continue;
             }
             if claim_end {
-                let (members, _) = section_at(segments, &besides, physical, index, candidate);
+                let (members, _) =
+                    section_at(segments, &besides, physical, (index, candidate), 0.0);
                 for (member, fraction) in members {
                     add(&mut cuts, member, fraction);
                 }
                 continue;
             }
             let (before, keys_before) =
-                section_at(segments, &besides, physical, index, candidate - half);
+                section_at(segments, &besides, physical, (index, candidate - half), 0.0);
             let (after, keys_after) =
-                section_at(segments, &besides, physical, index, candidate + half);
+                section_at(segments, &besides, physical, (index, candidate + half), 0.0);
             if keys_before != keys_after {
                 for (member, fraction) in before.into_iter().chain(after) {
                     add(&mut cuts, member, fraction);
@@ -498,7 +501,12 @@ fn physical_tracks(
     (physical, junctions)
 }
 
-/// Each segment's cross-section at its middle (`section_at`), and the turnouts: each segment
+/// Each segment's cross-section at its middle (`section_at`), looking past the ends of where its
+/// tracks run beside each other as far as the partition's probes stand from a change: where the
+/// twin of a track bent at a vertex, the stretch whose feet fall on neither of its two segments,
+/// 0.14 m by a 2.4 degree bend 4.9 m off, is no change the partition cuts, and a track whose middle
+/// fell in it read its line's prior alone beside the twin's half (Sol 3 of the review of
+/// 2026-12-05). And the turnouts: each segment
 /// whose middle lies within the lateral gate of a steep neighbour (`SquareTracks::steep`), with
 /// that neighbour.
 pub(super) fn cross_sections(
@@ -508,11 +516,17 @@ pub(super) fn cross_sections(
     let besides = tracks.besides(segments);
     let sections = (0..segments.len())
         .map(|index| {
-            section_at(segments, &besides, &tracks.physical, index, 0.5)
-                .0
-                .into_iter()
-                .map(|(member, _)| member)
-                .collect()
+            section_at(
+                segments,
+                &besides,
+                &tracks.physical,
+                (index, 0.5),
+                0.5 * CUT_TOLERANCE_M,
+            )
+            .0
+            .into_iter()
+            .map(|(member, _)| member)
+            .collect()
         })
         .collect();
     drop(besides);
