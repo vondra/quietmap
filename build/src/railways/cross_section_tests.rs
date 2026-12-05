@@ -429,3 +429,31 @@ fn a_twin_whose_middle_faces_a_bend_shares_its_prior() {
     );
     assert!((on(&rows, &[], east(42.0)) - 80.0).abs() < 1e-6, "{rows:?}");
 }
+
+/// A track of ref A carrying a train, shared with the track without tags 10 m beside it, and a
+/// track of ref B 128 m off with no timetable, ten tracks without tags between them every 10 to 13
+/// m: B keeps its line's prior, once over the tracks that count with it, where the closure through
+/// the tracks without tags joined both lines in one section and B took the zero A's train gave
+/// it (Sol 2 of the sixth reading).
+#[test]
+fn a_closure_through_untagged_tracks_keeps_two_lines_apart() {
+    let offsets = [
+        0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 63.0, 76.0, 89.0, 102.0, 115.0, 128.0,
+    ];
+    let tracks: Vec<Track> = offsets
+        .iter()
+        .enumerate()
+        .map(|(track, &offset)| straight(track as i64 + 1, offset, 0.100, 0.109))
+        .collect();
+    let mut tags = vec![("", "", 0); offsets.len()];
+    tags[0] = ("A", "", 0);
+    tags[offsets.len() - 1] = ("B", "", 0);
+    let end = length(&tracks[0]);
+    let intervals = HashMap::from([
+        ((1, 0), vec![claim(1, 0, 0.0, end, 0.5)]),
+        ((2, 0), vec![claim(2, 0, 0.0, end, 0.5)]),
+    ]);
+    let rows = expand(&tracks, &tags, &intervals);
+    assert!(on(&rows, &[12], 0.104) > 0.0, "{rows:?}");
+    assert!((on(&rows, &[], 0.104) - 81.0).abs() < 1e-6, "{rows:?}");
+}

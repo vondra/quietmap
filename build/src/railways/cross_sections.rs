@@ -3,7 +3,9 @@
 //! of each other and cut wherever their set changes or a claim on one of them ends, so every track
 //! of a cross-section counts the same set and a line's count shared over it sums to the line's
 //! count; and the same line's turnouts beside them, cut where they leave the line's gate.
-use super::parallel_geometry::{LineTags, beside_m, foot_fraction, line_gate};
+use super::parallel_geometry::{
+    LineTags, TokenRel, beside_m, foot_fraction, line_gate, line_relation,
+};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Cuts closer together than this along a track are one.
@@ -282,7 +284,7 @@ fn section_at(
         )
     };
     let mut members = vec![(index, fraction)];
-    let mut seen = vec![track(index)];
+    let mut seen = HashSet::from([track(index)]);
     let mut queue = VecDeque::from([(index, fraction)]);
     while let Some((at, fraction)) = queue.pop_front() {
         let slack = slack_m / length(segments[at].as_ref().unwrap());
@@ -290,19 +292,91 @@ fn section_at(
             if fraction < beside.range[0] - slack || fraction > beside.range[1] + slack {
                 continue;
             }
-            let key = track(beside.other);
-            if seen.contains(&key) {
+            if !seen.insert(track(beside.other)) {
                 continue;
             }
             let foot = foot_fraction(beside.map, fraction);
-            seen.push(key);
             members.push((beside.other, foot));
             queue.push_back((beside.other, foot));
         }
     }
+    let mut members = one_line(segments, members);
     members[1..].sort_unstable_by_key(|member| member.0);
-    seen.sort_unstable();
-    (members, seen)
+    let mut keys: Vec<TrackKey> = members.iter().map(|&(at, _)| track(at)).collect();
+    keys.sort_unstable();
+    (members, keys)
+}
+
+/// The tracks of a closure (its first the track asked) that count with that track's line: a
+/// closure through tracks with neither ref nor name reaches two lines (Sol 2 of the sixth reading:
+/// a line left at the zero another line's train gave its section, 56.6 km in India, a prior shared
+/// over two lines' tracks, 673 km outside Europe), so where two of its tracks' lines conflict, a
+/// track with tags counts with the tracks of its line, and one without with the nearest track that
+/// has tags. Every track of the closure groups it alike, so a section still counts one set.
+fn one_line(segments: &[Option<LineSegment>], members: Vec<(usize, f64)>) -> Vec<(usize, f64)> {
+    let tokens = |position: usize| {
+        let tags = segments[members[position].0].as_ref().unwrap().tags;
+        (tags.corridor, tags.corridor_name)
+    };
+    let named: Vec<usize> = (0..members.len())
+        .filter(|&position| {
+            let (reference, name) = tokens(position);
+            !reference.is_empty() || !name.is_empty()
+        })
+        .collect();
+    let relation = |a: usize, b: usize| line_relation(tokens(a), tokens(b));
+    if !named
+        .iter()
+        .any(|&a| named.iter().any(|&b| relation(a, b) == TokenRel::Conflict))
+    {
+        return members;
+    }
+    let mut line: Vec<usize> = (0..members.len()).collect();
+    let root = |line: &mut Vec<usize>, mut at: usize| {
+        while line[at] != at {
+            line[at] = line[line[at]];
+            at = line[at];
+        }
+        at
+    };
+    for (position, &a) in named.iter().enumerate() {
+        for &b in &named[position + 1..] {
+            if relation(a, b) == TokenRel::Same {
+                let (a, b) = (root(&mut line, a), root(&mut line, b));
+                line[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    let point = |position: usize| {
+        let (at, fraction) = members[position];
+        point_at(segments[at].as_ref().unwrap().ends, fraction)
+    };
+    let labels: Vec<usize> = (0..members.len())
+        .map(|position| {
+            let nearest = if named.contains(&position) {
+                position
+            } else {
+                let here = point(position);
+                *named
+                    .iter()
+                    .min_by(|&&a, &&b| {
+                        let (pa, pb) = (point(a), point(b));
+                        (pa[0] - here[0])
+                            .hypot(pa[1] - here[1])
+                            .total_cmp(&(pb[0] - here[0]).hypot(pb[1] - here[1]))
+                            .then(members[a].0.cmp(&members[b].0))
+                    })
+                    .unwrap()
+            };
+            root(&mut line, nearest)
+        })
+        .collect();
+    members
+        .into_iter()
+        .zip(&labels)
+        .filter(|(_, label)| **label == labels[0])
+        .map(|(member, _)| member)
+        .collect()
 }
 
 /// The fractions of each segment where its cross-section changes, each cutting every track of the
