@@ -297,10 +297,24 @@ pub(super) fn partition_cuts(
                 .map_or(1.0, |segment| CUT_TOLERANCE_M / length(segment).max(1e-9))
         })
         .collect();
-    // Gathered, then sorted and joined within the tolerance once: compared with every cut already
-    // made, the claims' ends beside a station's rows took time with the square of their number.
+    // Each segment's cuts kept sorted and joined within the tolerance as they come, found by binary
+    // search: compared with every cut one by one they took time with the square of their number,
+    // and gathered before the join, a station's sections cutting all their tracks at every point
+    // held billions of copies (France's finalization at 48 GB; review of 2026-12-05).
     let mut cuts: Vec<Vec<f64>> = vec![Vec::new(); segments.len()];
-    let add = |cuts: &mut Vec<Vec<f64>>, at: usize, cut: f64| cuts[at].push(cut);
+    let near_cut = |list: &[f64], cut: f64, tolerance: f64| {
+        let position = list.partition_point(|old| *old < cut);
+        (position > 0 && cut - list[position - 1] < tolerance)
+            || (position < list.len() && list[position] - cut < tolerance)
+    };
+    let add = |cuts: &mut Vec<Vec<f64>>, at: usize, cut: f64| {
+        let tolerance = tolerance[at];
+        if cut <= tolerance || cut >= 1.0 - tolerance || near_cut(&cuts[at], cut, tolerance) {
+            return;
+        }
+        let position = cuts[at].partition_point(|old| *old < cut);
+        cuts[at].insert(position, cut);
+    };
     // Where the set of a segment's tracks abreast changes: at an end of a stretch beside it whose
     // two sides reach different physical tracks. Such a point cuts every track the section reaches
     // on either side, at its own fraction, at once: carried from track to track in rounds the cuts
@@ -308,8 +322,16 @@ pub(super) fn partition_cuts(
     // 2026-12-05), and carried until none was new they flooded a station's web of tracks.
     for (index, list) in besides.iter().enumerate() {
         let half = 0.5 * tolerance[index];
-        for candidate in list.iter().flat_map(|beside| beside.range) {
-            if candidate <= tolerance[index] || candidate >= 1.0 - tolerance[index] {
+        let mut candidates: Vec<f64> = list
+            .iter()
+            .flat_map(|beside| beside.range)
+            .filter(|&cut| cut > tolerance[index] && cut < 1.0 - tolerance[index])
+            .collect();
+        candidates.sort_by(f64::total_cmp);
+        candidates.dedup_by(|next, kept| *next - *kept < tolerance[index]);
+        for candidate in candidates {
+            // A point some other track of the section already cut is a change of this one's too.
+            if near_cut(&cuts[index], candidate, tolerance[index]) {
                 continue;
             }
             let (before, keys_before) =
@@ -336,12 +358,6 @@ pub(super) fn partition_cuts(
                 }
             }
         }
-    }
-    for (index, list) in cuts.iter_mut().enumerate() {
-        let tolerance = tolerance[index];
-        list.retain(|&cut| cut > tolerance && cut < 1.0 - tolerance);
-        list.sort_by(f64::total_cmp);
-        list.dedup_by(|next, kept| *next - *kept < tolerance);
     }
     cuts
 }
