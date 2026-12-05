@@ -324,19 +324,21 @@ fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
     parts
 }
 
-/// The cheapest walk from one of a stop's tracks to one of the next stop's that keeps some track
-/// within the detour bound, every candidate priced alike, each end at its distance from its stop
-/// (off the track, then along it): the stretch between two of the tracks on one edge, which no
+/// The cheapest walk from one of a stop's tracks to one of the next stop's that keeps some running
+/// track within the detour bound, every candidate priced alike, each end at its distance from its
+/// stop (off the track, then along it): the stretch between two of the tracks on one edge, which no
 /// junction interrupts (a search between the edge's ends could only add a reversal at one of
 /// them); the route one search finds from every end of the start tracks to every end of the end
-/// tracks; and, where what that route keeps passes the bound, the route between each pair of
-/// tracks (a 12.04 km route from the nearest tracks refused a leg that a 11.98 km one 40 m away
-/// fitted, on the stops' own line and, held to the nearest track of each line, on the lines
-/// beside; reviews of 2026-12-04 and 2026-12-05). Without a shape, a second route nearly as short
-/// leaves the train only the stretches both run together, and the bound holds what is kept, so a
-/// tail one route alone takes cannot refuse the trunk both share. The stretch on one edge, once
-/// taken before any pricing, walked a siding 200 m off both stops past the line 20 m off, and
-/// where both stops fell on one point walked nothing (review of 2026-12-05).
+/// tracks; and, where that route does not fit, the route between each pair of tracks (a 12.04 km
+/// route from the nearest tracks refused a leg that a 11.98 km one 40 m away fitted, on the stops'
+/// own line and, held to the nearest track of each line, on the lines beside; reviews of
+/// 2026-12-04 and 2026-12-05). Without a shape, a second route nearly as short leaves the train
+/// only the stretches both run together, and the bound holds what is kept, so a tail one route
+/// alone takes cannot refuse the trunk both share. The stretch on one edge, once taken before any
+/// pricing, walked a siding 200 m off both stops past the line 20 m off, and where both stops fell
+/// on one point walked nothing (review of 2026-12-05). What is kept is running track, as a station
+/// pair's is: a stretch on a traversal-only link, which claims no train, fitted and kept the pairs
+/// from being tried, and a route that kept nothing tried no pair (Sol 5 of the sixth reading).
 fn shortest_between(
     network: &Network,
     search: &mut Search,
@@ -356,9 +358,10 @@ fn shortest_between(
     let mut cheapest = None;
     for start in starts {
         for end in ends.iter().filter(|end| end.edge == start.edge) {
-            let kept = (end.fraction - start.fraction).abs() * network.edges[start.edge].length;
+            let along = (end.fraction - start.fraction).abs() * network.edges[start.edge].length;
+            let kept = network.edges[start.edge].running_m(end.fraction - start.fraction);
             let stretch = visit(network, start.edge, start.fraction, end.fraction);
-            let cost = start.distance + end.distance + kept;
+            let cost = start.distance + end.distance + along;
             take(&mut cheapest, (vec![stretch], kept, cost));
         }
     }
@@ -367,7 +370,7 @@ fn shortest_between(
     };
     let refused = route.1 > detour_bound;
     take(&mut cheapest, route);
-    if refused {
+    if cheapest.is_none() {
         for start in starts {
             for end in ends {
                 let pair = (std::slice::from_ref(start), std::slice::from_ref(end));
@@ -480,7 +483,7 @@ fn route_between(
         .collect();
     let kept: f64 = visits
         .iter()
-        .map(|visit| (visit.to - visit.from).abs() * network.edges[visit.edge].length)
+        .map(|visit| network.edges[visit.edge].running_m(visit.to - visit.from))
         .sum();
     Some((visits, kept, cost))
 }
@@ -1112,6 +1115,37 @@ mod tests {
             .map(|visit| net.edges[visit.edge].way)
             .collect();
         assert!(ways.contains(&2) && !ways.contains(&3), "{ways:?}");
+    }
+
+    /// Two stops 400 m apart on one edge of a traversal-only link 5 m off, the line's track 20 m
+    /// off in two edges: the leg runs on the track, where the stretch on the link, which claims
+    /// no train, fitted as the cheapest and the leg emitted nothing (Sol 5 of the sixth reading).
+    #[test]
+    fn a_stretch_on_a_traversal_only_link_keeps_no_track() {
+        let east = |metres: f64| 4.0 + metres / (111_320.0 * 45f64.to_radians().cos());
+        let north = |metres: f64| 45.0 + metres / 110_540.0;
+        let mut net = Network::default();
+        net.nodes = vec![
+            [north(5.0), east(-390.0)],
+            [north(5.0), east(790.0)],
+            [north(20.0), east(-390.0)],
+            [north(20.0), east(200.0)],
+            [north(20.0), east(790.0)],
+        ];
+        push_edge(&mut net, 0, 1, 1, 0);
+        net.edges[0].traversal_only = true;
+        push_edge(&mut net, 2, 3, 2, 0);
+        push_edge(&mut net, 3, 4, 2, 0);
+        push_edge(&mut net, 0, 2, 3, 0);
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let stops = ([45.0, east(0.0)], [45.0, east(400.0)]);
+        let ways: Vec<i64> = walk(&net, &mut search, stops.0, stops.1, &[])
+            .expect("a walk on the track")
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert!(ways.contains(&2) && !ways.contains(&1), "{ways:?}");
     }
 
     /// A double line whose second track has a vertex abreast of the stop: that track is one of

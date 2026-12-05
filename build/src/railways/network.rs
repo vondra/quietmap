@@ -36,6 +36,15 @@ impl Edge {
             0
         }
     }
+    /// The running track a stretch of `span` (a fraction of the edge) keeps: none on a link the
+    /// matcher only traverses, which claims no train (`traversal_only`).
+    pub fn running_m(&self, span: f64) -> f64 {
+        if self.traversal_only {
+            0.0
+        } else {
+            span.abs() * self.length
+        }
+    }
     pub fn midpoint(&self) -> [f64; 2] {
         [
             (self.points[0][0] + self.points[1][0]) / 2.0,

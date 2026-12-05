@@ -201,8 +201,7 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
             // review of 2026-12-05).
             let kept_m: f64 = kept
                 .iter()
-                .filter(|(edge, _)| !network.edges[*edge].traversal_only)
-                .map(|(edge, stretch)| (stretch[1] - stretch[0]) * network.edges[*edge].length)
+                .map(|(edge, stretch)| network.edges[*edge].running_m(stretch[1] - stretch[0]))
                 .sum();
             if kept_m > bound || kept_m <= 0.0 {
                 continue;
