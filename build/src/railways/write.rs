@@ -183,7 +183,15 @@ pub(super) fn expand_rows(
             ends
         })
         .collect();
-    let partition_cuts = super::cross_sections::partition_cuts(&segments, &claim_ends);
+    // The rows no claim reaches at all, which alone take the claims' ends beside them.
+    let unclaimed: Vec<bool> = (0..merged.num_rows())
+        .map(|row| {
+            intervals
+                .get(&(osm_id.value(row), segment_idx.value(row)))
+                .is_none_or(|claims| claims.iter().all(|claim| claim.resolved_section.is_some()))
+        })
+        .collect();
+    let partition_cuts = super::cross_sections::partition_cuts(&segments, &claim_ends, &unclaimed);
     let mut expanded = Vec::new();
     for row in 0..merged.num_rows() {
         let id = osm_id.value(row);

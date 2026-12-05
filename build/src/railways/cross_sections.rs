@@ -286,6 +286,7 @@ fn section_at(
 pub(super) fn partition_cuts(
     segments: &[Option<LineSegment>],
     claim_ends: &[Vec<f64>],
+    unclaimed: &[bool],
 ) -> Vec<Vec<f64>> {
     let besides = besides(segments);
     let physical = physical_tracks(segments);
@@ -345,13 +346,15 @@ pub(super) fn partition_cuts(
             }
         }
     }
-    // A claim's ends, carried to the tracks beside its row: a track of the section that no share
-    // of the passage reached is cut where the train beside it begins and ends, so that its prior
-    // stops there; uncut, a third track beyond the walked one's gate took the prior over its whole
-    // kilometre, beside the train's halves too, 146.7 of 120 trains (Sol 1 of the review of
-    // 2026-12-05). One step suffices: the walked track's twins carry the claim themselves.
+    // A claim's ends, carried to the tracks beside its row that no claim reaches: such a track of
+    // the section is cut where the train beside it begins and ends, so that its prior stops there;
+    // uncut, a third track beyond the walked one's gate took the prior over its whole kilometre,
+    // beside the train's halves too, 146.7 of 120 trains (Sol 1 of the review of 2026-12-05). One
+    // step suffices: the walked track's twins carry the claim themselves. A claimed track is cut
+    // by its own claims: carried to every track beside, the ends multiplied the rows of Paris's
+    // 259:176 (483,269 already) until its finalization took 47 GB.
     for (index, list) in besides.iter().enumerate() {
-        for beside in list {
+        for beside in list.iter().filter(|beside| unclaimed[beside.other]) {
             for &end in &claim_ends[index] {
                 if beside.range[0] < end && end < beside.range[1] {
                     add(&mut cuts, beside.other, foot_fraction(beside.map, end));
