@@ -369,3 +369,36 @@ fn a_track_crossing_the_line_without_a_junction_keeps_its_prior() {
         "{rows:?}"
     );
 }
+
+/// Four tracks of one line 40 m apart, the outer two beginning 300 m and 300.2 m in: the rows are
+/// the same in either order of the input, where the cut a row first made at either beginning was
+/// kept and the other, within the 0.5 m tolerance, dropped (Sol 10 of the review of 2026-12-05).
+#[test]
+fn cuts_within_the_tolerance_are_kept_whatever_the_row_order() {
+    let east = |metres: f64| 0.100 + metres / 111_320.0;
+    let tracks: Vec<Track> = [(-40.0, 300.0), (0.0, 0.0), (40.0, 0.0), (80.0, 300.2)]
+        .into_iter()
+        .enumerate()
+        .map(|(track, (offset, west))| straight(track as i64 + 1, offset, east(west), east(1000.0)))
+        .collect();
+    let sorted = |rows: Vec<Row>| {
+        let mut rows: Vec<(i64, i64, i64)> = rows
+            .into_iter()
+            .map(|(way, west, east, _)| {
+                (
+                    way,
+                    (west * 1e9).round() as i64,
+                    (east * 1e9).round() as i64,
+                )
+            })
+            .collect();
+        rows.sort_unstable();
+        rows
+    };
+    let tags = [("R", "", 0); 4];
+    let reversed: Vec<Track> = tracks.iter().rev().cloned().collect();
+    assert_eq!(
+        sorted(expand(&tracks, &tags, &HashMap::new())),
+        sorted(expand(&reversed, &tags, &HashMap::new()))
+    );
+}

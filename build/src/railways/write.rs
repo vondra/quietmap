@@ -138,10 +138,15 @@ pub(super) fn expand_rows(
         })
         .collect();
     // Each running piece is cut where the set of its line's tracks abreast changes, so that a
-    // cross-section's tracks count one set (`cross_sections`).
+    // cross-section's tracks count one set (`cross_sections`). The pieces are taken in the order
+    // of their OSM keys, so that of two cuts within the tolerance of each other the one kept does
+    // not depend on the order of the rows (Sol 10 of the review of 2026-12-05).
+    let mut order: Vec<usize> = (0..merged.num_rows()).collect();
+    order.sort_by_key(|&row| (osm_id.value(row), segment_idx.value(row)));
     let plane = super::parallel_geometry::square_plane(square);
-    let segments: Vec<Option<LineSegment>> = (0..merged.num_rows())
-        .map(|row| {
+    let segments: Vec<Option<LineSegment>> = order
+        .iter()
+        .map(|&row| {
             let ends = [
                 plane(start_gx.value(row), start_gy.value(row)),
                 plane(end_gx.value(row), end_gy.value(row)),
@@ -158,8 +163,9 @@ pub(super) fn expand_rows(
             })
         })
         .collect();
-    let claims: Vec<(Option<&super::topology::Piece>, &[Interval])> = (0..merged.num_rows())
-        .map(|row| {
+    let claims: Vec<(Option<&super::topology::Piece>, &[Interval])> = order
+        .iter()
+        .map(|&row| {
             let key = (osm_id.value(row), segment_idx.value(row));
             (
                 pieces.get(&key),
@@ -169,7 +175,13 @@ pub(super) fn expand_rows(
         .collect();
     let claim_ends = super::claim_ends::claim_ends(&segments, &claims);
     drop(claims);
-    let partition_cuts = super::cross_sections::partition_cuts(&segments, &claim_ends);
+    let mut partition_cuts = vec![Vec::new(); merged.num_rows()];
+    for (cuts, &row) in super::cross_sections::partition_cuts(&segments, &claim_ends)
+        .into_iter()
+        .zip(&order)
+    {
+        partition_cuts[row] = cuts;
+    }
     let mut expanded = Vec::new();
     for row in 0..merged.num_rows() {
         let id = osm_id.value(row);
