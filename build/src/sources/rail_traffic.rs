@@ -163,10 +163,13 @@ pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Tr
             && traffic_modes[median] != 1
             && GUESSED_TRAIN_SOURCES.contains(&median_trains.source[1])
         {
+            // A row's own share (a station pair's, a section's division) is no donor: given to the
+            // run's other rows it spread a share the partition had placed (Sol 5 of the review of
+            // 2026-12-05).
             let mut eligible: Vec<usize> = members
                 .iter()
                 .copied()
-                .filter(|&index| takes_freight[index])
+                .filter(|&index| takes_freight[index] && !shared_freight[index])
                 .collect();
             (!eligible.is_empty()).then(|| {
                 let freight_median = length_weighted_median(
