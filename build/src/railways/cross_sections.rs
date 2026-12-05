@@ -8,6 +8,9 @@ use std::collections::{HashMap, VecDeque};
 /// Cuts closer together than this along a track are one.
 const CUT_TOLERANCE_M: f64 = 0.5;
 
+/// A physical track and whether it runs along a reference segment there (`OrientedTracks`).
+type TrackKey = (usize, bool);
+
 /// A running track's straight segment in metres and the tags that tell its line.
 pub(super) struct LineSegment<'a> {
     pub ends: [[f64; 2]; 2],
@@ -203,9 +206,9 @@ fn section_at(
     physical: &[(usize, bool)],
     index: usize,
     fraction: f64,
-) -> (Vec<usize>, Vec<(usize, bool)>) {
+) -> (Vec<(usize, f64)>, Vec<TrackKey>) {
     let Some(own) = segments[index].as_ref() else {
-        return (vec![index], Vec::new());
+        return (vec![(index, fraction)], Vec::new());
     };
     let direction = |segment: &LineSegment| {
         let [a, b] = segment.ends;
@@ -220,7 +223,7 @@ fn section_at(
             (along[0] * heading[0] + along[1] * heading[1] >= 0.0) != flipped,
         )
     };
-    let mut members = vec![index];
+    let mut members = vec![(index, fraction)];
     let mut seen = vec![track(index)];
     let mut queue = VecDeque::from([(index, fraction)]);
     while let Some((at, fraction)) = queue.pop_front() {
@@ -231,20 +234,21 @@ fn section_at(
             let key = track(beside.other);
             if !seen.contains(&key) {
                 seen.push(key);
-                members.push(beside.other);
-                queue.push_back((beside.other, foot_fraction(beside.map, fraction)));
+                let foot = foot_fraction(beside.map, fraction);
+                members.push((beside.other, foot));
+                queue.push_back((beside.other, foot));
             }
         }
     }
-    members[1..].sort_unstable();
+    members[1..].sort_unstable_by_key(|member| member.0);
     seen.sort_unstable();
     (members, seen)
 }
 
-/// The fractions of each segment where the set of its line's physical tracks abreast changes:
-/// where a track beside it, or beside a track beside it, begins or ends. The candidates, the ends
-/// of every stretch beside a segment carried from track to track until none is new, are kept only
-/// where the set differs on their two sides, so a twin's way split or a cut adds no row.
+/// The fractions of each segment where the set of its line's physical tracks abreast changes,
+/// where a track beside it, or beside a track beside it, begins or ends (an end of a stretch beside
+/// a segment whose two sides differ, cutting the whole section there), so a twin's way split or a
+/// cut adds no row; and where a claim beside it begins or ends.
 pub(super) fn partition_cuts(
     segments: &[Option<LineSegment>],
     claim_ends: &[Vec<f64>],
@@ -271,40 +275,27 @@ pub(super) fn partition_cuts(
         cuts[at].push(cut);
         true
     };
+    // Where the set of a segment's tracks abreast changes: at an end of a stretch beside it whose
+    // two sides reach different physical tracks. Such a point cuts every track the section reaches
+    // on either side, at its own fraction, at once: carried from track to track in rounds the cuts
+    // took a number of rounds that depended on the order of the rows (Sol 7 of the review of
+    // 2026-12-05), and carried until none was new they flooded a station's web of tracks.
     for (index, list) in besides.iter().enumerate() {
-        for beside in list {
-            for cut in beside.range {
-                add(&mut cuts, index, cut);
+        let half = 0.5 * tolerance[index];
+        for candidate in list.iter().flat_map(|beside| beside.range) {
+            if candidate <= tolerance[index] || candidate >= 1.0 - tolerance[index] {
+                continue;
             }
-        }
-    }
-    // Carried until none is new, however long the chain of tracks abreast: a fixed number of
-    // rounds left a cut short of the far tracks in one order of the rows and not in another
-    // (review of 2026-12-05). No chain is longer than the square's segments.
-    for _ in 0..segments.len().max(1) {
-        let mut added = false;
-        for (index, list) in besides.iter().enumerate() {
-            for beside in list {
-                let carried: Vec<f64> = cuts[index]
-                    .iter()
-                    .filter(|&&cut| beside.range[0] < cut && cut < beside.range[1])
-                    .map(|&cut| foot_fraction(beside.map, cut))
-                    .collect();
-                for cut in carried {
-                    added |= add(&mut cuts, beside.other, cut);
+            let (before, keys_before) =
+                section_at(segments, &besides, &physical, index, candidate - half);
+            let (after, keys_after) =
+                section_at(segments, &besides, &physical, index, candidate + half);
+            if keys_before != keys_after {
+                for (member, fraction) in before.into_iter().chain(after) {
+                    add(&mut cuts, member, fraction);
                 }
             }
         }
-        if !added {
-            break;
-        }
-    }
-    for (index, list) in cuts.iter_mut().enumerate() {
-        let half = 0.5 * tolerance[index];
-        list.retain(|&cut| {
-            section_at(segments, &besides, &physical, index, cut - half).1
-                != section_at(segments, &besides, &physical, index, cut + half).1
-        });
     }
     // A claim's ends, carried to the tracks beside its row: a track of the section that no share
     // of the passage reached is cut where the train beside it begins and ends, so that its prior
@@ -411,6 +402,12 @@ pub(super) fn cross_sections(segments: &[Option<LineSegment>]) -> Vec<Vec<usize>
     let besides = besides(segments);
     let physical = physical_tracks(segments);
     (0..segments.len())
-        .map(|index| section_at(segments, &besides, &physical, index, 0.5).0)
+        .map(|index| {
+            section_at(segments, &besides, &physical, index, 0.5)
+                .0
+                .into_iter()
+                .map(|(member, _)| member)
+                .collect()
+        })
         .collect()
 }
