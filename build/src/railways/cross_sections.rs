@@ -7,6 +7,10 @@ use std::collections::{HashMap, VecDeque};
 
 /// Cuts closer together than this along a track are one.
 const CUT_TOLERANCE_M: f64 = 0.5;
+/// A cross-section reaches tracks within twice the widest gate of its point: chained beside each
+/// other either way, a station's bundles of tracks joined into sections of hundreds of tracks,
+/// France's batch took 40 to 64 GB, and its densest squares stalled (review of 2026-12-05).
+const SECTION_REACH_M: f64 = 100.0;
 
 /// A physical track and whether it runs along a reference segment there (`OrientedTracks`).
 type TrackKey = (usize, bool);
@@ -240,6 +244,14 @@ fn section_at(
             (along[0] * heading[0] + along[1] * heading[1] >= 0.0) != flipped,
         )
     };
+    let point_at = |at: usize, fraction: f64| {
+        let [a, b] = segments[at].as_ref().unwrap().ends;
+        [
+            a[0] + fraction * (b[0] - a[0]),
+            a[1] + fraction * (b[1] - a[1]),
+        ]
+    };
+    let origin = point_at(index, fraction);
     let mut members = vec![(index, fraction)];
     let mut seen = vec![track(index)];
     let mut queue = VecDeque::from([(index, fraction)]);
@@ -249,12 +261,17 @@ fn section_at(
                 continue;
             }
             let key = track(beside.other);
-            if !seen.contains(&key) {
-                seen.push(key);
-                let foot = foot_fraction(beside.map, fraction);
-                members.push((beside.other, foot));
-                queue.push_back((beside.other, foot));
+            if seen.contains(&key) {
+                continue;
             }
+            let foot = foot_fraction(beside.map, fraction);
+            let point = point_at(beside.other, foot);
+            if (point[0] - origin[0]).hypot(point[1] - origin[1]) > SECTION_REACH_M {
+                continue;
+            }
+            seen.push(key);
+            members.push((beside.other, foot));
+            queue.push_back((beside.other, foot));
         }
     }
     members[1..].sort_unstable_by_key(|member| member.0);

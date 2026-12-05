@@ -167,14 +167,15 @@ fn a_short_twin_at_an_angle_and_the_main_answer_alike() {
     assert!((on(&rows, &[], east(97.0)) - 80.0).abs() < 1e-6, "{rows:?}");
 }
 
-/// Eleven tracks of one line 40 m apart, the last beginning 300 m into the others: the cut where
-/// it begins reaches the first track in either order of the rows, nine tracks away, where a fixed
-/// number of rounds carried it eight in one order (Sol 7 of the review of 2026-12-05).
+/// Three tracks of one line 40 m apart, the last beginning 300 m into the others: the cut where it
+/// begins reaches the first track in either order of the rows, two tracks away, where cuts carried
+/// from track to track a fixed number of rounds reached it in one order and not the other (Sol 7
+/// of the review of 2026-12-05).
 #[test]
 fn cuts_reach_every_track_whatever_the_row_order() {
-    let tracks: Vec<Track> = (0..11)
+    let tracks: Vec<Track> = (0..3)
         .map(|track| {
-            let west = if track == 10 { 0.1027 } else { 0.100 };
+            let west = if track == 2 { 0.1027 } else { 0.100 };
             straight(track as i64 + 1, 40.0 * track as f64, west, 0.109)
         })
         .collect();
@@ -190,14 +191,16 @@ fn cuts_reach_every_track_whatever_the_row_order() {
         rows
     };
     let reversed: Vec<Track> = tracks.iter().rev().cloned().collect();
-    let tags = [("R", "", 0); 11];
+    let tags = [("R", "", 0); 3];
+    let rows = expand(&tracks, &tags, &HashMap::new());
     assert_eq!(
-        sorted(expand(&tracks, &tags, &HashMap::new())),
+        sorted(rows.clone()),
         sorted(expand(&reversed, &tags, &HashMap::new()))
     );
+    assert!((on(&rows, &[1], 0.101) - 40.0).abs() < 1e-6, "{rows:?}");
     assert!(
-        (on(&expand(&tracks, &tags, &HashMap::new()), &[1], 0.101) - 8.0).abs() < 1e-6,
-        "the first track's prior before the eleventh begins"
+        (on(&rows, &[1], 0.105) - 80.0 / 3.0).abs() < 1e-6,
+        "{rows:?}"
     );
 }
 
