@@ -1,5 +1,6 @@
 //! Match normalized rail movements to original topology, then finalize traffic and crossing approaches.
 mod alignment;
+mod claim_ends;
 pub(crate) mod config;
 mod corridor;
 mod corridor_runs;

@@ -1,16 +1,13 @@
 //! A square's cross-sections: the running tracks of one line abreast at each point, by the corridor
 //! partition's gates and correspondence (`parallel_geometry::beside_m`), closed over tracks abreast
-//! of each other and cut wherever their set changes, so every track of a cross-section counts the
-//! same set and a line's count shared over it sums to the line's count.
+//! of each other and cut wherever their set changes or a claim on one of them ends, so every track
+//! of a cross-section counts the same set and a line's count shared over it sums to the line's
+//! count; and the same line's turnouts beside them, cut where they leave the line's gate.
 use super::parallel_geometry::{LineTags, beside_m, foot_fraction, line_gate};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Cuts closer together than this along a track are one.
 const CUT_TOLERANCE_M: f64 = 0.5;
-/// A cross-section reaches tracks within twice the widest gate of its point: chained beside each
-/// other either way, a station's bundles of tracks joined into sections of hundreds of tracks,
-/// France's batch took 40 to 64 GB, and its densest squares stalled (review of 2026-12-05).
-const SECTION_REACH_M: f64 = 100.0;
 
 /// A physical track and whether it runs along a reference segment there (`OrientedTracks`).
 type TrackKey = (usize, bool);
@@ -92,72 +89,69 @@ impl SegmentCells {
     }
 }
 
-/// For each segment, the segments beside it within their line's gate, in index order.
-fn besides(segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
-    let cells = SegmentCells::new(segments);
-    (0..segments.len())
-        .map(|index| {
-            let Some(segment) = segments[index].as_ref() else {
-                return Vec::new();
-            };
-            cells
-                .near(segments, index)
-                .into_iter()
-                .filter_map(|other| {
-                    let beside = segments[other].as_ref()?;
-                    let gate = line_gate(segment.tags, beside.tags)?;
-                    abreast_either_way(segment.ends, beside.ends, gate).map(|(range, map)| Beside {
-                        other,
-                        range,
-                        map,
-                    })
-                })
-                .collect()
-        })
-        .collect()
-}
-
-/// The steep same-line neighbours of a square's segments, asked one segment at a time and never
-/// listed: listed for every row of Paris's 259:176 (508,721 rows), the pairs at its junctions
-/// took France's finalization past 47 GB (review of 2026-12-05).
-pub(super) struct SteepPairs<'s, 'a> {
-    segments: &'s [Option<LineSegment<'a>>],
-    physical: Vec<(usize, bool)>,
+/// A square's segments indexed once for its cuts, its cross-sections and its turnouts: their
+/// cells, the physical track each is part of (`physical_tracks`), and the pairs of physical tracks
+/// meeting at a junction.
+struct SquareTracks {
     cells: SegmentCells,
+    physical: Vec<(usize, bool)>,
+    junctions: HashSet<(usize, usize)>,
 }
 
-impl<'s, 'a> SteepPairs<'s, 'a> {
-    pub(super) fn new(segments: &'s [Option<LineSegment<'a>>]) -> Self {
+impl SquareTracks {
+    fn new(segments: &[Option<LineSegment>]) -> Self {
+        let (physical, junctions) = physical_tracks(segments);
         Self {
-            segments,
-            physical: physical_tracks(segments),
             cells: SegmentCells::new(segments),
+            physical,
+            junctions,
         }
     }
 
-    /// Whether a segment of `index`'s line on another physical track, coming within the line's
-    /// lateral gate of it while turning off it more steeply than its heading gate (`index` a
-    /// turnout, a crossover or a connecting curve beside it, not one of its running tracks), is
-    /// one `accept` takes.
-    pub(super) fn any(&self, index: usize, accept: impl Fn(usize) -> bool) -> bool {
-        let Some(segment) = self.segments[index].as_ref() else {
-            return false;
-        };
-        self.cells
-            .near(self.segments, index)
-            .into_iter()
-            .any(|other| {
-                let Some(beside) = self.segments[other].as_ref() else {
-                    return false;
+    /// For each segment, the segments beside it within their line's gate, in index order.
+    fn besides(&self, segments: &[Option<LineSegment>]) -> Vec<Vec<Beside>> {
+        (0..segments.len())
+            .map(|index| {
+                let Some(segment) = segments[index].as_ref() else {
+                    return Vec::new();
                 };
-                let Some((lateral, heading)) = line_gate(segment.tags, beside.tags) else {
-                    return false;
-                };
-                self.physical[other].0 != self.physical[index].0
-                    && crossing_angle_deg(segment.ends, beside.ends) >= heading
-                    && segment_distance_m(segment.ends, beside.ends) <= lateral
-                    && accept(other)
+                self.cells
+                    .near(segments, index)
+                    .into_iter()
+                    .filter_map(|other| {
+                        let beside = segments[other].as_ref()?;
+                        let gate = line_gate(segment.tags, beside.tags)?;
+                        abreast_either_way(segment.ends, beside.ends, gate)
+                            .map(|(range, map)| Beside { other, range, map })
+                    })
+                    .collect()
             })
+            .collect()
+    }
+
+    /// The segments of `index`'s line near it, each with the line's lateral gate, on another
+    /// physical track that meets its own at a junction and turning off it more steeply than the
+    /// line's heading gate: a turnout, a crossover or a connecting curve and the track it leaves.
+    /// A track of the line crossing it with no junction between them is neither (Sol 4 of the
+    /// review of 2026-12-05).
+    fn steep(&self, segments: &[Option<LineSegment>], index: usize) -> Vec<(usize, f64)> {
+        let Some(segment) = segments[index].as_ref() else {
+            return Vec::new();
+        };
+        let own = self.physical[index].0;
+        self.cells
+            .near(segments, index)
+            .into_iter()
+            .filter_map(|other| {
+                let beside = segments[other].as_ref()?;
+                let (lateral, heading) = line_gate(segment.tags, beside.tags)?;
+                let root = self.physical[other].0;
+                (root != own
+                    && self.junctions.contains(&(own.min(root), own.max(root)))
+                    && crossing_angle_deg(segment.ends, beside.ends) >= heading)
+                    .then_some((other, lateral))
+            })
+            .collect()
     }
 }
 
@@ -172,35 +166,59 @@ fn crossing_angle_deg(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> f64 {
     cross.abs().atan2(dot.abs()).to_degrees()
 }
 
-/// The least distance between two segments in metres: none where they cross, else the nearest of
-/// their ends to the other.
-fn segment_distance_m(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> f64 {
-    let side = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
-        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
-    };
-    let crosses = side(a[0], a[1], b[0]) * side(a[0], a[1], b[1]) < 0.0
-        && side(b[0], b[1], a[0]) * side(b[0], b[1], a[1]) < 0.0;
-    if crosses {
-        return 0.0;
-    }
-    let to_segment = |p: [f64; 2], [s, t]: [[f64; 2]; 2]| {
-        let (dx, dy) = (t[0] - s[0], t[1] - s[1]);
-        let squared = dx * dx + dy * dy;
-        let fraction = if squared > 0.0 {
-            (((p[0] - s[0]) * dx + (p[1] - s[1]) * dy) / squared).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        (p[0] - s[0] - fraction * dx).hypot(p[1] - s[1] - fraction * dy)
-    };
+/// The point at `fraction` of a segment.
+fn point_at([a, b]: [[f64; 2]; 2], fraction: f64) -> [f64; 2] {
     [
-        to_segment(a[0], b),
-        to_segment(a[1], b),
-        to_segment(b[0], a),
-        to_segment(b[1], a),
+        a[0] + fraction * (b[0] - a[0]),
+        a[1] + fraction * (b[1] - a[1]),
     ]
-    .into_iter()
-    .fold(f64::INFINITY, f64::min)
+}
+
+/// The distance in metres from a point to a segment.
+fn distance_to_segment_m(point: [f64; 2], [s, t]: [[f64; 2]; 2]) -> f64 {
+    let (dx, dy) = (t[0] - s[0], t[1] - s[1]);
+    let squared = dx * dx + dy * dy;
+    let fraction = if squared > 0.0 {
+        (((point[0] - s[0]) * dx + (point[1] - s[1]) * dy) / squared).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (point[0] - s[0] - fraction * dx).hypot(point[1] - s[1] - fraction * dy)
+}
+
+/// The stretch of `segment` within `reach` metres of `other`, fractions of `segment`: the distance
+/// from a point moving along a line to a segment is convex, so the stretch is one interval, its
+/// nearest point found by thirds and its ends by halving.
+fn stretch_within(segment: [[f64; 2]; 2], other: [[f64; 2]; 2], reach: f64) -> Option<[f64; 2]> {
+    let distance = |fraction: f64| distance_to_segment_m(point_at(segment, fraction), other);
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..80 {
+        let (a, b) = (low + (high - low) / 3.0, high - (high - low) / 3.0);
+        if distance(a) <= distance(b) {
+            high = b;
+        } else {
+            low = a;
+        }
+    }
+    let nearest = 0.5 * (low + high);
+    if distance(nearest) > reach {
+        return None;
+    }
+    let edge = |mut inside: f64, mut outside: f64| {
+        if distance(outside) <= reach {
+            return outside;
+        }
+        for _ in 0..60 {
+            let middle = 0.5 * (inside + outside);
+            if distance(middle) <= reach {
+                inside = middle;
+            } else {
+                outside = middle;
+            }
+        }
+        inside
+    };
+    Some([edge(nearest, 0.0), edge(nearest, 1.0)])
 }
 
 /// Where `other` runs beside `track` by the feet of either on the other: the stretch of `track`
@@ -234,7 +252,9 @@ pub(super) fn abreast_either_way(
 /// The tracks of `index`'s cross-section at `fraction` of it: itself and every track reached from
 /// it through tracks abreast of each other, one segment a physical track (`physical_tracks`, each
 /// way along the segment, so a hairpin's two arms count twice), each found at the point `fraction`
-/// maps to; the segments, and the physical tracks with their way along `index`.
+/// maps to; the segments, and the physical tracks with their way along `index`. Bounded by a
+/// distance from the point asked, the tracks of one section counted different sets, an 80-train
+/// prior over four tracks 40 m apart 93.3 trains (Sol 1 of the review of 2026-12-05).
 fn section_at(
     segments: &[Option<LineSegment>],
     besides: &[Vec<Beside>],
@@ -258,14 +278,6 @@ fn section_at(
             (along[0] * heading[0] + along[1] * heading[1] >= 0.0) != flipped,
         )
     };
-    let point_at = |at: usize, fraction: f64| {
-        let [a, b] = segments[at].as_ref().unwrap().ends;
-        [
-            a[0] + fraction * (b[0] - a[0]),
-            a[1] + fraction * (b[1] - a[1]),
-        ]
-    };
-    let origin = point_at(index, fraction);
     let mut members = vec![(index, fraction)];
     let mut seen = vec![track(index)];
     let mut queue = VecDeque::from([(index, fraction)]);
@@ -279,10 +291,6 @@ fn section_at(
                 continue;
             }
             let foot = foot_fraction(beside.map, fraction);
-            let point = point_at(beside.other, foot);
-            if (point[0] - origin[0]).hypot(point[1] - origin[1]) > SECTION_REACH_M {
-                continue;
-            }
             seen.push(key);
             members.push((beside.other, foot));
             queue.push_back((beside.other, foot));
@@ -293,17 +301,19 @@ fn section_at(
     (members, seen)
 }
 
-/// The fractions of each segment where the set of its line's physical tracks abreast changes,
-/// where a track beside it, or beside a track beside it, begins or ends (an end of a stretch beside
-/// a segment whose two sides differ, cutting the whole section there), so a twin's way split or a
-/// cut adds no row; and where a claim beside it begins or ends.
+/// The fractions of each segment where its cross-section changes, each cutting every track of the
+/// section there at once: where the set of its line's physical tracks abreast changes (an end of a
+/// stretch beside a segment whose two sides differ), so a twin's way split or a cut adds no row;
+/// and where a claim on it ends (`claim_ends`, fractions of each segment, its ends included), so
+/// every track of the section beside the train stops its prior where the train stops. And where
+/// a turnout leaves its line's lateral gate beside the track it leaves (`SquareTracks::steep`).
 pub(super) fn partition_cuts(
     segments: &[Option<LineSegment>],
     claim_ends: &[Vec<f64>],
-    unclaimed: &[bool],
 ) -> Vec<Vec<f64>> {
-    let besides = besides(segments);
-    let physical = physical_tracks(segments);
+    let tracks = SquareTracks::new(segments);
+    let besides = tracks.besides(segments);
+    let physical = &tracks.physical;
     let tolerance: Vec<f64> = segments
         .iter()
         .map(|segment| {
@@ -330,29 +340,44 @@ pub(super) fn partition_cuts(
         let position = cuts[at].partition_point(|old| *old < cut);
         cuts[at].insert(position, cut);
     };
-    // Where the set of a segment's tracks abreast changes: at an end of a stretch beside it whose
-    // two sides reach different physical tracks. Such a point cuts every track the section reaches
-    // on either side, at its own fraction, at once: carried from track to track in rounds the cuts
-    // took a number of rounds that depended on the order of the rows (Sol 7 of the review of
-    // 2026-12-05), and carried until none was new they flooded a station's web of tracks.
+    // Such a point cuts every track the section reaches, on either side of a change, at its own
+    // fraction, at once: carried from track to track in rounds the cuts took a number of rounds
+    // that depended on the order of the rows (Sol 7 of the review of 2026-12-05), and a claim's
+    // ends carried one step beside it missed a fourth track, a third with a claim elsewhere and
+    // the ends at a piece's (the prior beside the train; Sol 2, Grok 1 of the review of
+    // 2026-12-05).
     for (index, list) in besides.iter().enumerate() {
         let half = 0.5 * tolerance[index];
-        let mut candidates: Vec<f64> = list
+        let inside = |cut: &f64| *cut > tolerance[index] && *cut < 1.0 - tolerance[index];
+        let mut candidates: Vec<(f64, bool)> = list
             .iter()
             .flat_map(|beside| beside.range)
-            .filter(|&cut| cut > tolerance[index] && cut < 1.0 - tolerance[index])
+            .filter(inside)
+            .map(|cut| (cut, false))
+            .chain(claim_ends[index].iter().map(|&end| (end, true)))
             .collect();
-        candidates.sort_by(f64::total_cmp);
-        candidates.dedup_by(|next, kept| *next - *kept < tolerance[index]);
-        for candidate in candidates {
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        candidates.dedup_by(|next, kept| {
+            let one = next.0 - kept.0 < tolerance[index];
+            kept.1 |= one && next.1;
+            one
+        });
+        for (candidate, claim_end) in candidates {
             // A point some other track of the section already cut is a change of this one's too.
             if near_cut(&cuts[index], candidate, tolerance[index]) {
                 continue;
             }
+            if claim_end {
+                let (members, _) = section_at(segments, &besides, physical, index, candidate);
+                for (member, fraction) in members {
+                    add(&mut cuts, member, fraction);
+                }
+                continue;
+            }
             let (before, keys_before) =
-                section_at(segments, &besides, &physical, index, candidate - half);
+                section_at(segments, &besides, physical, index, candidate - half);
             let (after, keys_after) =
-                section_at(segments, &besides, &physical, index, candidate + half);
+                section_at(segments, &besides, physical, index, candidate + half);
             if keys_before != keys_after {
                 for (member, fraction) in before.into_iter().chain(after) {
                     add(&mut cuts, member, fraction);
@@ -360,18 +385,18 @@ pub(super) fn partition_cuts(
             }
         }
     }
-    // A claim's ends, carried to the tracks beside its row that no claim reaches: such a track of
-    // the section is cut where the train beside it begins and ends, so that its prior stops there;
-    // uncut, a third track beyond the walked one's gate took the prior over its whole kilometre,
-    // beside the train's halves too, 146.7 of 120 trains (Sol 1 of the review of 2026-12-05). One
-    // step suffices: the walked track's twins carry the claim themselves. A claimed track is cut
-    // by its own claims: carried to every track beside, the ends multiplied the rows of Paris's
-    // 259:176 (483,269 already) until its finalization took 47 GB.
-    for (index, list) in besides.iter().enumerate() {
-        for beside in list.iter().filter(|beside| unclaimed[beside.other]) {
-            for &end in &claim_ends[index] {
-                if beside.range[0] < end && end < beside.range[1] {
-                    add(&mut cuts, beside.other, foot_fraction(beside.map, end));
+    // A turnout's stretch beside the track it leaves ends where it leaves the line's lateral gate:
+    // beyond, it is a track of its own and keeps its line's prior, where the whole of a 2 km
+    // branch leaving a timetabled line at 25 degrees took none (Grok 2, Sol 4 of the review of
+    // 2026-12-05).
+    for index in 0..segments.len() {
+        for (other, lateral) in tracks.steep(segments, index) {
+            let ends = |at: usize| segments[at].as_ref().map(|segment| segment.ends);
+            if let (Some(segment), Some(beside)) = (ends(index), ends(other))
+                && let Some(stretch) = stretch_within(segment, beside, lateral)
+            {
+                for cut in stretch {
+                    add(&mut cuts, index, cut);
                 }
             }
         }
@@ -436,8 +461,10 @@ impl OrientedTracks {
 
 /// Which physical track each segment is part of, and its way along it (`OrientedTracks`):
 /// segments meeting at an end no third segment meets continue one track (a way split, a cut),
-/// segments at a switch are tracks of their own.
-fn physical_tracks(segments: &[Option<LineSegment>]) -> Vec<(usize, bool)> {
+/// segments at a switch are tracks of their own; and the pairs of tracks meeting at a switch.
+fn physical_tracks(
+    segments: &[Option<LineSegment>],
+) -> (Vec<(usize, bool)>, HashSet<(usize, usize)>) {
     let mut ends: HashMap<[u64; 2], Vec<(usize, usize)>> = HashMap::new();
     for (index, segment) in segments.iter().enumerate() {
         if let Some(segment) = segment {
@@ -456,20 +483,56 @@ fn physical_tracks(segments: &[Option<LineSegment>]) -> Vec<(usize, bool)> {
             tracks.join(a, b, end_a == end_b);
         }
     }
-    tracks.all()
+    let physical = tracks.all();
+    let mut junctions = HashSet::new();
+    for meeting in ends.values().filter(|meeting| meeting.len() > 2) {
+        for (position, &(a, _)) in meeting.iter().enumerate() {
+            for &(b, _) in &meeting[position + 1..] {
+                let (a, b) = (physical[a].0, physical[b].0);
+                if a != b {
+                    junctions.insert((a.min(b), a.max(b)));
+                }
+            }
+        }
+    }
+    (physical, junctions)
 }
 
-/// Each segment's cross-section at its middle (`section_at`).
-pub(super) fn cross_sections(segments: &[Option<LineSegment>]) -> Vec<Vec<usize>> {
-    let besides = besides(segments);
-    let physical = physical_tracks(segments);
-    (0..segments.len())
+/// Each segment's cross-section at its middle (`section_at`), and the turnouts: each segment
+/// whose middle lies within the lateral gate of a steep neighbour (`SquareTracks::steep`), with
+/// that neighbour.
+pub(super) fn cross_sections(
+    segments: &[Option<LineSegment>],
+) -> (Vec<Vec<usize>>, Vec<(usize, usize)>) {
+    let tracks = SquareTracks::new(segments);
+    let besides = tracks.besides(segments);
+    let sections = (0..segments.len())
         .map(|index| {
-            section_at(segments, &besides, &physical, index, 0.5)
+            section_at(segments, &besides, &tracks.physical, index, 0.5)
                 .0
                 .into_iter()
                 .map(|(member, _)| member)
                 .collect()
         })
-        .collect()
+        .collect();
+    drop(besides);
+    let turnouts = (0..segments.len())
+        .flat_map(|index| {
+            let Some(segment) = segments[index].as_ref() else {
+                return Vec::new();
+            };
+            let middle = point_at(segment.ends, 0.5);
+            tracks
+                .steep(segments, index)
+                .into_iter()
+                .filter(|&(other, lateral)| {
+                    segments[other]
+                        .as_ref()
+                        .is_some_and(|beside| distance_to_segment_m(middle, beside.ends) <= lateral)
+                })
+                .map(|(other, _)| (index, other))
+                .collect()
+        })
+        .collect();
+    (sections, turnouts)
 }

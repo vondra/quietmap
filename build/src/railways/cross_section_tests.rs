@@ -232,3 +232,140 @@ fn a_steep_turnout_of_a_timetabled_line_takes_no_prior() {
         "{rows:?}"
     );
 }
+
+/// Four tracks of one line 40 m apart without a timetable: each point carries the line's prior of
+/// 80 once, a quarter a track, where sections bounded to 100 m of their points held three tracks
+/// at the outer tracks and four at the inner, 93.3 trains (Sol 1 of the review of 2026-12-05).
+#[test]
+fn four_tracks_of_a_line_carry_its_prior_once() {
+    let tracks: Vec<Track> = (0..4)
+        .map(|track| straight(track as i64 + 1, 40.0 * track as f64, 0.100, 0.109))
+        .collect();
+    let rows = expand(&tracks, &[("R", "", 0); 4], &HashMap::new());
+    assert!((on(&rows, &[], 0.104) - 80.0).abs() < 1e-6, "{rows:?}");
+    assert!((on(&rows, &[1], 0.104) - 20.0).abs() < 1e-6, "{rows:?}");
+}
+
+/// One passenger train a day over the first `to_m` of the first pieces of the first two tracks,
+/// half on each, as the corridor partition shares it.
+fn half_and_half(to_m: [f64; 2]) -> HashMap<(i64, i16), Vec<Interval>> {
+    HashMap::from([
+        ((1, 0), vec![claim(1, 0, 0.0, to_m[0], 0.5)]),
+        ((2, 0), vec![claim(2, 0, 0.0, to_m[1], 0.5)]),
+    ])
+}
+
+/// The train over the first 400 m of the first two of four tracks of a line 40 m apart: the other
+/// two take no prior beside it, and the rest of the line keeps its prior of 80, where a claim's
+/// ends carried one track beside missed the fourth, which took a third of the prior over its whole
+/// kilometre, beside the train too (Grok 1, Sol 2 of the review of 2026-12-05). Likewise four
+/// tracks 10 m apart without a line number.
+#[test]
+fn a_fourth_track_takes_no_prior_beside_the_train() {
+    for (spacing, tags) in [(40.0, ("R", "", 0)), (10.0, ("", "", 0))] {
+        let tracks: Vec<Track> = (0..4)
+            .map(|track| straight(track as i64 + 1, spacing * track as f64, 0.100, 0.109))
+            .collect();
+        let rows = expand(&tracks, &[tags; 4], &half_and_half([400.0; 2]));
+        assert!((on(&rows, &[], 0.102) - 1.0).abs() < 1e-6, "{rows:?}");
+        assert!((on(&rows, &[], 0.106) - 80.0).abs() < 1e-6, "{rows:?}");
+    }
+}
+
+/// The train over the first 400 m of the first two of three tracks 40 m apart, and another claim
+/// on the third over its last 100 m: the third takes no prior beside the train, where its own
+/// claim kept the train's ends from it and its row to 900 m took a third of the prior beside the
+/// train (Sol 2 of the review of 2026-12-05).
+#[test]
+fn a_third_track_with_a_claim_elsewhere_takes_no_prior_beside_the_train() {
+    let tracks: Vec<Track> = (0..3)
+        .map(|track| straight(track as i64 + 1, 40.0 * track as f64, 0.100, 0.109))
+        .collect();
+    let mut intervals = half_and_half([400.0; 2]);
+    let end = length(&tracks[2]);
+    intervals.insert((3, 0), vec![claim(3, 0, end - 100.0, end, 1.0)]);
+    let rows = expand(&tracks, &[("R", "", 0); 3], &intervals);
+    assert!((on(&rows, &[], 0.102) - 1.0).abs() < 1e-6, "{rows:?}");
+    assert_eq!(on(&rows, &[3], 0.102), 0.0, "{rows:?}");
+}
+
+/// The train over the first 400 m of the first two of three tracks 40 m apart, both mapped in two
+/// pieces meeting at 400 m: the third takes no prior beside the train, where a claim ending at its
+/// piece's end cut nothing and the third track's row took a third of the prior beside the train
+/// (Sol 2 of the review of 2026-12-05).
+#[test]
+fn a_claim_ending_where_its_pieces_meet_cuts_the_tracks_beside() {
+    let split = 0.100 + 400.0 / 111_320.0;
+    let tracks: Vec<Track> = vec![
+        (1, vec![(0.0, 0.100), (0.0, split), (0.0, 0.109)]),
+        (2, vec![(40.0, 0.100), (40.0, split), (40.0, 0.109)]),
+        straight(3, 80.0, 0.100, 0.109),
+    ];
+    let tags = [("R", "", 0); 3];
+    let (_, pieces) = super::conservation_tests::network(&tracks, &tags);
+    let rows = expand(
+        &tracks,
+        &tags,
+        &half_and_half([pieces[&(1, 0)].to_m, pieces[&(2, 0)].to_m]),
+    );
+    assert!((on(&rows, &[], 0.102) - 1.0).abs() < 1e-6, "{rows:?}");
+    assert_eq!(on(&rows, &[3], 0.102), 0.0, "{rows:?}");
+}
+
+/// Thirty trains a day over the whole of `way`'s two 400 m pieces.
+fn timetabled(way: i64) -> HashMap<(i64, i16), Vec<Interval>> {
+    let thirty = |segment: i16| {
+        let mut claim = claim(way, segment, 0.0, 400.0, 1.0);
+        claim.passenger = 30.0;
+        claim
+    };
+    HashMap::from([((way, 0), vec![thirty(0)]), ((way, 1), vec![thirty(1)])])
+}
+
+/// A timetabled main track and a 200 m branch of the same line leaving one of its nodes at 25
+/// degrees: the branch takes no prior within the line's 50 m gate of the main, its first 118 m,
+/// and the line's 80 beyond, where the whole branch took none (Grok 2, Sol 4 of the review of
+/// 2026-12-05).
+#[test]
+fn a_steep_branch_keeps_its_prior_beyond_the_gate() {
+    let east = |metres: f64| 0.100 + metres / 111_320.0;
+    let angle = 25f64.to_radians();
+    let along = |metres: f64| (metres * angle.sin(), east(400.0 + metres * angle.cos()));
+    let tracks = [
+        (
+            1,
+            vec![(0.0, east(0.0)), (0.0, east(400.0)), (0.0, east(800.0))],
+        ),
+        (2, vec![along(0.0), along(200.0)]),
+    ];
+    let rows = expand(&tracks, &[("R", "", 0); 2], &timetabled(1));
+    assert_eq!(on(&rows, &[2], along(60.0).1), 0.0, "{rows:?}");
+    assert!(
+        (on(&rows, &[2], along(170.0).1) - 80.0).abs() < 1e-6,
+        "{rows:?}"
+    );
+}
+
+/// A timetabled main track and a track of the same line crossing it at 60 degrees with no node
+/// between them, as on a bridge: the crossing track keeps the line's prior of 80, where it was
+/// taken for a turnout and left none (Sol 4 of the review of 2026-12-05).
+#[test]
+fn a_track_crossing_the_line_without_a_junction_keeps_its_prior() {
+    let east = |metres: f64| 0.100 + metres / 111_320.0;
+    let run = 100.0 / 60f64.to_radians().tan();
+    let tracks = [
+        (
+            1,
+            vec![(0.0, east(0.0)), (0.0, east(400.0)), (0.0, east(800.0))],
+        ),
+        (
+            2,
+            vec![(-100.0, east(300.0 - run)), (100.0, east(300.0 + run))],
+        ),
+    ];
+    let rows = expand(&tracks, &[("R", "", 0); 2], &timetabled(1));
+    assert!(
+        (on(&rows, &[2], east(300.0)) - 80.0).abs() < 1e-6,
+        "{rows:?}"
+    );
+}

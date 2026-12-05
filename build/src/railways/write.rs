@@ -158,40 +158,18 @@ pub(super) fn expand_rows(
             })
         })
         .collect();
-    // Each row's claims' ends as fractions of its piece, for the cuts beside them.
-    let claim_ends: Vec<Vec<f64>> = (0..merged.num_rows())
+    let claims: Vec<(Option<&super::topology::Piece>, &[Interval])> = (0..merged.num_rows())
         .map(|row| {
             let key = (osm_id.value(row), segment_idx.value(row));
-            let (Some(piece), Some(claims)) = (pieces.get(&key), intervals.get(&key)) else {
-                return Vec::new();
-            };
-            let span = piece.to_m - piece.from_m;
-            if span <= 0.0 {
-                return Vec::new();
-            }
-            // Many passages end at the same points: each point once, so that a station's rows
-            // do not carry hundreds of copies to every track beside them.
-            let mut ends: Vec<f64> = claims
-                .iter()
-                .filter(|claim| claim.resolved_section.is_none())
-                .flat_map(|claim| [claim.from_m, claim.to_m])
-                .map(|end| (end - piece.from_m) / span)
-                .filter(|fraction| *fraction > 0.0 && *fraction < 1.0)
-                .collect();
-            ends.sort_by(f64::total_cmp);
-            ends.dedup_by(|next, kept| (*next - *kept) * span < 0.5);
-            ends
+            (
+                pieces.get(&key),
+                intervals.get(&key).map(Vec::as_slice).unwrap_or_default(),
+            )
         })
         .collect();
-    // The rows no claim reaches at all, which alone take the claims' ends beside them.
-    let unclaimed: Vec<bool> = (0..merged.num_rows())
-        .map(|row| {
-            intervals
-                .get(&(osm_id.value(row), segment_idx.value(row)))
-                .is_none_or(|claims| claims.iter().all(|claim| claim.resolved_section.is_some()))
-        })
-        .collect();
-    let partition_cuts = super::cross_sections::partition_cuts(&segments, &claim_ends, &unclaimed);
+    let claim_ends = super::claim_ends::claim_ends(&segments, &claims);
+    drop(claims);
+    let partition_cuts = super::cross_sections::partition_cuts(&segments, &claim_ends);
     let mut expanded = Vec::new();
     for row in 0..merged.num_rows() {
         let id = osm_id.value(row);
