@@ -117,7 +117,6 @@ fn track_share(
         foreign,
         priors,
     } = *evidence;
-    let tracks = members.len() as f64;
     // Ranked evidence from either timetable marks the line active; a no-service stamp beside
     // it is a walk gap on that piece, not silence.
     let line_ranked = members.iter().any(|&member| {
@@ -130,6 +129,32 @@ fn track_share(
         .iter()
         .any(|flow| flow.status != STATUS_UNKNOWN && !model.is_residual(flow.source_id))
     });
+    // Each ranked source counts over the tracks whose claims it holds (the merge leaves a track
+    // both claim to the higher rank, so no train counts twice on one track), conserved there; the
+    // section's winner over the rest. Shared over every track of the section, a higher-ranked
+    // source on one track left a whole line's count at zero beside it (Mumbai's Central Line, 7.8
+    // km at no train beside 20.7 trains of a long-distance timetable on an untagged track; 32.6 km
+    // of tagged tracks open to passengers outside Europe, India 30.3; the final reading of round
+    // 7).
+    let ranked = |member: usize| {
+        let flow = category(&domestic[member]);
+        (flow.status != STATUS_UNKNOWN
+            && model.source_applies_to_row(flow.source_id, own_iso)
+            && !(line_ranked && model.is_residual(flow.source_id)))
+        .then_some(flow.source_id)
+    };
+    let winner = scope_winner(model, own_iso, members, domestic, line_ranked, category);
+    let holder = ranked(own).filter(|&source| winner != 0 && source != winner);
+    let members: Vec<usize> = members
+        .iter()
+        .copied()
+        .filter(|&member| match holder {
+            Some(source) => ranked(member) == Some(source),
+            None => ranked(member).is_none_or(|source| source == winner),
+        })
+        .collect();
+    let members = members.as_slice();
+    let tracks = members.len() as f64;
     let mut capable_count = 0usize;
     let mut prior = CategoryFlow::default();
     for &member in members {
@@ -142,7 +167,7 @@ fn track_share(
             prior = flow;
         }
     }
-    let winner = scope_winner(model, own_iso, members, domestic, line_ranked, category);
+    let winner = holder.unwrap_or(winner);
     let abroad = if winner == 0 {
         scope_winner(model, own_iso, members, foreign, line_ranked, category)
     } else {

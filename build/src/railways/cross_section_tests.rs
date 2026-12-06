@@ -629,3 +629,36 @@ fn a_whole_line_count_changing_where_two_pieces_meet_cuts_the_twin() {
     assert!((on(&rows, &[], 0.102) - 120.0).abs() < 1e-6, "{rows:?}");
     assert!((on(&rows, &[], 0.106) - 20.0).abs() < 1e-6, "{rows:?}");
 }
+
+/// A line's two tracks 20 m apart carrying its whole-line count of 120 trains a day, from a source
+/// of rank 1, and a track without tags between them carrying 20 trains of a timetable of rank 5 as
+/// its own share: the line keeps its 120 over its two tracks beside the 20, where the higher rank
+/// won the section and left the line's tracks at no train, 20 of 140 (Mumbai's Central Line; the
+/// final reading of round 7).
+#[test]
+fn a_higher_ranked_track_leaves_the_line_its_own_count() {
+    let tracks = [
+        straight(1, 10.0, 0.100, 0.109),
+        straight(2, -10.0, 0.100, 0.109),
+        straight(3, 0.0, 0.100, 0.109),
+    ];
+    let tags = [("", "N", 0), ("", "N", 0), ("", "", 0)];
+    let end = length(&tracks[0]);
+    let count = |way: i64, source: u16, trains: f64, own_share: bool| {
+        let mut count = claim(way, 0, 0.0, end, 1.0);
+        count.source_id = source;
+        count.passenger = trains;
+        if !own_share {
+            count.matching = 2;
+        }
+        count
+    };
+    let intervals = HashMap::from([
+        ((1, 0), vec![count(1, 3, 120.0, false)]),
+        ((2, 0), vec![count(2, 3, 120.0, false)]),
+        ((3, 0), vec![count(3, 4, 20.0, true)]),
+    ]);
+    let rows = expand(&tracks, &tags, &intervals);
+    assert!((on(&rows, &[1, 2], 0.104) - 120.0).abs() < 1e-6, "{rows:?}");
+    assert!((on(&rows, &[], 0.104) - 140.0).abs() < 1e-6, "{rows:?}");
+}

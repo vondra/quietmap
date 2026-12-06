@@ -327,23 +327,24 @@ fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
 /// The cheapest walk from one of a stop's tracks to one of the next stop's that keeps some running
 /// track within the detour bound, every candidate priced alike, each end at its distance from its
 /// stop (off the track, then along it): the stretch between two of the tracks on one edge, which no
-/// junction interrupts (a search between the edge's ends could only add a reversal at one of
-/// them); the route one search finds from every end of the start tracks to every end of the end
-/// tracks; and, where that route keeps more than the bound or no candidate fits, the route
-/// between each pair of tracks (a 12.04 km route from the nearest tracks refused a leg that a
-/// 11.98 km one 40 m away fitted, on the stops' own line and, held to the nearest track of each
-/// line, on the lines beside; reviews of 2026-12-04 and 2026-12-05). Without a shape, a second route nearly as short leaves the train
-/// only the stretches both run together, and the bound holds what is kept, so a tail one route
-/// alone takes cannot refuse the trunk both share. The stretch on one edge, once taken before any
-/// pricing, walked a siding 200 m off both stops past the line 20 m off, and where both stops fell
-/// on one point walked nothing (review of 2026-12-05). A walk fits where it keeps running track and
-/// its length, its links included, is within the bound: a stretch on a traversal-only link, which
-/// claims no train, fitted and kept the pairs from being tried, and a route that kept nothing tried
-/// no pair (Sol 5 of the sixth reading); with the bound held to running track too, a nearer
-/// component's 5.3 km walk through 367 m of crossovers fitted a 5 km bound before the 1.35 km route
-/// beside it was tried (Frankfurt's 63 trains a day; Sol 5 of the final reading of round 7). Tried
-/// only where nothing fitted, the pairs left a leg on a siding's stretch where the route from the
-/// nearest tracks was refused and another pair fitted more cheaply (Grok 3 of the final reading).
+/// junction interrupts (a search between the edge's ends could only add a reversal at one of them);
+/// the route one search finds from every end of the start tracks to every end of the end tracks;
+/// and, where that route is longer than the bound or no candidate fits, the route between each pair
+/// of tracks (a 12.04 km route from the nearest tracks refused a leg that a 11.98 km one 40 m away
+/// fitted, on the stops' own line and, held to the nearest track of each line, on the lines beside;
+/// reviews of 2026-12-04 and 2026-12-05). Without a shape, a second route nearly as short leaves
+/// the train only the stretches both run together, and the bound holds what is kept, so a tail one
+/// route alone takes cannot refuse the trunk both share. The stretch on one edge, once taken before
+/// any pricing, walked a siding 200 m off both stops past the line 20 m off, and where both stops
+/// fell on one point walked nothing (review of 2026-12-05). A walk fits where it keeps running
+/// track and its length, its links included, is within the bound: a stretch on a traversal-only
+/// link, which claims no train, fitted and kept the pairs from being tried, and a route that kept
+/// nothing tried no pair (Sol 5 of the sixth reading); with the bound held to running track too, a
+/// nearer component's 5.3 km walk through 367 m of crossovers fitted a 5 km bound before the 1.35
+/// km route beside it was tried (Frankfurt's 63 trains a day; Sol 5 of the final reading of round
+/// 7). Tried only where nothing fitted, the pairs left a leg on a siding's stretch where the route
+/// from the nearest tracks was refused and another pair fitted more cheaply (Grok 3 of the final
+/// reading).
 fn shortest_between(
     network: &Network,
     search: &mut Search,

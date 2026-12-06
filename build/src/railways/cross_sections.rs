@@ -319,20 +319,19 @@ enum LineKey<'a> {
     Name(&'a str),
 }
 
-/// The tracks of a closure (its first the track asked) that count with that track's line: a
-/// closure through tracks with neither ref nor name reaches two lines (Sol 2 of the sixth reading:
-/// a line left at the zero another line's train gave its section, 56.6 km in India, a prior shared
-/// over two lines' tracks, 673 km outside Europe). A track's line is its ref; a track with a name
-/// and no ref is the line of the one ref of the closure whose tracks carry that name, or of the
-/// name where none does, and of no line of its own where two refs carry it. Where the closure
-/// holds two lines, a track of no line counts with the line that reaches it first through the
-/// closure's tracks beside each other anywhere along their segments, the lower where two reach it
-/// in one step (walked at each track's foot, as the closure is, the 2024 world's rows whose
-/// sections' tracks count different sets came to 94.4 km against 94.0; Grok 2 and Sol 3 of the
-/// final reading of round 7). Lines by the
-/// lowest segment of the tracks related to each one split a line tagged three ways by the order
-/// of its segments, one prior twice abreast, and joined two refs through the name they share
-/// (the reading of round 7).
+/// The tracks of a closure (its first the track asked) that count with that track's line: a closure
+/// through tracks with neither ref nor name reaches two lines (Sol 2 of the sixth reading: a line
+/// left at the zero another line's train gave its section, 56.6 km in India, a prior shared over
+/// two lines' tracks, 673 km outside Europe). A track's line is its ref; a track with a name and no
+/// ref is the line of the one ref of the closure whose tracks carry that name, or of the name where
+/// none does, and of no line of its own where two refs carry it. Where the closure holds two lines,
+/// a track of no line counts with the line that reaches it first through the closure's tracks
+/// beside each other anywhere along their segments, the lower where two reach it in one step
+/// (walked at each track's foot, as the closure is, the 2024 world's rows whose sections' tracks
+/// count different sets came to 94.4 km against 94.0; Grok 2 and Sol 3 of the final reading of
+/// round 7). Lines by the lowest segment of the tracks related to each one split a line tagged
+/// three ways by the order of its segments, one prior twice abreast, and joined two refs through
+/// the name they share (the reading of round 7).
 fn one_line<'a>(
     segments: &[Option<LineSegment<'a>>],
     besides: &[Vec<Beside>],
