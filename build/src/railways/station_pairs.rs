@@ -182,19 +182,23 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
             // pairs failed 84 -> 304 once the parallel-twin shortcut went; review of 2026-12-04).
             // The bound holds what is kept, as a leg's does: held to the whole route, a 12.1 km
             // pair of routes with a 7 km trunk in common was refused (review of 2026-12-05).
-            let alternatives = search.alternatives(network, from.0, to.0, &path, &allowed);
-            let shared = shared_stretches(network, &path, &alternatives);
-            let kept: Vec<(usize, [f64; 2])> = path
-                .edges
-                .iter()
-                .flat_map(|&edge| {
-                    shared
-                        .get(&edge)
-                        .into_iter()
-                        .flatten()
-                        .map(move |&stretch| (edge, stretch))
-                })
-                .collect();
+            let alternative = search.alternative(network, from.0, to.0, &path, &allowed);
+            let kept: Vec<(usize, [f64; 2])> = match &alternative {
+                None => path.edges.iter().map(|&edge| (edge, [0.0, 1.0])).collect(),
+                Some(alternative) => {
+                    let shared = shared_stretches(network, &path, alternative);
+                    path.edges
+                        .iter()
+                        .flat_map(|&edge| {
+                            shared
+                                .get(&edge)
+                                .into_iter()
+                                .flatten()
+                                .map(move |&stretch| (edge, stretch))
+                        })
+                        .collect()
+                }
+            };
             // The bound and the success both hold the track the pair will claim: a traversal-only
             // link it never claims pushed a fitting pair past the bound, and a family whose routes
             // left it no track at all was taken before a family with a usable route (Sol 8 of the
@@ -206,10 +210,10 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
             if kept_m > bound || kept_m <= 0.0 {
                 continue;
             }
-            walked = Some((family, from.0, to.0, path, alternatives, kept));
+            walked = Some((family, from.0, to.0, path, alternative, kept));
             break;
         }
-        let Some((family, from, to, path, alternatives, kept)) = walked else {
+        let Some((family, from, to, path, alternative, kept)) = walked else {
             failed += 1;
             quarantine_gap(
                 network,
@@ -227,7 +231,7 @@ pub fn match_pairs(network: &Network, movements: &[Movement]) -> MatchedPairs {
             );
             continue;
         };
-        for alternative in alternatives {
+        if let Some(alternative) = alternative {
             let allowed = |edge: &Edge| edge.traversal_only || edge.family() == family;
             quarantine_alternatives(
                 network,
