@@ -3,9 +3,7 @@
 //! of each other and cut wherever their set changes or a claim on one of them ends, so every track
 //! of a cross-section counts the same set and a line's count shared over it sums to the line's
 //! count; and the same line's turnouts beside them, cut where they leave the line's gate.
-use super::parallel_geometry::{
-    LineTags, TokenRel, beside_m, foot_fraction, line_gate, line_relation,
-};
+use super::parallel_geometry::{LineTags, beside_m, foot_fraction, line_gate};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// Cuts closer together than this along a track are one.
@@ -309,72 +307,83 @@ fn section_at(
     (members, keys)
 }
 
+/// A line's identity in a closure (`one_line`): a ref, or a name no ref of the closure carries.
+/// Ordered, so that of two lines reaching a track in as many steps the lower takes it whatever
+/// the order of the square's rows.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum LineKey<'a> {
+    Ref(&'a str),
+    Name(&'a str),
+}
+
 /// The tracks of a closure (its first the track asked) that count with that track's line: a
 /// closure through tracks with neither ref nor name reaches two lines (Sol 2 of the sixth reading:
 /// a line left at the zero another line's train gave its section, 56.6 km in India, a prior shared
-/// over two lines' tracks, 673 km outside Europe). The tagged tracks joined by chains of tracks of
-/// one line are one line (a track with a ref and a name joins one with that ref to one with that
-/// name, though a ref is never compared with a name); where the closure holds two such lines, a
-/// track without tags counts with the line that reaches it first through the closure's tracks
-/// beside each other, the lowest where two reach it in one step. Lines and steps are the closure's,
-/// the same from each of its tracks, so a section still counts one set, and a line is never split
-/// by the order of its segments (the reading of round 7).
-fn one_line(
-    segments: &[Option<LineSegment>],
+/// over two lines' tracks, 673 km outside Europe). A track's line is its ref; a track with a name
+/// and no ref is the line of the one ref of the closure whose tracks carry that name, or of the
+/// name where none does, and of no line of its own where two refs carry it. Where the closure
+/// holds two lines, a track of no line counts with the line that reaches it first through the
+/// closure's tracks beside each other, the lower where two reach it in one step. Lines by the
+/// lowest segment of the tracks related to each one split a line tagged three ways by the order
+/// of its segments, one prior twice abreast, and joined two refs through the name they share
+/// (the reading of round 7).
+fn one_line<'a>(
+    segments: &[Option<LineSegment<'a>>],
     besides: &[Vec<Beside>],
     members: Vec<(usize, f64)>,
 ) -> Vec<(usize, f64)> {
-    let tokens = |position: usize| {
-        let tags = segments[members[position].0].as_ref().unwrap().tags;
-        (tags.corridor, tags.corridor_name)
-    };
-    let named: Vec<usize> = (0..members.len())
-        .filter(|&position| {
-            let (reference, name) = tokens(position);
-            !reference.is_empty() || !name.is_empty()
+    let tags = |position: usize| segments[members[position].0].as_ref().unwrap().tags;
+    let mut name_refs: HashMap<&str, Option<&str>> = HashMap::new();
+    for position in 0..members.len() {
+        let LineTags {
+            corridor: reference,
+            corridor_name: name,
+            ..
+        } = tags(position);
+        if !reference.is_empty() && !name.is_empty() {
+            name_refs
+                .entry(name)
+                .and_modify(|only| {
+                    if *only != Some(reference) {
+                        *only = None;
+                    }
+                })
+                .or_insert(Some(reference));
+        }
+    }
+    let mut line: Vec<Option<LineKey>> = (0..members.len())
+        .map(|position| {
+            let LineTags {
+                corridor: reference,
+                corridor_name: name,
+                ..
+            } = tags(position);
+            if !reference.is_empty() {
+                Some(LineKey::Ref(reference))
+            } else if name.is_empty() {
+                None
+            } else {
+                name_refs
+                    .get(name)
+                    .map_or(Some(LineKey::Name(name)), |only| only.map(LineKey::Ref))
+            }
         })
         .collect();
-    let mut joined: Vec<usize> = (0..members.len()).collect();
-    let root = |joined: &mut Vec<usize>, mut at: usize| {
-        while joined[at] != at {
-            joined[at] = joined[joined[at]];
-            at = joined[at];
-        }
-        at
-    };
-    for (index, &a) in named.iter().enumerate() {
-        for &b in &named[index + 1..] {
-            if line_relation(tokens(a), tokens(b)) == TokenRel::Same {
-                let (a, b) = (root(&mut joined, a), root(&mut joined, b));
-                joined[a.max(b)] = a.min(b);
-            }
-        }
-    }
-    // Each tagged track's line by the lowest segment of its chain.
-    let mut lowest: HashMap<usize, usize> = HashMap::new();
-    for &a in &named {
-        let chain = root(&mut joined, a);
-        let at = members[a].0;
-        lowest
-            .entry(chain)
-            .and_modify(|low| *low = (*low).min(at))
-            .or_insert(at);
-    }
-    if lowest.len() < 2 {
+    let mut lines = line.iter().flatten();
+    let first = lines.next();
+    if lines.all(|other| Some(other) == first) {
         return members;
-    }
-    let mut line: Vec<Option<usize>> = vec![None; members.len()];
-    for &a in &named {
-        line[a] = Some(lowest[&root(&mut joined, a)]);
     }
     let position: HashMap<usize, usize> = members
         .iter()
         .enumerate()
         .map(|(position, &(at, _))| (at, position))
         .collect();
-    let mut frontier = named;
+    let mut frontier: Vec<usize> = (0..members.len())
+        .filter(|&position| line[position].is_some())
+        .collect();
     while !frontier.is_empty() {
-        let mut reached: HashMap<usize, usize> = HashMap::new();
+        let mut reached: HashMap<usize, LineKey> = HashMap::new();
         for &from in &frontier {
             for beside in &besides[members[from].0] {
                 if let Some(&to) = position.get(&beside.other)

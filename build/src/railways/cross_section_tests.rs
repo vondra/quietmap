@@ -514,3 +514,19 @@ fn a_line_tagged_three_ways_is_one_line_whatever_the_order() {
     let rows = expand(&tracks, &tags, &HashMap::new());
     assert!((on(&rows, &[], 0.104) - 80.0).abs() < 1e-6, "{rows:?}");
 }
+
+/// Two lines of refs R1 and R2 both named N, 20 m apart without a timetable, and a track named N
+/// without a ref between them, first in the square: each line carries its own prior, 160 over the
+/// three, where the name both refs carry joined them as one line, 80 (the reading of round 7).
+#[test]
+fn two_refs_sharing_a_name_stay_two_lines() {
+    let tracks = [
+        straight(1, 0.0, 0.100, 0.109),
+        straight(2, 10.0, 0.100, 0.109),
+        straight(3, -10.0, 0.100, 0.109),
+    ];
+    let tags = [("", "N", 0), ("R1", "N", 0), ("R2", "N", 0)];
+    let rows = expand(&tracks, &tags, &HashMap::new());
+    assert!((on(&rows, &[], 0.104) - 160.0).abs() < 1e-6, "{rows:?}");
+    assert!((on(&rows, &[3], 0.104) - 80.0).abs() < 1e-6, "{rows:?}");
+}
