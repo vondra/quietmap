@@ -336,12 +336,14 @@ fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
 /// only the stretches both run together, and the bound holds what is kept, so a tail one route
 /// alone takes cannot refuse the trunk both share. The stretch on one edge, once taken before any
 /// pricing, walked a siding 200 m off both stops past the line 20 m off, and where both stops fell
-/// on one point walked nothing (review of 2026-12-05). What is kept is running track, as a station
-/// pair's is: a stretch on a traversal-only link, which claims no train, fitted and kept the pairs
-/// from being tried, and a route that kept nothing tried no pair (Sol 5 of the sixth reading);
-/// tried only where nothing fitted, the pairs left a leg on a siding's stretch where the route from
-/// the nearest tracks was refused and another pair fitted more cheaply (Grok 3 of the final
-/// reading of round 7).
+/// on one point walked nothing (review of 2026-12-05). A walk fits where it keeps running track and
+/// its length, its links included, is within the bound: a stretch on a traversal-only link, which
+/// claims no train, fitted and kept the pairs from being tried, and a route that kept nothing tried
+/// no pair (Sol 5 of the sixth reading); with the bound held to running track too, a nearer
+/// component's 5.3 km walk through 367 m of crossovers fitted a 5 km bound before the 1.35 km route
+/// beside it was tried (Frankfurt's 63 trains a day; Sol 5 of the final reading of round 7). Tried
+/// only where nothing fitted, the pairs left a leg on a siding's stretch where the route from the
+/// nearest tracks was refused and another pair fitted more cheaply (Grok 3 of the final reading).
 fn shortest_between(
     network: &Network,
     search: &mut Search,
@@ -350,9 +352,16 @@ fn shortest_between(
     corridor: &impl Fn(&Edge) -> bool,
     detour_bound: f64,
 ) -> Result<(Vec<Visit>, f64), &'static str> {
-    let take = |cheapest: &mut Option<(Vec<Visit>, f64)>, (visits, kept, cost)| {
+    let walked = |visits: &[Visit]| -> f64 {
+        visits
+            .iter()
+            .map(|visit| (visit.to - visit.from).abs() * network.edges[visit.edge].length)
+            .sum()
+    };
+    let take = |cheapest: &mut Option<(Vec<Visit>, f64)>,
+                (visits, kept, cost): (Vec<Visit>, f64, f64)| {
         if kept > 0.0
-            && kept <= detour_bound
+            && walked(&visits) <= detour_bound
             && cheapest.as_ref().is_none_or(|(_, best)| cost < *best)
         {
             *cheapest = Some((visits, cost));
@@ -371,7 +380,7 @@ fn shortest_between(
     let Some(route) = route_between(network, search, (starts, ends), shape, corridor) else {
         return cheapest.ok_or("disconnected");
     };
-    let refused = route.1 > detour_bound;
+    let refused = walked(&route.0) > detour_bound;
     take(&mut cheapest, route);
     if refused || cheapest.is_none() {
         for start in starts {
@@ -1101,6 +1110,47 @@ mod tests {
             .map(|visit| net.edges[visit.edge].way)
             .collect();
         assert!(ways.contains(&2) && !ways.contains(&1), "{ways:?}");
+    }
+
+    /// Stops 400 m apart, a 3 km bound: their nearest tracks join each other only through 3.4 km of
+    /// crossovers, and a track 20 m off runs between them: the leg takes that track, where held to
+    /// its 20 m of running track the walk through the crossovers fitted first (Sol 5 of the final
+    /// reading of round 7).
+    #[test]
+    fn a_walk_through_crossovers_beyond_the_bound_does_not_fit() {
+        let east = |metres: f64| 4.0 + metres / (111_320.0 * 45f64.to_radians().cos());
+        let at = |north: f64, along: f64| [45.0 + north / 110_540.0, east(along)];
+        let mut net = Network::default();
+        net.nodes = vec![
+            at(5.0, -10.0),
+            at(5.0, 10.0),
+            at(5.0, 390.0),
+            at(5.0, 410.0),
+            at(1505.0, 10.0),
+            at(1505.0, 390.0),
+            at(-20.0, -10.0),
+            at(-20.0, 410.0),
+        ];
+        let edges = [
+            (1, 0, 1, false),
+            (2, 2, 3, false),
+            (3, 1, 4, true),
+            (4, 4, 5, true),
+            (5, 5, 2, true),
+            (6, 6, 7, false),
+        ];
+        for (way, a, b, link) in edges {
+            push_edge(&mut net, a, b, way, 0);
+            net.edges.last_mut().unwrap().traversal_only = link;
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let ways: Vec<i64> = walk(&net, &mut search, at(0.0, 0.0), at(0.0, 400.0), &[])
+            .expect("a walk on the track")
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert_eq!(ways, vec![6]);
     }
 
     /// A siding's stretch between the stops' tracks fits, the route from the nearest tracks keeps
