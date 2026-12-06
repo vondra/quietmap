@@ -2,12 +2,17 @@
 // sent whole, going on from where it stood after a part was lost or sent twice, its last answer asked
 // again; a take that travels as the page's FLAC kept as its WAV to the bit, any other FLAC or one that
 // holds more than it said refused and ended; a part refused before its body is read when its sign-in,
-// its headers, its upload's room or the day's takes do not let it; an upload's room held and its take
+// its headers, its upload's room or the day's takes do not let it, or when it would begin an upload
+// with bytes; an upload's room held, on the disk for its body and what is kept of it, and its take
 // counted from its first part, once, whichever way it then comes; a connection's uploads an hour counted
-// by those begun, whole and in parts together; one id one upload of one owner and one length; an upload
-// no part of which came for a day dropped, an account's deleted with it.
+// by those begun, whole and in parts together; the parts of takes without an account read four at a
+// time; one id one upload of one owner and one length; an upload no part of which came for a day
+// dropped, an account's deleted with it.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, utimesSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statfsSync, utimesSync } from 'node:fs'
+import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -15,7 +20,7 @@ import test from 'node:test'
 import { UPLOAD_PART_BYTES_MAX } from '../../../frontend/src/lib/upload-in-parts.ts'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 import { ANONYMOUS_TAKES_A_DEVICE_A_DAY, MEDIA_ITEMS_MAX, UPLOAD_NOT_CONTINUED_MS } from '../accounts/store.ts'
-import { DEVICE, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, flacAndWav, id, noise, server, wav } from '../test-fixtures/media-routes.ts'
+import { DEVICE, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, flacAndWav, id, noise, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 
 const device = (name = DEVICE) => ({ origin: ORIGIN, 'x-quietmap-device': name })
 
@@ -76,8 +81,10 @@ test("a FLAC that is not the page's, holds more than it said or lasts too long w
     assert.equal(refused.statusCode, 400, what)
     assert.deepEqual(readdirSync(uploads), [], what)
   }
-  assert.equal((await sendPart(owner, 1, flac, 0, 0, type)).statusCode, 400)
-  assert.equal((await sendPart(owner, 1, flac, 0, 0, { ...type, 'x-quietmap-samples': String(RECORDING_SAMPLES_MAX + 1) })).statusCode, 400)
+  // A FLAC says its samples, and is no longer than they are verbatim: its WAV's room covers its body.
+  for (const samples of [undefined, String(RECORDING_SAMPLES_MAX + 1), '1', '4000']) {
+    assert.equal((await sendPart(owner, 1, flac, 0, 0, { ...type, ...(samples ? { 'x-quietmap-samples': samples } : {}) })).statusCode, 400, samples)
+  }
   // Eleven minutes of silence: 2 kB of FLAC.
   const long = await flacAndWav(new Int16Array(8_000 * 660), 8_000)
   assert.equal((await sendInParts(owner, 2, long.flac, 30_000, { ...type, 'x-quietmap-samples': String(8_000 * 660) })).statusCode, 200)
@@ -113,16 +120,19 @@ test('a part is refused before its body is read when its sign-in, its headers or
   ] as const) {
     assert.equal(await unread(headers, fields), status, `${status} ${JSON.stringify(fields)}`)
   }
-  // A part that begins past where the upload stands, or past the start of one not begun, is answered
-  // with where it stands, and nothing of it kept or begun.
+  // A part that begins past where the upload stands, or one with bytes for an upload not begun, is
+  // answered with where it stands, and nothing of it kept or begun.
   assert.equal(await unread(owner, {}, 5_000), 409)
   assert.equal(await unread(owner, {}, 5_000, 7), 409)
+  assert.equal(await unread(owner, {}, 0, 7), 409)
+  assert.equal(await unread(device(), {}, 0, 7), 409)
   assert.deepEqual(readdirSync(uploads).map(name => [name, readFileSync(join(uploads, name)).length]), [[id(1), 0]])
   // The empty part may come without its length, as a request without a body does.
   assert.equal((await app.inject({ method: 'PATCH', url: `/api/media/${id(8)}`, headers: { ...owner, 'content-type': 'audio/wav', 'x-quietmap-media': about(), 'upload-offset': '0', 'upload-length': '100' } })).statusCode, 204)
   // A part's bytes are at most what the server reads at once.
   const large = Buffer.alloc(UPLOAD_PART_BYTES_MAX + 1_000)
-  assert.equal((await sendPart(owner, 2, large, 0, UPLOAD_PART_BYTES_MAX + 1, { 'upload-length': String(large.length) })).statusCode, 413)
+  assert.equal((await sendPart(owner, 2, large, 0, 0)).statusCode, 204)
+  assert.equal((await sendPart(owner, 2, large, 0, UPLOAD_PART_BYTES_MAX + 1)).statusCode, 413)
 })
 
 test("an upload in parts holds its room from its first part: an account's items, the disk's floor, a device's takes of the day, each counted once", async (t) => {
@@ -153,9 +163,45 @@ test("an upload in parts holds its room from its first part: an account's items,
   assert.equal((await sendAnonymous(300, recording, { device: id(7) })).statusCode, 200)
   assert.deepEqual(receipts(), { count: ANONYMOUS_TAKES_A_DEVICE_A_DAY + 1, bytes: (ANONYMOUS_TAKES_A_DEVICE_A_DAY + 1) * recording.length })
 
-  const low = await server(t, { diskFreeMinBytes: Number.MAX_SAFE_INTEGER })
-  assert.equal((await low.sendPart(low.signIn('owner@example.org'), 1, recording, 0, 0)).statusCode, 507)
-  assert.equal((await low.sendPart(device(), 2, recording, 0, 0)).statusCode, 507)
+  // The disk has room for the body and what is kept of it at once, or the upload does not begin: here
+  // a floor a WAV and a half under what is free.
+  const long = wav(400, 0.25, 48_000)
+  const disk = statfsSync(tmpdir())
+  const low = await server(t, { diskFreeMinBytes: disk.bavail * disk.bsize - 1.5 * long.length })
+  assert.equal((await low.sendPart(low.signIn('owner@example.org'), 1, long, 0, 0)).statusCode, 507)
+  assert.equal((await low.sendPart(device(), 2, long, 0, 0)).statusCode, 507)
+  assert.equal((await low.sendPart(device(), 3, recording, 0, 0)).statusCode, 204)
+})
+
+test('the parts of takes without an account are read four at a time across the server; an empty part waits for none', async (t) => {
+  const { app, sendPart } = await server(t)
+  await app.listen({ port: 0, host: '127.0.0.1' })
+  const { port } = app.server.address() as AddressInfo
+  const recording = wav(1)
+  const open: ClientRequest[] = []
+  t.after(() => { for (const request of open) request.destroy() })
+  /** A part of 1,000 bytes begun and never ended. */
+  const begin = (k: number) => new Promise<IncomingMessage>(resolve => {
+    const request = httpRequest({ host: '127.0.0.1', port, method: 'PATCH', path: `/api/media/anonymous/${id(k)}`, agent: false, headers: {
+      ...device(id(500 + k)), 'content-type': 'audio/wav', 'content-length': '1000', 'upload-offset': '0', 'upload-length': String(recording.length), 'x-quietmap-media': pointAndTime(),
+    } }, response => {
+      response.resume()
+      resolve(response)
+    })
+    request.on('error', () => {})
+    request.write(Buffer.alloc(10))
+    open.push(request)
+  })
+  for (let k = 0; k < 5; k++) assert.equal((await sendPart(device(id(500 + k)), k, recording, 0, 0)).statusCode, 204)
+  for (let k = 0; k < 4; k++) void begin(k)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  const busy = await begin(4)
+  assert.equal(busy.statusCode, 503)
+  assert.ok(Number(busy.headers['retry-after']) > 0)
+  assert.equal((await sendPart(device(id(504)), 4, recording, 0, 0)).statusCode, 204)
+  for (const request of open.splice(0)) request.destroy()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal((await sendPart(device(id(504)), 4, recording, 0, 1_000)).statusCode, 204)
 })
 
 test("a connection's uploads of the hour are those it began, whole and in parts together, however many parts each takes", async (t) => {
@@ -178,8 +224,9 @@ test('one id is one upload: of the account or the device that began it, of the l
   const { signIn, sendPart, sendAnonymous, upload, uploads } = await server(t)
   const owner = signIn('owner@example.org')
   const recording = wav(1)
-  assert.equal((await sendPart(owner, 1, recording, 0, 1_000)).statusCode, 204)
-  assert.equal((await sendPart(device(), 2, recording, 0, 1_000)).statusCode, 204)
+  for (const [headers, k] of [[owner, 1], [device(), 2]] as const) {
+    for (const bytes of [0, 1_000]) assert.equal((await sendPart(headers, k, recording, 0, bytes)).statusCode, 204)
+  }
   for (const [headers, k] of [[signIn('other@example.org'), 1], [device(), 1], [owner, 2], [device(id(5)), 2]] as const) {
     const other = await sendPart(headers, k, recording, 1_000, 1_000)
     assert.deepEqual([other.statusCode, other.headers['upload-offset']], [409, undefined])
@@ -194,8 +241,9 @@ test('an upload no part of which came for a day is dropped with what came of it;
   const { app, store, signIn, sendPart, uploads } = await server(t)
   const owner = signIn('owner@example.org')
   const recording = wav(1)
-  for (const k of [1, 2]) assert.equal((await sendPart(owner, k, recording, 0, 1_000)).statusCode, 204)
-  assert.equal((await sendPart(device(), 3, recording, 0, 1_000)).statusCode, 204)
+  for (const [headers, k] of [[owner, 1], [owner, 2], [device(), 3]] as const) {
+    for (const bytes of [0, 1_000]) assert.equal((await sendPart(headers, k, recording, 0, bytes)).statusCode, 204)
+  }
   const now = Date.now()
   const before = (now - UPLOAD_NOT_CONTINUED_MS - 1_000) / 1_000
   for (const k of [1, 3]) utimesSync(join(uploads, id(k)), before, before)

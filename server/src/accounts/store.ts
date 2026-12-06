@@ -16,7 +16,7 @@
 // and a file is written before its row's: a crash leaves at most a file without a row, which a sweep
 // removes.
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync, writeSync } from 'node:fs'
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { bindPlaceTitles, historyOrder, mergedTitles, nearestPlace, readPointLevels, samePlace, withTitleAt, type PlaceTitle, type RecentPlace } from '../../../frontend/src/lib/place-rules.ts'
@@ -371,10 +371,11 @@ export class AccountStore {
       rmSync(join(this.#anonymous, item + MEDIA_KINDS.sound.extension), { force: true })
     }
     rmSync(this.#mediaDirectory(id), { recursive: true, force: true })
-    for (const { id: upload } of this.#db.prepare('SELECT id FROM uploads WHERE user_id = ?').all(id) as { id: string }[]) {
-      rmSync(this.#uploadPath(upload), { force: true })
-    }
     this.#transaction(() => {
+      // Under the write lock, as a part is taken: none of the account's comes in between.
+      for (const { id: upload } of this.#db.prepare('SELECT id FROM uploads WHERE user_id = ?').all(id) as { id: string }[]) {
+        rmSync(this.#uploadPath(upload), { force: true })
+      }
       this.#db.prepare('DELETE FROM login_links WHERE email = (SELECT email FROM users WHERE id = ?)').run(id)
       this.#db.prepare('DELETE FROM users WHERE id = ?').run(id)
     })
@@ -609,7 +610,8 @@ export class AccountStore {
   }
 
   /** Where `upload` stands, asked before a part's body is read; one free to begin has its account's
-   *  room, or a take without an account's admission, for the bytes kept of it. */
+   *  room, or a take without an account's admission, for the bytes kept of it, and the disk's for its
+   *  body and what is kept of it, which lie there together while it is kept. */
   uploadStands(upload: UploadInParts, now: number): UploadStands {
     const deviceHash = upload.device === null ? null : sha256(upload.device)
     const kept = this.#db.prepare(`SELECT ${MEDIA_ROW} FROM media WHERE id = ?`).get(upload.id) as MediaRow | undefined
@@ -622,40 +624,37 @@ export class AccountStore {
     }
     const refusal = deviceHash === null ? (this.#roomFor(upload.userId!, upload.keptBytes, upload.id) ? null : 'full')
       : this.#anonymousRefusal(deviceHash, upload.keptBytes, now)
-    return refusal ?? (this.#diskHasRoom(this.#uploads, upload.keptBytes) ? null : 'disk full')
+    return refusal ?? (this.#diskHasRoom(this.#uploads, upload.bodyBytes + upload.keptBytes) ? null : 'disk full')
   }
 
   /** Takes `part` of `upload` at `offset`, beginning the upload when it is free to: its room held, and a
    *  take without an account counted in the day's ledger, from then. Where it stands (`uploadStands`)
    *  when that is not at `offset`; else its bytes after the part, or its whole body once they are all
-   *  in, for the caller to check and keep (`addMedia`, `addAnonymousTake`) or end (`endUpload`). A part
-   *  is written at its offset, so that one taken twice is there once. */
+   *  in, for the caller to check and keep (`addMedia`, `addAnonymousTake`) or end (`endUpload`). The
+   *  bytes go in under the database's write lock, so that two servers on one database take a part once. */
   addUploadPart(upload: UploadInParts, offset: number, part: Buffer, now: number): Exclude<UploadStands, null> | { body: Buffer } {
     const path = this.#uploadPath(upload.id)
-    const stands = this.#transaction(() => {
-      const stands = this.uploadStands(upload, now)
-      if (stands !== null) return stands
-      writeFileSync(path, '', { mode: 0o600 })
-      this.#db.prepare('INSERT INTO uploads (id, user_id, device_sha256, body_bytes, kept_bytes) VALUES (?, ?, ?, ?, ?)')
-        .run(upload.id, upload.userId, upload.device === null ? null : sha256(upload.device), upload.bodyBytes, upload.keptBytes)
-      if (upload.device !== null) this.#receive(sha256(upload.device), upload.keptBytes, now)
-      return 0
+    return this.#transaction(() => {
+      let stands = this.uploadStands(upload, now)
+      if (stands === null) {
+        writeFileSync(path, '', { mode: 0o600 })
+        this.#db.prepare('INSERT INTO uploads (id, user_id, device_sha256, body_bytes, kept_bytes) VALUES (?, ?, ?, ?, ?)')
+          .run(upload.id, upload.userId, upload.device === null ? null : sha256(upload.device), upload.bodyBytes, upload.keptBytes)
+        if (upload.device !== null) this.#receive(sha256(upload.device), upload.keptBytes, now)
+        stands = 0
+      }
+      if (stands !== offset || offset + part.length > upload.bodyBytes) return stands
+      appendFileSync(path, part, { mode: 0o600 })
+      return offset + part.length === upload.bodyBytes ? { body: readFileSync(path) } : offset + part.length
     })
-    if (stands !== offset || offset + part.length > upload.bodyBytes) return stands
-    const file = openSync(path, 'r+')
-    try {
-      writeSync(file, part, 0, part.length, offset)
-      const bytes = fstatSync(file).size
-      return bytes === upload.bodyBytes ? { body: readFileSync(file) } : bytes
-    } finally {
-      closeSync(file)
-    }
   }
 
   /** Ends an upload in parts with what came of it: its body was refused, or no part came for a day. */
   endUpload(id: string): void {
-    this.#db.prepare('DELETE FROM uploads WHERE id = ?').run(id)
-    removeQuietly(this.#uploadPath(id))
+    this.#transaction(() => {
+      this.#db.prepare('DELETE FROM uploads WHERE id = ?').run(id)
+      removeQuietly(this.#uploadPath(id))
+    })
   }
 
   /** The account becomes the owner of the takes `device` sent without an account, those its room takes,

@@ -11,10 +11,10 @@
 // body is read. Either comes whole in one PUT, as a page from before the parts sends it, or in parts
 // (frontend/src/lib/upload-in-parts.ts): each part a PATCH that says where it begins in the body and how
 // long the body is, with every header the whole upload carries, checked before the part's body is read.
-// The first part, empty, begins the upload: its room is held, and a take without an account admitted
-// and counted, from then, and only a part that begins one counts against a client's uploads an hour. A
-// part that begins where the upload stands is taken and answered with where it stands now; any other is
-// answered with that, unread. Once every byte is in, the body is checked and kept as one sent whole. A
+// The first part, empty, begins the upload, so that no byte is read before it is admitted: its room is
+// held, and a take without an account counted, from then, and only a part that begins one counts against
+// a client's uploads an hour. A part that begins where the upload stands is taken and answered with
+// where it stands now; any other is answered with that, unread. Once every byte is in, the body is checked and kept as one sent whole. A
 // take's FLAC is kept as the WAV rebuilt from it (../media/flac.ts), and says its samples in a header,
 // by which the WAV's room is held.
 import send from '@fastify/send'
@@ -48,7 +48,8 @@ const ANONYMOUS_TAKES_A_CLIENT_AN_HOUR = 10
 const SAMPLES_HEADER = 'x-quietmap-samples'
 const ACCOUNT_FULL = 'An account keeps at most 200 recordings and photos, 2 GiB'
 const CLAIMS_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 30, timeWindow: HOUR_MS } } }
-/** Takes without an account read at once across the server, each up to its body's most in memory. */
+/** Takes without an account, whole or their parts, read at once across the server, each up to its
+ *  body's most in memory. */
 const ANONYMOUS_IN_FLIGHT_MAX = 4
 const ANONYMOUS_BUSY_RETRY_S = 10
 /** The browser's random id its takes without an account carry (frontend/src/lib/media.ts). */
@@ -84,7 +85,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
   // An upload's body as it came; no other type (JSON, text) is read.
   app.removeAllContentTypeParsers()
   for (const [type, bodyLimit] of Object.entries(BODY_BYTES_MAX)) {
-    app.addContentTypeParser(type, { parseAs: 'buffer', bodyLimit }, (_request, body, done) => done(null, body))
+    app.addContentTypeParser(type, { parseAs: 'buffer', bodyLimit }, (_request, body, done) => done(null, { type, body }))
   }
   // The parts that go on with an upload begun, which count against no limit.
   const continues = new WeakSet<FastifyRequest>()
@@ -127,10 +128,11 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
       return void reply.status(400).send({ error: 'A part says where it begins, its length and its upload\'s, within which it lies' }), null
     }
     if (bodyBytes > BODY_BYTES_MAX[type]) return void reply.status(413).send({ error: 'Too large to keep' }), null
-    if (type === FLAC_MIME && !(samples >= 1 && samples <= RECORDING_SAMPLES_MAX)) {
-      return void reply.status(400).send({ error: `${SAMPLES_HEADER} must be the FLAC's samples, at most ${RECORDING_SAMPLES_MAX}` }), null
+    // A FLAC is no longer than its samples verbatim, so the room held for its WAV covers its body too.
+    if (type === FLAC_MIME && !(samples >= 1 && samples <= RECORDING_SAMPLES_MAX && bodyBytes <= flacBytesMax(samples))) {
+      return void reply.status(400).send({ error: `${SAMPLES_HEADER} must be the FLAC's samples, at most ${RECORDING_SAMPLES_MAX}, and its bytes no more than theirs` }), null
     }
-    return { id: request.params.id, ...owner, bodyBytes, keptBytes: type === FLAC_MIME ? WAV_HEADER_BYTES + samples * 2 : bodyBytes, type, offset }
+    return { id: request.params.id, ...owner, bodyBytes, keptBytes: type === FLAC_MIME ? WAV_HEADER_BYTES + samples * 2 : bodyBytes, type, offset, partBytes }
   }
   type Part = NonNullable<ReturnType<typeof partOf>>
   /** Where an upload stands, sent: kept already, its bytes so far, or its refusal. */
@@ -138,12 +140,13 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     if (typeof stands === 'number') return reply.status(409).header('Upload-Offset', String(stands)).send({ error: 'The upload stands elsewhere' })
     return typeof stands === 'object' && 'id' in stands ? reply.send(stands) : refused(reply, stands, now)
   }
-  /** Before a part's body is read: whether the part may come, as it begins at its start an upload free
-   *  to begin, which has its room, or goes on where the upload stands; else the answer is sent. */
+  /** Before a part's body is read: whether the part may come, as it begins an upload free to begin,
+   *  which has its room, with no bytes, so that none are read before the upload is admitted, or goes on
+   *  where the upload stands; else the answer is sent. */
   const partMayCome = (request: FastifyRequest, reply: FastifyReply, part: Part) => {
     const now = Date.now()
     const stands = accounts!.store.uploadStands(part, now)
-    if ((stands ?? 0) !== part.offset) return void sendStands(reply, stands ?? 0, now), false
+    if (stands === null ? part.offset + part.partBytes > 0 : stands !== part.offset) return void sendStands(reply, stands ?? 0, now), false
     if (stands !== null) continues.add(request)
     return true
   }
@@ -151,7 +154,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
    *  for the body checked; a body refused ends the upload. */
   const takePart = (request: FastifyRequest, reply: FastifyReply, part: Part, keep: (kept: Exclude<ReturnType<typeof keptOf>, string>, now: number) => unknown) => {
     const { store } = accounts!
-    const body = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0)
+    const body = (request.body as { body: Buffer } | undefined)?.body ?? Buffer.alloc(0)
     const now = Date.now()
     const taken = store.addUploadPart(part, part.offset, body, now)
     if (taken === part.offset + body.length) return reply.status(204).header('Upload-Offset', String(taken)).send()
@@ -176,7 +179,8 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     const about = parseAbout(request.headers[ABOUT_HEADER], Date.now())
     if (typeof about === 'string') return reply.status(400).send({ error: about })
     if (!ID.test(request.params.id)) return reply.status(400).send({ error: 'The id must be 32 hex digits' })
-    const kept = keptOf(request.headers['content-type'], request.body as Buffer)
+    const sent = request.body as { type: string, body: Buffer }
+    const kept = keptOf(sent.type, sent.body)
     if (typeof kept === 'string') return reply.status(400).send({ error: kept })
     const item = store.addMedia(user.id, {
       id: request.params.id, kind: kept.kind, ...about.at, takenAt: about.takenAt, durationS: kept.durationS,
@@ -234,25 +238,31 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     if (admitted.delete(request)) anonymousInFlight--
   }
 
+  /** A place among the bodies being read for `request`, or the answer sent that the map is busy. */
+  const mayBeRead = (request: FastifyRequest, reply: FastifyReply) => {
+    if (anonymousInFlight >= ANONYMOUS_IN_FLIGHT_MAX) {
+      reply.header('Retry-After', String(ANONYMOUS_BUSY_RETRY_S))
+      return void reply.status(503).send({ error: 'The map is taking other recordings now. Yours goes again in a moment.' }), false
+    }
+    anonymousInFlight++
+    admitted.add(request)
+    return true
+  }
+
   app.put<{ Params: { id: string } }>('/api/media/anonymous/:id', {
     onRequest: [async (request, reply) => {
       const headers = anonymousHeaders(request, reply)
       if (!headers) return reply
       const now = Date.now()
       if (refused(reply, accounts!.store.admitAnonymousTake(headers.device, headers.bytes, now), now)) return reply
-      if (anonymousInFlight >= ANONYMOUS_IN_FLIGHT_MAX) {
-        reply.header('Retry-After', String(ANONYMOUS_BUSY_RETRY_S))
-        return reply.status(503).send({ error: 'The map is taking other recordings now. Yours goes again in a moment.' })
-      }
-      anonymousInFlight++
-      admitted.add(request)
+      if (!mayBeRead(request, reply)) return reply
     }, anonymousTakesAnHour],
     onResponse: leave,
     onRequestAbort: leave,
   }, async (request, reply) => {
     const headers = anonymousHeaders(request, reply)
     if (!headers) return
-    const body = request.body as Buffer
+    const { body } = request.body as { body: Buffer }
     const sound = soundOf(body)
     if (typeof sound === 'string') return reply.status(400).send({ error: sound })
     if (sound.durationS > RECORDING_SECONDS_MAX) return reply.status(400).send({ error: `A take is at most ${RECORDING_SECONDS_MAX / 60} minutes` })
@@ -274,8 +284,10 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     bodyLimit: UPLOAD_PART_BYTES_MAX,
     onRequest: [async (request, reply) => {
       const sent = anonymousPart(request, reply)
-      if (!sent || !partMayCome(request, reply, sent.part)) return reply
+      if (!sent || !partMayCome(request, reply, sent.part) || (sent.part.partBytes > 0 && !mayBeRead(request, reply))) return reply
     }, anonymousTakesAnHour],
+    onResponse: leave,
+    onRequestAbort: leave,
   }, async (request, reply) => {
     const sent = anonymousPart(request, reply)
     if (!sent) return reply

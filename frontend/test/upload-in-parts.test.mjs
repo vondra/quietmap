@@ -1,7 +1,8 @@
 // A body sent to the map in parts: an empty part first, which a refusal answers before any byte went;
 // then parts from where the server says the upload stands, after a reload too; a lost part ending the
-// sending with whether any got through; a part as large as the line carried in eight seconds; a part
-// never answered given up; a server that twice says the upload stands elsewhere not asked for ever.
+// sending with whether any got through; a part as large as the line carried in eight seconds, from the
+// smallest; a part never answered, or whose answer never ends, given up; a server that twice says the
+// upload stands elsewhere not asked for ever.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
@@ -12,7 +13,8 @@ const KEPT = { id: 'a'.repeat(32) }
 
 /** The map's server in place of `fetch`: it takes parts as the routes do, from `stands` bytes of the
  *  body, carrying `bytesASecond` on the test's clock, and answers the `k`th request as `answers[k]` says
- *  instead ('lost': no answer; 'never': none until given up; a number: that status). */
+ *  instead ('lost': no answer; 'never': none until given up; 'headers': an answer whose body never
+ *  ends; a number: that status). */
 function mapServer(t, { stands = 0, bytesASecond = Infinity, answers = {} } = {}) {
   const parts = []
   let clock = 0
@@ -25,6 +27,7 @@ function mapServer(t, { stands = 0, bytesASecond = Infinity, answers = {} } = {}
     clock += part.bytes.length / bytesASecond * 1000
     if (answer === 'lost') throw new TypeError('Failed to fetch')
     if (answer === 'never') return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))))
+    if (answer === 'headers') return new Response(new ReadableStream({ start: stream => signal.addEventListener('abort', () => stream.error(new DOMException('', 'AbortError'))) }))
     if (typeof answer === 'number') return Response.json({ error: 'refused' }, { status: answer })
     if (part.offset !== stands) return Response.json({}, { status: 409, headers: { 'Upload-Offset': String(stands) } })
     stands += part.bytes.length
@@ -39,7 +42,7 @@ test('a body goes as an empty part, then parts from where the upload stands, unt
   const parts = mapServer(t)
   const { response, progressed } = await send()
   assert.deepEqual([await response.json(), progressed], [KEPT, true])
-  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [0, 65_536], [65_536, 700_000 - 65_536]])
+  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [0, 16_384], [16_384, 700_000 - 16_384]])
   assert.ok(await whole(parts))
 })
 
@@ -52,11 +55,12 @@ test('a refusal answers the empty part: no byte of the body went', async t => {
 test('after a reload it goes on from where the server stands, and sends nothing twice', async t => {
   const parts = mapServer(t, { stands: 300_000 })
   assert.deepEqual(await (await send()).response.json(), KEPT)
-  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [300_000, 65_536], [365_536, 700_000 - 365_536]])
+  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [300_000, 16_384], [316_384, 700_000 - 316_384]])
 })
 
 test('a lost part ends the sending and tells whether any part got through; the next goes on after the last taken', async t => {
   const parts = mapServer(t, { bytesASecond: 12_500, answers: { 0: 'lost', 4: 'lost' } })
+  // Sent: nothing; then 16 kB, 100 kB and 100 kB lost; then the rest.
   assert.deepEqual(await send(), { response: null, progressed: false })
   assert.deepEqual(await send(), { response: null, progressed: true })
   assert.deepEqual(await (await send()).response.json(), KEPT)
@@ -72,15 +76,15 @@ test('a part is what the line carried in eight seconds the part before, between 
     t.mock.restoreAll()
     return parts.slice(1, 4).map(part => part.bytes.length)
   }
-  assert.deepEqual(await sizes(12_500), [65_536, 100_000, 100_000])
-  assert.deepEqual(await sizes(1_000), [65_536, 16_384, 16_384])
-  assert.deepEqual(await sizes(10_000_000), [65_536, 700_000 - 65_536])
+  assert.deepEqual(await sizes(12_500), [16_384, 100_000, 100_000])
+  assert.deepEqual(await sizes(1_000), [16_384, 16_384, 16_384])
+  assert.deepEqual(await sizes(10_000_000), [16_384, 700_000 - 16_384])
   assert.ok(UPLOAD_PART_BYTES_MAX < 10_000_000 * 8)
 })
 
-test('a part never answered is given up after two minutes', async t => {
+for (const stalled of ['never', 'headers']) test(`a part ${stalled === 'never' ? 'never answered' : 'whose answer never ends'} is given up after two minutes`, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  mapServer(t, { answers: { 1: 'never' } })
+  mapServer(t, { answers: { 1: stalled } })
   const sending = send()
   for (let k = 0; k < 10; k++) await new Promise(resolve => setImmediate(resolve))
   t.mock.timers.tick(119_000)

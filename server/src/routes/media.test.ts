@@ -141,6 +141,8 @@ test('a photo is kept without its EXIF, a longitude from a repeated world wrappe
   assert.equal(read.headers['content-type'], 'image/jpeg')
   for (const gone of ['Exif', 'PhoneMaker', 'a comment']) assert.equal(read.rawPayload.indexOf(gone), -1, gone)
   assert.equal(read.rawPayload.subarray(-2).toString('hex'), 'ffd9')
+  // A type with a parameter is its type.
+  assert.equal((await upload(owner, 3, PHOTO, 'image/jpeg; name=photo.jpg')).json().kind, 'photo')
 })
 
 test(`an account keeps at most ${MEDIA_ITEMS_MAX} items; deleting the account deletes them with their files`, async (t) => {
