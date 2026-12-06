@@ -329,7 +329,7 @@ fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
 /// stop (off the track, then along it): the stretch between two of the tracks on one edge, which no
 /// junction interrupts (a search between the edge's ends could only add a reversal at one of
 /// them); the route one search finds from every end of the start tracks to every end of the end
-/// tracks; and, where that route does not fit, the route between each pair of tracks (a 12.04 km
+/// tracks; and, where neither fits, the route between each pair of tracks (a 12.04 km
 /// route from the nearest tracks refused a leg that a 11.98 km one 40 m away fitted, on the stops'
 /// own line and, held to the nearest track of each line, on the lines beside; reviews of
 /// 2026-12-04 and 2026-12-05). Without a shape, a second route nearly as short leaves the train
