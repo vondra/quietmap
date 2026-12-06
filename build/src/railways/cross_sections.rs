@@ -11,6 +11,8 @@ const CUT_TOLERANCE_M: f64 = 0.5;
 
 /// A physical track and whether it runs along a reference segment there (`OrientedTracks`).
 type TrackKey = (usize, bool);
+/// Segments of a cross-section or its closure, each at the fraction of it the section stands at.
+type Members = Vec<(usize, f64)>;
 /// Pairs of physical tracks meeting at a switch, the lower root first.
 type Junctions = HashSet<(usize, usize)>;
 
@@ -264,7 +266,7 @@ fn section_at(
     physical: &[(usize, bool)],
     (index, fraction): (usize, f64),
     slack_m: f64,
-) -> (Vec<(usize, f64)>, Vec<TrackKey>, Vec<(usize, f64)>) {
+) -> (Members, Vec<TrackKey>, Members) {
     let Some(own) = segments[index].as_ref() else {
         return (vec![(index, fraction)], Vec::new(), vec![(index, fraction)]);
     };
@@ -334,8 +336,8 @@ enum LineKey<'a> {
 fn one_line<'a>(
     segments: &[Option<LineSegment<'a>>],
     besides: &[Vec<Beside>],
-    members: Vec<(usize, f64)>,
-) -> Vec<(usize, f64)> {
+    members: Members,
+) -> Members {
     let tags = |position: usize| segments[members[position].0].as_ref().unwrap().tags;
     let mut name_refs: HashMap<&str, Option<&str>> = HashMap::new();
     for position in 0..members.len() {
