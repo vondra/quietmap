@@ -24,10 +24,11 @@ intro: What changed in the map each month, and what comes next.
   [BD TOPO](https://geoservices.ign.fr/bdtopo), brings 1,815 walls, 530 km, of which OpenStreetMap
   mapped 96 km. Behind the N844's wall at Basse-Goulaine, near Nantes, the level went
   from 75.7 to 67.0 dB Lden; the State's noise map gives 60 to 65 dB there.
-- **France's trains and trams.** In 82 of the 227 map squares with
-  [French railways](/about/data-sources/europe/fr), trains come from SNCF's timetables of March 2026
-  and trams from those of Angers, Brest, Dijon, Le Havre, Montpellier, Rouen, Tours and southern Le
-  Mans: French tram track with a timetable went from 17 to 336 km.
+- **France's trains and trams.** Where they change a line, trains come from SNCF's timetables of
+  March 2026, and trams and metros from the timetables of 27 networks, Nantes's, Strasbourg's and the
+  Paris Métro's viaducts among them ([French railways](/about/data-sources/europe/fr)): French tram
+  track with a timetable went from 17 to 1,350 km. On Métro 6's viaduct at Grenelle the railway's
+  level went from 55.8 to 67.2 dB Lden.
 - **Most and least exposed façades.** A building's level opens to its most exposed façade, the one the
   EU's noise directive assesses, and to its least exposed; the
   [API](/about/api#building-and-point-answers) gives both.

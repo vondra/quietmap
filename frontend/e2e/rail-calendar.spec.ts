@@ -60,7 +60,7 @@ for (const device of ['desktop', 'phone'] as const) {
       await page.screenshot({ path: info.outputPath(`rail-method-${device}.png`) })
       expect(await page.locator('main').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
       await page.goto('/about/data-sources/europe/fr')
-      await expect(page.locator('main')).toContainText('one busy Wednesday')
+      await expect(page.locator('main')).toContainText('each averaged over its days, weekends included')
       await expect(page.locator('main')).toContainText('four archived 2024 feeds')
       await expect(page.locator('main')).toContainText('Bruitparif identified train noise at 23 sites')
       await expect(page.locator('main')).not.toContainText('contribute no scheduled services')
