@@ -535,7 +535,8 @@ fn two_refs_sharing_a_name_stay_two_lines() {
 /// stretch, and a track without tags between them, the rows in the order A west, B, A east, the
 /// middle track: each line carries its prior once at every point, in that order as in the order
 /// of the ways, where the cuts gave the middle track to A and its row counted with B, 120 of 160
-/// west of the meeting (Sol 1 of the final reading of round 7).
+/// west of the meeting (Sol 1 of the final reading of round 7); the rows leave in the order they
+/// came.
 #[test]
 fn a_track_between_two_lines_counts_alike_whatever_the_row_order() {
     let meeting = 0.100 + 400.0 / 111_320.0;
@@ -558,6 +559,9 @@ fn a_track_between_two_lines_counts_alike_whatever_the_row_order() {
         rows
     };
     let rows = expand(&tracks, &tags, &HashMap::new());
+    let mut ways: Vec<i64> = rows.iter().map(|row| row.0).collect();
+    ways.dedup();
+    assert_eq!(ways, [1, 4, 2, 3], "the rows leave in the order they came");
     let by_way = [0, 2, 3, 1];
     assert_eq!(
         sorted(rows.clone()),
