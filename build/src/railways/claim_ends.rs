@@ -9,6 +9,26 @@ use std::collections::HashMap;
 /// Claim ends this close together along a piece, or this close to its end, are one.
 const SAME_END_M: f64 = 0.5;
 
+/// The claims touching an end of a piece: which categories they claim, passengers and freight,
+/// and their trains summed in each.
+#[derive(Clone, Copy, Default)]
+struct EndClaims {
+    claimed: [bool; 2],
+    trains: [f64; 2],
+}
+
+impl EndClaims {
+    /// Whether the claims at two ends differ: in the categories they claim, or in their trains by
+    /// more than a millionth, so that the same claims summed in another order do not cut.
+    fn differ(&self, other: &EndClaims) -> bool {
+        self.claimed != other.claimed
+            || (0..2).any(|category| {
+                let (a, b) = (self.trains[category], other.trains[category]);
+                (a - b).abs() > 1e-6 * a.abs().max(b.abs())
+            })
+    }
+}
+
 /// The claims that cut a cross-section: all but those of a crossing's resolved section.
 fn counted(claims: &[Interval]) -> impl Iterator<Item = &Interval> {
     claims
@@ -27,21 +47,25 @@ pub(super) fn claim_ends(
     segments: &[Option<LineSegment>],
     claims: &[(Option<&Piece>, &[Interval])],
 ) -> Vec<Vec<f64>> {
-    // Whether claims of passenger and of freight trains touch each end of each piece.
-    let claimed: Vec<[[bool; 2]; 2]> = claims
+    let claimed: Vec<[EndClaims; 2]> = claims
         .iter()
         .map(|&(piece, claims)| {
-            piece.map_or([[false; 2]; 2], |piece| {
+            piece.map_or([EndClaims::default(); 2], |piece| {
                 [piece.from_m, piece.to_m].map(|at| {
                     let touching = || {
                         counted(claims).filter(move |claim| {
                             claim.from_m <= at + SAME_END_M && claim.to_m >= at - SAME_END_M
                         })
                     };
-                    [
-                        touching().any(|claim| claim.passenger_status != 0),
-                        touching().any(|claim| claim.freight_status != 0),
-                    ]
+                    let passenger = || touching().filter(|claim| claim.passenger_status != 0);
+                    let freight = || touching().filter(|claim| claim.freight_status != 0);
+                    EndClaims {
+                        claimed: [passenger().next().is_some(), freight().next().is_some()],
+                        trains: [
+                            passenger().map(|claim| claim.passenger).sum(),
+                            freight().map(|claim| claim.freight).sum(),
+                        ],
+                    }
                 })
             })
         })
@@ -59,10 +83,10 @@ pub(super) fn claim_ends(
     }
     let ends_here = |row: usize, end: usize, point: [f64; 2]| {
         let own = claimed[row][end];
-        own != [false; 2]
+        own.claimed != [false; 2]
             && meetings[&point.map(f64::to_bits)]
                 .iter()
-                .any(|&(other, other_end)| claimed[other][other_end] != own)
+                .any(|&(other, other_end)| claimed[other][other_end].differ(&own))
     };
     claims
         .iter()

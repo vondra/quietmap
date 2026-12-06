@@ -598,3 +598,34 @@ fn a_track_leaving_one_line_for_another_cuts_both_lines() {
         assert!((on(&rows, &[], longitude) - 160.0).abs() < 1e-6, "{rows:?}");
     }
 }
+
+/// A whole-line count of 120 trains a day on the western piece of line R's track and 20 on its
+/// eastern, the pieces meeting 400 m into the stretch, and the track's twin 10 m off with no claim:
+/// the line carries 120 west of the meeting and 20 east of it, where passengers claimed on both
+/// sides cut nothing and the twin's row counted the east's share on both sides, 70 of 120 west
+/// (Sol 4 of the final reading of round 7).
+#[test]
+fn a_whole_line_count_changing_where_two_pieces_meet_cuts_the_twin() {
+    let meeting = 0.100 + 400.0 / 111_320.0;
+    let tracks: Vec<Track> = vec![
+        (1, vec![(0.0, 0.100), (0.0, meeting), (0.0, 0.109)]),
+        straight(2, 10.0, 0.100, 0.109),
+    ];
+    let tags = [("R", "", 0); 2];
+    let (_, pieces) = super::conservation_tests::network(&tracks, &tags);
+    let whole_line = |segment: i16, trains: f64| {
+        let piece = &pieces[&(1, segment)];
+        let mut count = claim(1, segment, piece.from_m, piece.to_m, 1.0);
+        count.source_id = 3;
+        count.passenger = trains;
+        count.matching = 2;
+        count
+    };
+    let intervals = HashMap::from([
+        ((1, 0), vec![whole_line(0, 120.0)]),
+        ((1, 1), vec![whole_line(1, 20.0)]),
+    ]);
+    let rows = expand(&tracks, &tags, &intervals);
+    assert!((on(&rows, &[], 0.102) - 120.0).abs() < 1e-6, "{rows:?}");
+    assert!((on(&rows, &[], 0.106) - 20.0).abs() < 1e-6, "{rows:?}");
+}

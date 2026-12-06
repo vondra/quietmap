@@ -37,7 +37,8 @@ fn model() -> RailModel {
         "network_bounds":{}, "residuals":{}, "spatial_priors":{},
         "sources":[
             {"id":1,"rank":1,"edition":1,"owner":"CZ","countries":["CZ"],"residual":false,"whole_line":false},
-            {"id":2,"rank":1,"edition":1,"owner":"DE","countries":[],"residual":false,"whole_line":false}
+            {"id":2,"rank":1,"edition":1,"owner":"DE","countries":[],"residual":false,"whole_line":false},
+            {"id":3,"rank":1,"edition":1,"owner":"CZ","countries":["CZ"],"residual":false,"whole_line":true}
         ],
         "type_priors":[], "usage_priors":[[80.0, 20.0], [30.0, 5.0], [0.0, 15.0], [40.0, 10.0]],
         "mainline_freight":{},
