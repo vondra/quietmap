@@ -121,10 +121,11 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
     ? { value: data.total_lden, text: (db: number) => db.toFixed(1), unit: ' dB', name: ' Lden', tooltip: LDEN_SHARE_TOOLTIP }
     : { value: sone, text: fmtSone, unit: ' sone', name: ' Nden', tooltip: NDEN_SHARE_TOOLTIP }
   // A building's level is its façades' mean; the END's most exposed façade and the quiet side are
-  // for those who look closer, so only the level's detail names them (in Lden, all the answer has).
+  // for those who look closer, so only the level's detail names them (in Lden, all the answer has),
+  // first: whoever opens it on a building came for them.
   const [most, least] = [data.building?.most_exposed, data.building?.least_exposed]
   const facades = most && least
-    ? `\n\nMost exposed façade ${fmtDbValue(most.total_lden)} dB · least ${fmtDbValue(least.total_lden)} dB Lden`
+    ? `Most exposed façade ${fmtDbValue(most.total_lden)} dB · least ${fmtDbValue(least.total_lden)} dB Lden\n\n`
     : ''
 
   return (
@@ -136,7 +137,7 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
               <span className="inline-block size-2.5 rounded-full self-center" style={{ background: headline.value != null ? paletteHex(metric, headline.value) : 'transparent' }} aria-hidden="true" />
               {headline.value != null
                 ? (
-                  <HoverText title={headline.tooltip + facades}>
+                  <HoverText title={facades + headline.tooltip}>
                     <span className="text-2xl font-bold">{headline.text(headline.value)}</span>
                     <span className="text-sm font-medium">{headline.unit}</span>
                     <span className="text-xs font-medium text-muted-foreground">{headline.name}</span>

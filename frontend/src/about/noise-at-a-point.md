@@ -202,7 +202,7 @@ building level. No indoor attenuation is applied.
 
 The END assesses a dwelling at its building's most exposed façade. The map and the popup show the
 façades' mean. To see the most and the least exposed façade, click a building and point at its level
-at the top of the popup (tap it on a phone): the last line gives both in Lden. The
+at the top of the popup (tap it on a phone): the first line gives both in Lden. The
 [API](/about/api#building-and-point-answers) gives both façade points with their levels.
 
 ![A building clicked, then its level pointed at: the most and the least exposed façade](loudest-facade.gif)

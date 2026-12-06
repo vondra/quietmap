@@ -182,7 +182,8 @@ for (const device of ['desktop', 'phone'] as const) {
 
       await openDetail(level)
       const tooltip = page.getByRole('tooltip')
-      await expect(tooltip).toContainText('Most exposed façade 68.7 dB · least 47.5 dB Lden')
+      // First: under the level's explanation a visitor sent here for the façades missed the line.
+      await expect(tooltip).toHaveText(/^Most exposed façade 68\.7 dB · least 47\.5 dB Lden/)
       const bounds = await tooltip.boundingBox()
       const viewport = page.viewportSize()!
       expect(bounds!.x).toBeGreaterThanOrEqual(0)
