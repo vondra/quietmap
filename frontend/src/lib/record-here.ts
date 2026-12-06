@@ -46,6 +46,7 @@ export function findPosition(signal?: AbortSignal): Promise<Found> {
     const finish = (answer: Found) => {
       navigator.geolocation.clearWatch(watch)
       clearTimeout(timer)
+      if ('at' in answer) phoneTold = true
       resolve(answer)
     }
     const taken = (coords: GeolocationCoordinates): Found => ({ at: { lat: coords.latitude, lng: coords.longitude }, accuracyM: coords.accuracy })
@@ -65,6 +66,28 @@ export function findPosition(signal?: AbortSignal): Promise<Found> {
     }, { ...POSITION_OPTIONS, timeout: POSITION_WAIT_MS })
     signal?.addEventListener('abort', () => finish({ problem: '' }), { once: true })
   })
+}
+
+/** Whether the phone told this page where it stands: asked again, it asks the visitor nothing. */
+let phoneTold = false
+
+/** Where the phone stood, for a take to keep beside its place. */
+export interface Stood extends Position { accuracyM: number }
+
+/** Watches where the phone stands while a take records: a visitor who walked on from the place the map
+ *  opened records elsewhere, and the take alone would not tell. Only a phone that told this page before
+ *  is asked, so the visitor is asked nothing. The function returned ends the watch and gives the most
+ *  accurate position it got within COARSE_POSITION_M, of equals the last, or null. */
+export function standingDuringATake(): () => Stood | null {
+  if (!phoneTold) return () => null
+  let best: GeolocationCoordinates | null = null
+  const watch = navigator.geolocation.watchPosition(({ coords }) => {
+    if (coords.accuracy <= Math.min(COARSE_POSITION_M, best?.accuracy ?? Infinity)) best = coords
+  }, () => {}, POSITION_OPTIONS)
+  return () => {
+    navigator.geolocation.clearWatch(watch)
+    return best && { lat: best.latitude, lng: best.longitude, accuracyM: Math.round(best.accuracy) }
+  }
 }
 
 /** The openings of the place where the visitor stands on their way, the address's as the page starts

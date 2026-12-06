@@ -15,6 +15,7 @@ import { claimAnonymousTakes, deleteMedia, deviceId, listMedia, newMediaId, took
 import { forgetPendingUpload, storePendingUpload, storedPendingUploads } from './pending-uploads.ts'
 import { jpegOf } from './photo.ts'
 import { samePlace } from './place-rules.ts'
+import { standingDuringATake } from './record-here.ts'
 import type { Recorder, RecordingPhase, Take, startRecording } from './recorder.ts'
 
 type Point = { lat: number, lng: number }
@@ -230,12 +231,15 @@ export function createMediaKeeper(start: typeof startRecording) {
       if (recorder || !shown.place) return
       const at = { account: shown.account, place: shown.place }
       show({ problem: null })
+      // A take without an account carries its place alone.
+      const whereStood = at.account === null ? () => null : standingDuringATake()
       recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy } }), (take: Take | null, problem?: string) => {
         recorder = null
+        const stood = whereStood()
         show({ recording: null, problem: problem ?? null })
         // An account that appeared while it recorded takes it.
         const account = at.account ?? shown.account
-        if (take) queueUpload({ ...at, account }, { kind: 'sound', takenAt: take.takenAt, body: take.wav, durationS: take.durationS, details: take.details })
+        if (take) queueUpload({ ...at, account }, { kind: 'sound', takenAt: take.takenAt, body: take.wav, durationS: take.durationS, details: stood && account ? { ...take.details, stood } : take.details })
       })
     },
     stopRecording: () => recorder?.stop(),

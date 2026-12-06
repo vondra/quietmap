@@ -73,6 +73,27 @@ test.describe('phone', () => {
     expect(take.about.details).toMatchObject({ ended: 'stopped' })
   })
 
+  test('a take keeps where the phone stood, also after the visitor walked on from the place the map opened', async ({ page, context }) => {
+    test.setTimeout(120_000)
+    const { sent } = await signedInMap(page)
+    await page.goto('/?record')
+    const button = page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })
+    const media = page.getByTestId('place-media')
+    // 330 m up the road, the place on the map left open, the phone sure of itself to 40 m as between houses.
+    const stands = [STANDING, { latitude: POINT.lat + 0.003, longitude: POINT.lng, accuracy: 40 }]
+    for (const [take, standing] of stands.entries()) {
+      await context.setGeolocation(standing)
+      await button.tap()
+      await expect(media.getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
+      await media.getByRole('button', { name: 'Stop' }).tap()
+      await expect(media.getByTestId('media-item')).toHaveCount(take + 1, { timeout: 60_000 })
+    }
+    expect(sent.map(take => take.about)).toMatchObject(stands.map(standing => ({
+      lat: expect.closeTo(POINT.lat, 4),
+      details: { stood: { lat: expect.closeTo(standing.latitude, 5), lng: expect.closeTo(standing.longitude, 5), accuracyM: standing.accuracy } },
+    })))
+  })
+
   test('a microphone refused at the first tap leaves the button for the next', async ({ page }) => {
     // The first ask is refused as a phone's own question still open refuses it; the next comes.
     await page.addInitScript(() => {

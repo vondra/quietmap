@@ -60,8 +60,9 @@ many links it gets, and is never used for anything else.
 **Recordings and photos** you make at a place while signed in are kept on our server with your account,
 and no other visitor can open them, until you delete them or the account, which deletes them at once,
 and from the backup copies within five weeks. A recording keeps everything it heard, voices nearby too,
-with the browser, screen size, microphone name and sound processing the browser reports: we compute its
-levels from it and read what you say in it, to improve the map. A photo is kept without its camera
+with the browser, screen size, microphone name and sound processing the browser reports, and with where
+your phone stood if you let the map find where you stand: we compute its levels from it and read what you say in
+it, to improve the map. A photo is kept without its camera
 metadata, the position among it: your phone redraws it, and our server removes any left.
 A recording you send without an account is given to us when you press record, with its place and
 nothing you wrote, and kept as long as it helps the map. We read what is said in it, and may show its
