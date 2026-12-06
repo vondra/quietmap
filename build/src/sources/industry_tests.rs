@@ -234,7 +234,7 @@ fn retired_industrial_wind_parameters_cannot_change_the_independent_turbine_emis
 }
 
 #[test]
-fn military_range_emits_nothing_and_does_not_suppress_residential_buildings() {
+fn a_military_site_has_no_area_law_and_does_not_suppress_residential_buildings() {
     let (x, y) = (1 << 29, 1 << 29);
     let ring = vec![
         (x - 1_000, y - 1_000),

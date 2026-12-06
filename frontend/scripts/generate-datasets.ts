@@ -1,7 +1,7 @@
 // Build artifacts for public citations; Rust owns admission and the release selects the map year.
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { datasetCitations } from './dataset-citations.ts'
 import { readSourceManifests, yearFiles, type NamedYear, type YearManifest } from './year-sources.ts'
@@ -32,6 +32,9 @@ export function generateSourceArtifacts(): void {
   writeFileSync(new URL('years.json', directory), JSON.stringify(years))
   writeFileSync(new URL('datasets.json', directory), JSON.stringify(datasetCitations(selected.manifest)))
   writeFileSync(new URL('map-year.json', directory), JSON.stringify(selected.manifest.year))
+  // The year's weapon classes: a range's row tells one shot of each class its record names.
+  const year = files[years.indexOf(selected)]
+  copyFileSync(resolve(year, '..', 'tables', selected.manifest.year, 'weapon-classes.json'), new URL('weapon-classes.json', directory))
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) generateSourceArtifacts()

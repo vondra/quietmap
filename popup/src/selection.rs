@@ -17,7 +17,7 @@ use crate::evaluate::{Bands, Path, Received, Receiver, Scratch, period_sums, rec
 use crate::listing::EvaluatedPiece;
 use crate::sampling::BoundSample;
 use crate::update::{CONTRIBUTOR_PIECES, Contributor};
-use physics::bands::{BANDS, PERIODS};
+use physics::bands::{BANDS, PERIOD_HOURS, PERIODS};
 use rayon::prelude::*;
 use std::collections::HashMap;
 use tiles::sources::Layer;
@@ -159,6 +159,7 @@ impl LayerSelection {
                 group_key: candidate.group_key,
                 layer: candidate.layer,
                 energy: [0.0; PERIODS],
+                band_hours: [0.0; BANDS],
                 weather: Default::default(),
                 distance_m: candidate.distance_m,
                 slant_distance_m: received.slant_distance_m,
@@ -173,6 +174,11 @@ impl LayerSelection {
             });
         for (total, value) in contributor.energy.iter_mut().zip(energy) {
             *total += value;
+        }
+        for (period, bands) in received.bands.iter().enumerate() {
+            for (total, value) in contributor.band_hours.iter_mut().zip(bands) {
+                *total += value * PERIOD_HOURS[period];
+            }
         }
         contributor.weather.add(&energy, &states);
         contributor.path.add(&received.path);

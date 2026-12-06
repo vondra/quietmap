@@ -395,6 +395,41 @@
       "description": "Buses a day on uncounted roads: one line direction's buses, the exponents of the line directions and of the trip ends within 2 km, the trolleybus weight and the bound on the trip ends (least squares on ln buses over the training places' timetabled rows, every place weighing alike, the weight and bound scanned), the floor of the trip ends' share, that share where buildings are unmapped, the buses' period shares and a coach line's trips, fitted by the year run from the training timetables, the mapped bus lines and the trip ends of the year's buildings."
     },
     {
+      "id": "weapon-classes",
+      "kind": "weapon-classes",
+      "region": "world",
+      "publisher": "RIVM (National Institute for Public Health and the Environment, the Netherlands)",
+      "url": "https://www.rivm.nl/documenten/emissiegegevens-wapens-defensie-10102024",
+      "observed": {
+        "start": "2024-10-10",
+        "end": "2024-10-10"
+      },
+      "published": "2024-10-10",
+      "licence": "Annex to a regulation (Omgevingsregeling, bijlage XVIIIc); no copyright",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Single-shot sound energy of weapon classes in octave bands, the solid-angle mean of the table's directions: the civilian rifle, pistol and shotgun, and a machine gun, a 35 mm cannon, a 120 mm mortar, a 155 mm howitzer, a 120 mm tank gun, a 155 mm shell's impact and 1 kg of TNT."
+    },
+    {
+      "id": "military-ranges",
+      "kind": "military-ranges",
+      "region": "world",
+      "publisher": "Forsvarsbygg; 13. dělostřelecký pluk, Armáda České republiky",
+      "url": "https://quietmap.org/about/data-preparation",
+      "observed": {
+        "start": "2022-05-25",
+        "end": "2026-11-05"
+      },
+      "published": null,
+      "licence": "NLOD 1.0 (Forsvarsbygg); official notices (Czechia)",
+      "public_ok": true,
+      "depends_on": [],
+      "description": "Published military ranges: the official boundaries of Norway's fields with a noise zone, the shots a year of the fields whose publisher tells them, and the firing days and hours of Jince's notices. Each row names its publisher's page and licence.",
+      "fallback_vintage": {
+        "reason": "Shot counts, noise zones and firing notices of 2022 to 2026 are the earliest published; they stand for 2024 as the nearest later vintage."
+      }
+    },
+    {
       "id": "venue-seating",
       "kind": "venue-seating",
       "region": "world",

@@ -34,7 +34,6 @@ fn daytime_only_road_between_512_and_768_stays_proven_when_night_is_tight() {
         anchor_lat: tile.centre().to_degrees().0,
         anchor_lon: tile.centre().to_degrees().1,
         weather,
-        unmodelled: Vec::new(),
         receivers: vec![PlaceReceiver {
             position: [0.0, 0.0],
             altitude_m: 4.0,
@@ -175,7 +174,6 @@ fn resumed_wall_completion_matches_cold_completion_when_pilot_stops_early() {
         anchor_lat: tile.centre().to_degrees().0,
         anchor_lon: tile.centre().to_degrees().1,
         weather,
-        unmodelled: Vec::new(),
         receivers: vec![PlaceReceiver {
             position: [0.0, 0.0],
             altitude_m: 4.0,

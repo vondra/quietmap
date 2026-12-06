@@ -42,7 +42,6 @@ When `(lat, lon)` falls outdoors, the answer is computed at that point, 4 m abov
 | `top_contributors` | array | Up to 30 loudest contributors with `received`, `received_lden`, `distance_m`, final `nden_sone` and `share` |
 | `top_flights` | array | Up to 10 loudest flights by peak level (`lmax_db`) with tracks on the final update |
 | `percentiles` | object or `null` | Final update: `l5`, `l10`, `l50`, `l90` per period |
-| `unmodelled` | array | Omitted when none; nearby unmodelled sites (e.g. active military ranges) |
 | `pieces`, `arrival` | array, object | Present when `source=` is asked; on a building click `arrival.facade` names the single wall where that source is loudest |
 
 The Environmental Noise Directive assesses a dwelling at its building's most exposed façade (Directive (EU) 2015/996, Annex, section 2.8, as replaced by Delegated Directive (EU) 2021/1226); studies also use the least exposed one. `building.most_exposed` and `building.least_exposed` are the façade receivers with the highest and the lowest Lden, beside the mean the answer leads with:

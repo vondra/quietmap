@@ -349,3 +349,32 @@ shares of 43 places and a coach line's 4 departures by judgment.
 Legal and heavy speed histories retain their source, applicability and validity
 interval (exclusive end). A country lacking a documented historical row retains the
 road model's global speed fallback; no later legal check is backdated.
+
+## Shooting
+
+`weapon-classes` rows are a class, the weapon of RIVM's table it stands for, the energy level of
+one shot (`single_shot_dba`, dB(A) re 1 pJ, the solid-angle mean of the table's directions) and
+its band shape from 63 Hz to 8 kHz relative to 1 kHz (8 kHz continues the 2-4 kHz slope). The
+civilian ranges fire `rifle`, `pistol` and `shotgun`; `rifle` is also the class of a military
+range's small arms.
+
+`military-ranges` rows are published ranges, each under its own `name`. A row finds its range by
+a `place` inside the mapped polygon, or brings the range's own `outlines` (rings of [longitude,
+latitude]; mapped ranges inside are parts of it). `weapons` lists the classes fired there, the
+first the one `shots_per_year` counts; `shots_from` says in a few words where that count comes
+from, as the popup shows it. `firing_days` and `period_shares` (day, evening, night) come from
+published firing hours. `publisher`, `url`, `licence` and `published` say who tells what.
+
+The typical range is the median count and the median area of the `rifle` rows that have both
+`shots_per_year` and `outlines` (between two middle rows their geometric mean); the table must hold
+one. A field without a count fires the typical count, in proportion to its area below the typical
+area. A row is refused when its outline crosses itself or names a point twice, its shares are not
+shares of one, its firing days are not days of a year, its count is not a positive number or does
+not say where it comes from, it has no count and its first class is not `rifle`, its name is
+another row's, its place lies in no emitting field, or its field has another record.
+
+Norway's rows are the official boundaries (Forsvarsbygg, simplified to 20 m) of the fields with a
+published noise zone. Frigård's count is its permit application's; Vatne's is the count that puts
+Lden 35 and 45 dB on its yellow and red zone edges with the map's own propagation, the only zones
+drawn in Lden alone. Zones drawn in a single shot's maximum (LAFmax, LAImax) or merged with it give
+no count. Jince's row is twelve months of its regiment's notices.

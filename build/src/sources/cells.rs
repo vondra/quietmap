@@ -180,6 +180,32 @@ pub fn site_points(site: &Site) -> Vec<SitePoint> {
 /// dev4 `ring_area_grid_points`: lattice cells of `cell_m` anchored on whole multiples of the
 /// step, each at the mean of its samples inside the ring; the vertex mean if none is.
 fn lattice_cells(ring: &[(i32, i32)], cell_m: f64) -> Vec<SitePoint> {
+    let mut cells = lattice_cells_within(ring, &[], cell_m);
+    if cells.is_empty() {
+        let n = ring.len().max(1) as f64;
+        let first_lon = ring
+            .first()
+            .map_or(0.0, |&(x, y)| z30_corner_degrees(x, y).1);
+        let (lat, lon) = ring.iter().fold((0.0, 0.0), |(a, b), &(x, y)| {
+            let (lat, lon) = z30_corner_degrees(x, y);
+            (a + lat, b + nearest_copy(lon, first_lon, 360.0))
+        });
+        cells.push(SitePoint {
+            lat: lat / n,
+            lon: lon / n,
+            area_m2: cell_m * cell_m,
+        });
+    }
+    cells
+}
+
+/// The lattice cells of a ring less its `holes`, each at the mean of its samples inside and with
+/// their area.
+pub fn lattice_cells_within(
+    ring: &[(i32, i32)],
+    holes: &[PreparedRing],
+    cell_m: f64,
+) -> Vec<SitePoint> {
     let first_lon = ring
         .first()
         .map_or(0.0, |&(x, y)| z30_corner_degrees(x, y).1);
@@ -203,6 +229,9 @@ fn lattice_cells(ring: &[(i32, i32)], cell_m: f64) -> Vec<SitePoint> {
     let lattice_first_lon = (min_lon / lon_step).floor() * lon_step + lon_step / 2.0;
     let mut cells = Vec::new();
     if let Some(prepared) = PreparedRing::new(ring) {
+        let inside = |cell: (i32, i32)| {
+            prepared.contains(cell) && !holes.iter().any(|hole| hole.contains(cell))
+        };
         let mut lat = (min_lat / lat_step).floor() * lat_step + lat_step / 2.0;
         while lat <= max_lat {
             let mut lon = lattice_first_lon;
@@ -212,7 +241,7 @@ fn lattice_cells(ring: &[(i32, i32)], cell_m: f64) -> Vec<SitePoint> {
                     let sample_lat = lat + offset(sample_row, lat_step);
                     for sample_column in 0..SAMPLES_PER_CELL_SIDE {
                         let sample_lon = lon + offset(sample_column, lon_step);
-                        if prepared.contains(degrees_to_z30(sample_lat, sample_lon)) {
+                        if inside(degrees_to_z30(sample_lat, sample_lon)) {
                             (count, sum_lat, sum_lon) =
                                 (count + 1, sum_lat + sample_lat, sum_lon + sample_lon);
                         }
@@ -230,17 +259,6 @@ fn lattice_cells(ring: &[(i32, i32)], cell_m: f64) -> Vec<SitePoint> {
             }
             lat += lat_step;
         }
-    }
-    if cells.is_empty() {
-        let n = vertices.len().max(1) as f64;
-        let (lat, lon) = vertices
-            .iter()
-            .fold((0.0, 0.0), |(a, b), &(lat, lon)| (a + lat, b + lon));
-        cells.push(SitePoint {
-            lat: lat / n,
-            lon: lon / n,
-            area_m2: cell_m * cell_m,
-        });
     }
     cells
 }

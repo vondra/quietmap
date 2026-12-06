@@ -1,4 +1,5 @@
-//! Manifest-selected industrial, wind and solar facilities as point and area sound sources.
+//! Manifest-selected industrial, wind and solar facilities as point and area sound sources. A
+//! military site is read here and emits by its shots, as a part of its field (`ranges`).
 
 use super::cells::{
     AUDIBILITY_FLOOR_DBA, Site, Z30Ring, push_site_points, resolve_area_m2, ring_area_m2,
@@ -65,7 +66,8 @@ pub struct RowEmission {
     pub area_m2: f64,
 }
 
-/// A row's emission with the facility evidence of `joins`; `None` when silent: a dead site
+/// A row's emission with the facility evidence of `joins`; `None` when silent: a military site
+/// (`ranges`), a dead site
 /// (`suppressed`), a gas station, a rail yard, a wind turbine or farm outline (`turbines`), an
 /// inactive site, a transformer (its rating joins its substation), an unknown type, a solar
 /// generator inside its plant (the plant emits) or an untagged solar node without a footprint.
@@ -161,7 +163,7 @@ pub fn convert(
 ) -> Result<usize, String> {
     let mut rows = Vec::new();
     for square in target.with_neighbours() {
-        rows.extend(read_rows(facilities, square)?);
+        rows.extend(mapped_rows(facilities, square)?);
     }
     let mut joins = FacilityJoins::default();
     for row in &rows {
@@ -228,7 +230,7 @@ pub fn site_outlines(
 ) -> Result<RingIndex, String> {
     let mut rows = Vec::new();
     for &square in squares {
-        rows.extend(read_rows(facilities, square)?);
+        rows.extend(mapped_rows(facilities, square)?);
     }
     Ok(site_outlines_from_rows(rows))
 }
@@ -294,50 +296,60 @@ fn place(
     }
 }
 
+/// The industrial rows of `square` with an outline to show: the mapped ones and the military
+/// records' own.
 pub(crate) fn read_rows(
+    facilities: &crate::facilities::Dataset,
+    military: &crate::source_tables::Ranges,
+    square: Square,
+) -> Result<Vec<IndustrialRow>, String> {
+    let mut rows = mapped_rows(facilities, square)?;
+    rows.extend(super::ranges::record_rows(military, Some(square)));
+    Ok(rows)
+}
+
+fn mapped_rows(
     facilities: &crate::facilities::Dataset,
     square: Square,
 ) -> Result<Vec<IndustrialRow>, String> {
-    use crate::facilities::{geometry, records::INDUSTRY};
-    facilities
-        .rows(square, INDUSTRY)?
-        .into_iter()
-        .map(|row| {
-            let keep_tags = matches!(
-                row.source_type,
-                SOURCE_SOLAR_FARM | SOURCE_SUBSTATION | SOURCE_TRANSFORMER | SOURCE_MILITARY_RANGE
-            );
-            let mut rings =
-                geometry::grid_rings(row.geometry.as_deref()).map_err(|e| e.to_string())?;
-            let ring = if rings.is_empty() {
-                Vec::new()
-            } else {
-                rings.remove(0)
-            };
-            Ok(IndustrialRow {
-                osm_kind: row.osm_kind,
-                osm_id: row.osm_id,
-                centroid: geometry::grid_point(row.longitude, row.latitude),
-                source_type: row.source_type,
-                site_subtype: row.site_subtype,
-                name: row.name.unwrap_or_default(),
-                rated_power_kw: row
-                    .capacity
-                    .filter(|v| *v > 0.0 && row.capacity_unit == "kW"),
-                ring,
-                holes: rings,
-                area_m2: row.area_m2.filter(|v| *v > 0.0).map(f64::from),
-                nace: (row.activity > 0).then_some(row.activity),
-                tags: if keep_tags {
-                    parse_tags(&row.osm_tags)
-                } else {
-                    Tags::new()
-                },
-                suppressed: row.suppressed != 0 || row.operating_state == 2,
-                source_id: row.source_id,
-            })
-        })
-        .collect()
+    let rows = facilities.rows(square, crate::facilities::records::INDUSTRY)?;
+    rows.into_iter().map(row_of).collect()
+}
+
+pub(crate) fn row_of(row: crate::facilities::records::Facility) -> Result<IndustrialRow, String> {
+    let keep_tags = matches!(
+        row.source_type,
+        SOURCE_SOLAR_FARM | SOURCE_SUBSTATION | SOURCE_TRANSFORMER | SOURCE_MILITARY_RANGE
+    );
+    let mut rings = crate::facilities::geometry::grid_rings(row.geometry.as_deref())
+        .map_err(|e| e.to_string())?;
+    let ring = if rings.is_empty() {
+        Vec::new()
+    } else {
+        rings.remove(0)
+    };
+    Ok(IndustrialRow {
+        osm_kind: row.osm_kind,
+        osm_id: row.osm_id,
+        centroid: crate::facilities::geometry::grid_point(row.longitude, row.latitude),
+        source_type: row.source_type,
+        site_subtype: row.site_subtype,
+        name: row.name.unwrap_or_default(),
+        rated_power_kw: row
+            .capacity
+            .filter(|v| *v > 0.0 && row.capacity_unit == "kW"),
+        ring,
+        holes: rings,
+        area_m2: row.area_m2.filter(|v| *v > 0.0).map(f64::from),
+        nace: (row.activity > 0).then_some(row.activity),
+        tags: if keep_tags {
+            parse_tags(&row.osm_tags)
+        } else {
+            Tags::new()
+        },
+        suppressed: row.suppressed != 0 || row.operating_state == 2,
+        source_id: row.source_id,
+    })
 }
 
 #[cfg(test)]

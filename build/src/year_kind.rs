@@ -61,6 +61,7 @@ kinds! {
     LegalSpeeds => "legal-speeds",
     Lodgings => "lodgings" [intermediate],
     ModelObservations => "model-observations",
+    MilitaryRanges => "military-ranges",
     MotorcycleShare => "motorcycle-share",
     NationalDem => "national-dem",
     OsmGeography => "osm-geography" [intermediate],
@@ -128,6 +129,7 @@ kinds! {
     VenueSeating => "venue-seating",
     Venues => "venues" [intermediate],
     Water => "water" [intermediate],
+    WeaponClasses => "weapon-classes",
     Weather => "weather" [intermediate],
     Worship => "worship" [intermediate],
     WorshipCalls => "worship-calls",
@@ -195,6 +197,7 @@ impl Kind {
             | HotelTripRate
             | LegalSpeeds
             | Lodgings
+            | MilitaryRanges
             | ModelObservations
             | MotorcycleShare
             | OsmGeography
@@ -239,6 +242,7 @@ impl Kind {
             | VenueCustoms
             | VenueSeating
             | Venues
+            | WeaponClasses
             | Weather
             | Worship
             | WorshipCalls => Admission::Activity,

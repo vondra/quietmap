@@ -42,21 +42,48 @@ impl Dataset {
         })
     }
     pub fn rows(&self, square: Square, role: u8) -> Result<Vec<Facility>, String> {
+        self.read(square, (Some(role), None))
+    }
+
+    /// The industrial rows of one source type in every prepared square: what is decided for a
+    /// whole site wherever its parts lie (a military field's shots).
+    pub fn industrial_rows_of_type(&self, source_type: u8) -> Result<Vec<Facility>, String> {
+        use rayon::prelude::*;
+        let squares: Vec<Square> = (self.squares.iter())
+            .map(|&[x, y]| Square { x, y })
+            .collect();
+        let rows = squares
+            .par_iter()
+            .map(|&square| {
+                let found = records::holds_source_type(&self.path(square), source_type)
+                    .map_err(|error| error.to_string())?;
+                if found {
+                    self.read(square, (Some(records::INDUSTRY), Some(source_type)))
+                } else {
+                    Ok(Vec::new())
+                }
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(rows.into_iter().flatten().collect())
+    }
+
+    fn path(&self, square: Square) -> PathBuf {
+        (self.root.join("z9"))
+            .join(square.x.to_string())
+            .join(square.y.to_string())
+            .join("facilities.arrow")
+    }
+
+    fn read(
+        &self,
+        square: Square,
+        wanted: (Option<u8>, Option<u8>),
+    ) -> Result<Vec<Facility>, String> {
         if !self.squares.contains(&[square.x, square.y]) {
             return Err(format!("facility square not prepared: {square:?}"));
         }
-        records::read(
-            &self
-                .root
-                .join("z9")
-                .join(square.x.to_string())
-                .join(square.y.to_string())
-                .join("facilities.arrow"),
-            &self.year,
-            &self.input_hash,
-            Some(role),
-        )
-        .map_err(|e| e.to_string())
+        records::read(&self.path(square), &self.year, &self.input_hash, wanted)
+            .map_err(|e| e.to_string())
     }
 
     pub fn require_source_context(&self, squares: &[Square]) -> Result<(), String> {
@@ -167,7 +194,7 @@ mod tests {
                 .is_empty()
         );
         let file = root.join("z9/1/2/facilities.arrow");
-        assert!(records::read(&file, "2000", "different inputs", None).is_err());
+        assert!(records::read(&file, "2000", "different inputs", (None, None)).is_err());
         std::fs::write(&manifest_path, format!("{}\n", manifest)).unwrap();
         assert!(Dataset::open(&inputs).is_ok());
         std::fs::write(root.parent().unwrap().join("model"), "{\"changed\":true}").unwrap();

@@ -66,86 +66,66 @@ for (const display of [
       await expect(page.getByTestId('noise-badge').filter({ visible: true })).toHaveText('15 sone Nden')
     })
 
-    test('nearby unmodelled ranges show with null and non-null levels and draw their outline on open', async ({ page }) => {
+    test('a military range is a row of the list: its count or "typical range", then its shots and one shot here', async ({ page }) => {
       await installHermeticMap(page, POINT)
-      const rangeId = '1234567890abcdef'
-      const { lat, lng } = POINT
-      const outline = {
-        type: 'FeatureCollection',
-        features: [{ type: 'Feature', properties: {}, geometry: {
-          type: 'Polygon', coordinates: [[[lng - 0.05, lat - 0.05], [lng + 0.05, lat - 0.05],
-            [lng + 0.05, lat + 0.05], [lng - 0.05, lat + 0.05], [lng - 0.05, lat - 0.05]]],
-        } }],
-      }
-      let requests = 0
-      await page.route('**/api/source-outline/**', async route => {
-        expect(new URL(route.request().url()).pathname).toBe(`/api/source-outline/${rangeId}`)
-        requests++
-        await route.fulfill({ json: outline }).catch(() => {})
-      })
+      await page.route('**/api/source-outline/**', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }))
       await page.goto(mapUrl(POINT))
       const { x, y } = await canvasCenter(page)
       await page.mouse.click(x, y)
-
-      // First: a non-null modelled update keeps the unmodelled range beside the level and shares.
-      const unmodelled = [
-        {
-          id: rangeId,
-          source_type: 'industrial' as const,
-          kind: 'military_training_area' as const,
-          name: 'Fixture Northern Artillery Training Area',
-          inside: false,
-          distance_m: 80,
-          area_m2: 34_200_000,
+      const { lat, lng } = POINT
+      const range = (id: string, name: string, shots: number, more: object, bands?: (number | null)[]) => ({
+        ...roadContributor(SOURCE_DB), id, name, source_type: 'industrial', distance_m: 99, geometry: [[[lat, lng] as [number, number]]],
+        ...(bands ? { shot_bands_db: bands } : {}),
+        metadata: {
+          name, source_type: 'military_range', area_m2: null, sound_power_dba: 125.0, field_km2: 0.71,
+          events_per_day: [shots / 365, 0, 0], duty: [0.04, 0, 0], weapons: 'rifle', firing_days: null,
+          typical_shots: false, record: null, record_url: null, shots_from: null, ...more,
         },
-        {
-          id: 'abcdef1234567890',
-          source_type: 'industrial' as const,
-          kind: 'military_range' as const,
-          name: '',
-          inside: true,
-          distance_m: 0,
-          area_m2: 120_000,
-        },
+      })
+      const data = popupUpdate(1, false, lat, lng, SOURCE_DB)
+      data.top_contributors = [
+        range('00000000000000b1', 'Counted range', 650_000, {
+          record: 'Fixture publisher', record_url: 'https://example.org/range', shots_from: 'its permit application',
+        }, [36, 42, 46, 44, 42, 34, 29, 15]),
+        range('00000000000000b2', 'Field with notices', 1_330_000, {
+          source_type: 'military_training_area', field_km2: 36.4, weapons: 'rifle;howitzer', firing_days: 166,
+          typical_shots: true, record: 'Fixture regiment', record_url: 'https://example.org/notices',
+        }, [36, 42, 46, 44, 42, 34, 29, 15]),
+        // A building's answer may hear a range in no band: its row has no shot to tell.
+        range('00000000000000b3', 'Unheard range', 27_000, { typical_shots: true, field_km2: 0.01 },
+          [null, null, null, null, null, null, null, null]),
       ]
-      const modelled = popupUpdate(1, true, lat, lng, SOURCE_DB)
-      modelled.unmodelled = unmodelled
-      await sendPopupLine(page, modelled)
-      const section = page.getByTestId('unmodelled-section').filter({ visible: true })
-      await expect(page.getByTestId('noise-badge').filter({ visible: true })).toContainText('sone')
-      await expect(section).toBeVisible()
-      await expect(section).toContainText('Not in the level')
-      await expect(section.getByRole('button', { name: /Fixture Northern Artillery Training Area/ })).toContainText('80 m')
-
-      // Second: a null-level update (including a building with no exposed facade) still displays
-      // the unmodelled ranges and draws the opened range's outline.
-      const silent = popupUpdate(2, false, lat, lng, SOURCE_DB)
-      silent.total_lden = null
-      silent.total = { ld: null, le: null, ln: null, lden: null }
-      silent.loudness = null
-      silent.building = { id: 'b1', height_m: 12, floor: 2, facade_receivers: 0 }
-      silent.top_contributors = []
-      silent.unmodelled = unmodelled
-      await sendPopupLine(page, silent)
+      await sendPopupLine(page, data)
       await endPopup(page)
+      const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) }).filter({ visible: true })
+      const detailOf = async (name: string) => {
+        await row(name).click()
+        return row(name).locator('xpath=following-sibling::div[1]')
+      }
+      await expect(row('Counted range')).toContainText('650k shots/yr')
+      await expect(row('Field with notices')).toContainText('typical range')
+      await expect(row('Unheard range')).toContainText('typical range')
 
-      await expect(section).toBeVisible()
-      await expect(section).toContainText('Not in the level')
-      const rangeRow = section.getByRole('button', { name: /Fixture Northern Artillery Training Area/ })
-      await expect(rangeRow).toContainText('80 m')
-      const insideRow = section.getByRole('button', { name: /Military firing range/ })
-      await expect(insideRow).toContainText('Inside')
-      const shade = async () => (await pngCenterPixel(page,
-        await page.screenshot({ clip: { x: x + 60, y: y - 60, width: 1, height: 1 } })))[0]
-      await expect.poll(shade).toBeLessThan(10)
-      await rangeRow.click()
-      await expect.poll(() => requests).toBe(1)
-      await expect.poll(shade).toBeGreaterThan(50)
-      await expect(section).toContainText('Military training area')
-      await expect(section).toContainText('34.2 km²')
-      await expect(section).toContainText('Firing and blast noise is not included in the level.')
-      await rangeRow.click()
-      await expect.poll(shade).toBeLessThan(10)
+      const counted = await detailOf('Counted range')
+      await expect(counted).toContainText('Area0.71 km²')
+      await expect(counted).toContainText('In the level650k rifle shots a year')
+      await expect(counted).toContainText('Count fromits permit application')
+      await expect(counted).toContainText('One rifle shot hereabout 46 dB(A), 50 dB(C)')
+      await expect(counted.getByRole('link', { name: 'Fixture publisher' })).toHaveAttribute('href', 'https://example.org/range')
+
+      const notices = await detailOf('Field with notices')
+      await expect(notices).toContainText('Military training area')
+      await expect(notices).toContainText('Area36 km²')
+      await expect(notices).toContainText('In the level1.3M rifle shots a year')
+      await expect(notices).toContainText('Count froma typical range')
+      await expect(notices).toContainText('Firing days a year166')
+      await expect(notices).toContainText(/One howitzer round here, an estimateabout \d+ dB\(A\), \d+ dB\(C\)/)
+
+      const unheard = await detailOf('Unheard range')
+      await expect(unheard).toContainText('In the level27k rifle shots a year')
+      await expect(unheard).not.toContainText('shot here')
+      await expect(page.getByText('Infinity')).toHaveCount(0)
+      await expect(page.getByText('Not in the level')).toHaveCount(0)
     })
   })
 }

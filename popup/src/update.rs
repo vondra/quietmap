@@ -8,8 +8,8 @@ use crate::candidates::DisplayRef;
 use crate::listing::EvaluatedPiece;
 use crate::scene::Ground;
 use crate::selection::LayerSelection;
-use physics::bands::PERIODS;
 use physics::bands::lden_energy;
+use physics::bands::{BANDS, PERIODS};
 use tiles::geo::LocalFrame;
 use tiles::sources::Layer;
 
@@ -42,6 +42,9 @@ pub struct Contributor {
     pub group_key: u64,
     pub layer: Layer,
     pub energy: [f64; PERIODS],
+    /// Its A-weighted energy per octave band, each period's times the period's hours: what one of
+    /// its events is heard at (a range's shot, `json::shot_bands_db`).
+    pub band_hours: [f64; BANDS],
     /// Its energy per meteorological state, kept apart by its pieces' favourable shares.
     pub weather: crate::percentiles::Weather,
     /// Its nearest piece's horizontal distance, as its row shows it.
@@ -122,8 +125,6 @@ pub struct Update<'u> {
     pub rows: Vec<crate::rows::Row>,
     /// The loudest flights so far.
     pub flights: Vec<LoudFlight>,
-    /// Nearby unmodelled sites (active military ranges / training areas) within notification reach.
-    pub unmodelled: &'u [tiles::unmodelled::NearbySite],
     /// The asked source's loudest pieces, loudest first, and how all of it arrives (final update,
     /// when asked for).
     pub pieces: Vec<EvaluatedPiece>,
@@ -218,7 +219,6 @@ pub fn empty_answer(
     ground: &Ground,
     click: BuildingClick,
     selections: &[LayerSelection],
-    unmodelled: &[tiles::unmodelled::NearbySite],
     surroundings: Option<crate::surroundings::Surroundings>,
     (reads, bytes, read_seconds, started): (usize, u64, f64, std::time::Instant),
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
@@ -245,7 +245,6 @@ pub fn empty_answer(
         layers: layer_answers(selections),
         rows: Vec::new(),
         flights: Vec::new(),
-        unmodelled,
         pieces: Vec::new(),
         arrival: None,
         statistics: Statistics {

@@ -38,7 +38,7 @@ pub fn build(inputs: &YearInputs, squares: &[Square], out: &Path) -> Result<()> 
             .map_err(anyhow::Error::msg)?,
         &inputs.manifest.year,
         &super::fingerprint::observation_inputs(inputs)?,
-        None,
+        (None, None),
     )?;
     let context: BTreeSet<_> = squares
         .iter()

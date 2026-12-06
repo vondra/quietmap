@@ -58,8 +58,8 @@ pub fn classify(
     let mut rings = Vec::with_capacity(sites.len());
     let mut indexed = Vec::new();
     for (row, site) in sites.iter().enumerate() {
-        // Active military ranges are unmodelled annotations and must never win point-observation
-        // containment from an emitting industrial site sharing the area.
+        // An active military range emits by its shots, not as a plant: a registry point inside it
+        // belongs to the industrial site sharing the area, never to the range.
         let ring = if site.role == INDUSTRY
             && site.source_type != physics::emission::industrial::SOURCE_MILITARY_RANGE
         {

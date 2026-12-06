@@ -126,7 +126,32 @@ pub fn write(path: &Path, rows: &[Facility], year: &str, input_hash: &str) -> Re
     Ok(())
 }
 
-pub fn read(path: &Path, year: &str, input_hash: &str, role: Option<u8>) -> Result<Vec<Facility>> {
+/// Whether `path` holds a row of `source_type`, reading that column alone: the world's squares
+/// are scanned for the few that do.
+pub fn holds_source_type(path: &Path, source_type: u8) -> Result<bool> {
+    let file = BufReader::new(File::open(path).with_context(|| path.display().to_string())?);
+    let column = FileReader::try_new(file, None)?
+        .schema()
+        .index_of("source_type")?;
+    let file = BufReader::new(File::open(path)?);
+    for batch in FileReader::try_new(file, Some(vec![column]))? {
+        let batch = batch?;
+        let types =
+            crate::dev4::column::<UInt8Array>(&batch, "source_type").map_err(anyhow::Error::msg)?;
+        if types.iter().flatten().any(|found| found == source_type) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The rows of `path` with the role and the source type asked for (`None`: every one).
+pub fn read(
+    path: &Path,
+    year: &str,
+    input_hash: &str,
+    (role, source_type): (Option<u8>, Option<u8>),
+) -> Result<Vec<Facility>> {
     let reader = FileReader::try_new(
         BufReader::new(File::open(path).with_context(|| path.display().to_string())?),
         None,
@@ -149,8 +174,11 @@ pub fn read(path: &Path, year: &str, input_hash: &str, role: Option<u8>) -> Resu
         let batch = batch?;
         let roles =
             crate::dev4::column::<UInt8Array>(&batch, "role").map_err(anyhow::Error::msg)?;
+        let types =
+            crate::dev4::column::<UInt8Array>(&batch, "source_type").map_err(anyhow::Error::msg)?;
         let indices: Vec<_> = (0..batch.num_rows())
             .filter(|&i| role.is_none_or(|role| roles.value(i) == role))
+            .filter(|&i| source_type.is_none_or(|wanted| types.value(i) == wanted))
             .collect();
         let mut part = vec![Facility::default(); indices.len()];
         macro_rules! required {

@@ -16,6 +16,7 @@ fn native_facility_readers_accept_prepared_fixtures() {
     let selection = std::env::var("QM_FACILITY_TEST_SQUARES").unwrap();
     let inputs = YearInputs::read(Path::new(&manifest), Path::new(&sources)).unwrap();
     let dataset = Dataset::open(&inputs).unwrap();
+    let military = crate::source_tables::Ranges::read(&inputs).unwrap();
     let mut counts = [0_usize; 2];
     for square in selection.split(',') {
         let (x, y) = square.split_once(':').unwrap();
@@ -23,7 +24,7 @@ fn native_facility_readers_accept_prepared_fixtures() {
             x: x.parse().unwrap(),
             y: y.parse().unwrap(),
         };
-        let industrial = industry::read_rows(&dataset, square).unwrap();
+        let industrial = industry::read_rows(&dataset, &military, square).unwrap();
         let leisure = leisure::read_rows(&dataset, square).unwrap();
         counts[0] += industrial.len();
         counts[1] += leisure.len();
@@ -47,7 +48,7 @@ fn native_facility_readers_accept_prepared_fixtures() {
             }
         }
         for row in leisure {
-            if let Some((sound, _)) = leisure::row_emission(&row) {
+            if let Some((sound, _)) = leisure::row_emission(&row, &military) {
                 assert!(sound.day_dba.is_finite());
             }
         }

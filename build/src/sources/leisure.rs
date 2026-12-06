@@ -1,7 +1,8 @@
 //! Open-air leisure facilities and shooting ranges as area sources 1.5 m
 //! above the ground, in the Building layer as dev4 shows them: the area law over the polygon (a
 //! node takes its class's reference footprint; a line is no area and emits from its centroid),
-//! ranges by shots a year unless roofed. Motorsport and unknown classes are silent.
+//! ranges by shots a year unless roofed (a civilian range's: a military one is the industrial
+//! layer's, `ranges`). Motorsport and unknown classes are silent.
 //! Parking serves the buildings around it: no more cars park and leave in a day in the street
 //! strips around than the trip ends of those buildings made by cars that park on the street, nor in
 //! the lots than those made by cars that park off it (houses' cars park on their plots, flats' and
@@ -25,6 +26,9 @@ use crate::dev4::{Dev4, Square, z30_corner_degrees};
 use crate::traffic::{GRID_SIDE, grid_cell, parking_shares};
 use physics::bands::PERIOD_HOURS;
 use physics::emission::leisure::*;
+use physics::emission::shooting::{
+    BY_DAY, CIVILIAN_SHOTS_PER_YEAR, shooting_sound_power, shooting_subtype,
+};
 use physics::emission::spectrum::SoundPower;
 use serde_json::json;
 use tiles::sources::{Attribute, GROUND_FROM_TERRAIN, Layer};
@@ -62,8 +66,12 @@ impl LeisureRow {
     }
 }
 
-/// A row's sound power and area; `None` when silent.
-pub fn row_emission(row: &LeisureRow) -> Option<(SoundPower, f64)> {
+/// A row's sound power and area, a range's shots those of its discipline's class in `ranges`;
+/// `None` when silent.
+pub fn row_emission(
+    row: &LeisureRow,
+    ranges: &crate::source_tables::Ranges,
+) -> Option<(SoundPower, f64)> {
     let (sound, area_m2) = if row.class == SHOOTING {
         let roofed = |key: &str| row.tags.get(key).is_some_and(|value| value != "no");
         if roofed("building") || roofed("indoor") {
@@ -76,7 +84,9 @@ pub fn row_emission(row: &LeisureRow) -> Option<(SoundPower, f64)> {
             .map(|(_, value)| value.as_str())
             .collect();
         let shooting = row.tags.get("shooting").map(String::as_str);
-        let sound = shooting_sound_power(shooting_subtype(shooting, &details, &row.name))?;
+        let class = shooting_subtype(shooting, &details, &row.name).weapon_class()?;
+        let weapon = &ranges.weapons[class];
+        let sound = shooting_sound_power(weapon, CIVILIAN_SHOTS_PER_YEAR, BY_DAY)?;
         (
             sound,
             resolve_area_m2(row.area_m2, row.area_ring(), DEFAULT_RANGE_AREA_M2),
@@ -221,7 +231,7 @@ pub fn convert(
                     CAR_PARK => &mut lots,
                     _ => continue,
                 };
-                if let Some((_, area_m2)) = row_emission(row) {
+                if let Some((_, area_m2)) = row_emission(row, &tables.ranges) {
                     let (r, c) = grid_cell(square, row.centroid);
                     budget.spaces[r * GRID_SIDE + c] += parking_spaces(row, area_m2);
                 }
@@ -234,7 +244,7 @@ pub fn convert(
     let mut emitting = 0;
     {
         for row in rows {
-            let Some((mut sound, area_m2)) = row_emission(&row) else {
+            let Some((mut sound, area_m2)) = row_emission(&row, &tables.ranges) else {
                 continue;
             };
             if row.class == OUTDOOR_SEATING
@@ -311,7 +321,7 @@ fn heard_of(class: u8, sound: &SoundPower, movements: f64) -> (Option<[f64; 3]>,
         (Some(events), duty)
     };
     if class == SHOOTING {
-        let per_day = SHOTS_PER_YEAR / 365.0;
+        let per_day = CIVILIAN_SHOTS_PER_YEAR / 365.0;
         return events(
             per_day,
             sound.day_dba + 10.0 * (PERIOD_HOURS[0] * 3_600.0 / per_day).log10(),
@@ -382,6 +392,13 @@ pub(crate) fn read_rows(
 mod tests {
     use super::*;
 
+    fn emission(row: &LeisureRow) -> Option<(SoundPower, f64)> {
+        row_emission(
+            row,
+            &crate::source_tables::SourceTables::test_fixture().ranges,
+        )
+    }
+
     fn node(class: u8) -> LeisureRow {
         LeisureRow {
             osm_kind: "node".into(),
@@ -399,7 +416,7 @@ mod tests {
     /// A padel node is the reference court: active 90 minus 9 dB of season and duty, 81 dB(A).
     #[test]
     fn a_node_is_its_class_reference_footprint_and_a_line_is_no_area() {
-        let (sound, area_m2) = row_emission(&node(PADEL)).unwrap();
+        let (sound, area_m2) = emission(&node(PADEL)).unwrap();
         assert_eq!(area_m2, 200.0);
         assert!((sound.day_dba - 81.0).abs() < 0.2);
         let (x, y) = (1 << 29, 1 << 29);
@@ -409,24 +426,24 @@ mod tests {
             ring: chain,
             ..node(PITCH)
         };
-        assert_eq!(row_emission(&line), row_emission(&node(PITCH)));
+        assert_eq!(emission(&line), emission(&node(PITCH)));
     }
 
     #[test]
     fn motorsport_unknown_and_roofed_ranges_are_silent() {
-        assert_eq!(row_emission(&node(MOTORSPORT)), None);
-        assert_eq!(row_emission(&node(ARTIFICIAL_TURF_PITCH + 1)), None);
+        assert_eq!(emission(&node(MOTORSPORT)), None);
+        assert_eq!(emission(&node(ARTIFICIAL_TURF_PITCH + 1)), None);
         let roofed = LeisureRow {
             tags: parse_tags(r#"{"indoor":"yes"}"#),
             ..node(SHOOTING)
         };
-        assert_eq!(row_emission(&roofed), None);
+        assert_eq!(emission(&roofed), None);
         let archery = LeisureRow {
             tags: parse_tags(r#"{"shooting":"archery"}"#),
             ..node(SHOOTING)
         };
-        assert_eq!(row_emission(&archery), None);
-        let (range, area_m2) = row_emission(&node(SHOOTING)).unwrap();
+        assert_eq!(emission(&archery), None);
+        let (range, area_m2) = emission(&node(SHOOTING)).unwrap();
         assert!((range.day_dba - 110.0).abs() < 0.05 && area_m2 == 10_000.0);
     }
 
@@ -445,12 +462,12 @@ mod tests {
             let seconds = duty[period] * PERIOD_HOURS[period] * 3_600.0 / movements[period];
             assert!((seconds - 4.0).abs() < 0.1, "period {period}: {seconds} s");
         }
-        let (range, _) = row_emission(&node(SHOOTING)).unwrap();
+        let (range, _) = emission(&node(SHOOTING)).unwrap();
         let (shots, duty) = heard_of(SHOOTING, &range, 0.0);
         let shots = shots.unwrap();
         assert!((shots[0] - 20_000.0 / 365.0).abs() < 0.01 && shots[1] + shots[2] < 0.001);
         assert!((duty[0] * PERIOD_HOURS[0] * 3_600.0 / shots[0] - 1.0).abs() < 0.01);
-        let (pitch, _) = row_emission(&node(PITCH)).unwrap();
+        let (pitch, _) = emission(&node(PITCH)).unwrap();
         let (uses, duty) = heard_of(PITCH, &pitch, 0.0);
         let played = 4.0 * 40.0 / (84.0 * 52.0);
         assert!(
@@ -458,7 +475,7 @@ mod tests {
             "{duty:?}"
         );
         assert!(duty[2] < 0.001);
-        let (court, _) = row_emission(&node(TENNIS)).unwrap();
+        let (court, _) = emission(&node(TENNIS)).unwrap();
         let (_, duty) = heard_of(TENNIS, &court, 0.0);
         assert!((duty[0] - 0.126).abs() < 0.001, "{duty:?}");
     }

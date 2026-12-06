@@ -73,7 +73,7 @@ pub fn bands_of_a_weighted_level(level_dba: f64, spectrum_db: &[f64; BANDS]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::emission::{industrial, leisure, settlement, ships, wind};
+    use crate::emission::{industrial, leisure, settlement, ships, shooting, wind};
 
     #[track_caller]
     fn assert_day_sum_is_the_level(sound: SoundPower, what: &str) {
@@ -120,13 +120,12 @@ mod tests {
                 assert_day_sum_is_the_level(sound, "leisure class");
             }
         }
-        for subtype in [
-            leisure::ShootingSubtype::Rifle,
-            leisure::ShootingSubtype::Pistol,
-            leisure::ShootingSubtype::Shotgun,
-        ] {
-            assert_day_sum_is_the_level(leisure::shooting_sound_power(subtype).unwrap(), "shots");
-        }
+        let rifle = shooting::WeaponClass {
+            single_shot_dba: 139.0,
+            spectrum_db: [-15.0, -7.3, -0.2, 2.4, 0.0, -4.4, -5.7, -7.0],
+        };
+        let shots = shooting::shooting_sound_power(&rifle, 20_000.0, shooting::BY_DAY);
+        assert_day_sum_is_the_level(shots.unwrap(), "shots");
     }
 
     #[test]

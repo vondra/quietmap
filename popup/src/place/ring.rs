@@ -181,7 +181,6 @@ pub(crate) fn build_place(
             setup.frame,
             setup.centre,
             setup.weather,
-            setup.unmodelled,
             footprint,
             ground,
             obstacles,
@@ -203,7 +202,6 @@ pub(crate) fn build_place(
                 ground,
                 building.click,
                 &empty_selections,
-                &building_place.unmodelled,
                 surroundings,
                 io,
                 emit,
@@ -219,7 +217,6 @@ pub(crate) fn build_place(
             setup.frame,
             setup.centre,
             setup.weather,
-            setup.unmodelled,
             ground,
             obstacles,
         )?))

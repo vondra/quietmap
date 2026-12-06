@@ -363,7 +363,6 @@ mod tests {
             anchor_lat: tile.centre().to_degrees().0,
             anchor_lon: tile.centre().to_degrees().1,
             weather,
-            unmodelled: Vec::new(),
             receivers: vec![
                 PlaceReceiver {
                     position: [-5.0, 0.0],

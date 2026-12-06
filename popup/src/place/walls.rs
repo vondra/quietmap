@@ -407,7 +407,6 @@ mod tests {
                 },
                 alpha_db_per_km: [0.0; BANDS],
             },
-            unmodelled: Vec::new(),
             receivers: vec![
                 PlaceReceiver {
                     position: [0.0, 0.0],

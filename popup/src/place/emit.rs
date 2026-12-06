@@ -117,7 +117,6 @@ impl<'a> PlaceRun<'a> {
             layers: std::mem::take(&mut out.layers),
             rows: std::mem::take(&mut out.rows),
             flights: listed_flights,
-            unmodelled: &self.place.unmodelled,
             pieces,
             arrival,
             statistics: Statistics {

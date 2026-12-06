@@ -1,20 +1,6 @@
 // What a contributor is called in the popup: layer and class words, the contributor's label, and
 // what the aircraft layer is made of.
-import type { AircraftKind, Contributor, UnmodelledSite } from '../../types/noise'
-
-export const UNMODELLED_LABELS: Record<string, string> = {
-  military_range: 'Military firing range',
-  military_training_area: 'Military training area',
-  military_danger_area: 'Military danger area',
-}
-
-export function unmodelledKindLabel(kind: string): string {
-  return UNMODELLED_LABELS[kind] ?? kind.replace(/_/g, ' ')
-}
-
-export function unmodelledLabel(site: UnmodelledSite): string {
-  return site.name || unmodelledKindLabel(site.kind)
-}
+import type { AircraftKind, Contributor } from '../../types/noise'
 
 export const SOURCE_LABELS: Record<string, string> = {
   road: 'Roads',
@@ -59,6 +45,8 @@ const SUBTYPE_LABELS: Record<string, Record<string, string>> = {
     wind_turbine: 'Wind turbine',
     solar_farm: 'Solar farm',
     substation: 'Substation',
+    military_range: 'Military range',
+    military_training_area: 'Military training area',
   },
   ship: {
     // Keys ARE the backend names (emission/ships.rs::ShipClass::name).

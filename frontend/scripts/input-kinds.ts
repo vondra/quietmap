@@ -23,6 +23,7 @@ export const INPUT_KINDS = [
   "legal-speeds",
   "lodgings",
   "model-observations",
+  "military-ranges",
   "motorcycle-share",
   "national-dem",
   "osm-geography",
@@ -90,6 +91,7 @@ export const INPUT_KINDS = [
   "venue-seating",
   "venues",
   "water",
+  "weapon-classes",
   "weather",
   "worship",
   "worship-calls"
