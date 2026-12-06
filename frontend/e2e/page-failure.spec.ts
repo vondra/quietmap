@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { popupUpdate } from './answers'
 import { signedInMap } from './media-server'
-import { FIXTURE_DB, PHONE, POINT, canvasCenter, installHermeticMap, mapUrl, openPoint, popupRequests, sendPopupLine } from './support'
+import { FIXTURE_DB, PHONE, POINT, canvasCenter, installHermeticMap, mapUrl, openPoint, pngCenterPixel, popupRequests, sendPopupLine } from './support'
 
 /** The detailed calculation's part, which a map updated since the page opened no longer has. */
 const REMOVED_PART = '**/assets/CalculationDetails-*.js'
@@ -63,6 +63,105 @@ test('desktop: a part the map no longer has shows a message and a reload, which 
   await expect.poll(() => popupRequests(page)).toHaveLength(1)
   await sendPopupLine(page, popupUpdate(1, false, POINT.lat, POINT.lng, FIXTURE_DB))
   await expect(page.locator('[data-testid="calculation"]:visible')).toBeVisible()
+})
+
+test('desktop: losing WebGL context or the optional RTL script does not break the page', async ({ page }) => {
+  await installHermeticMap(page, POINT)
+  const reports = await errorReports(page)
+  const pageErrors: string[] = []
+  page.on('pageerror', err => pageErrors.push(err.message))
+  let rtlRequests = 0
+  await page.route('**/assets/mapbox-gl-rtl-text*.js', route => {
+    rtlRequests++
+    return route.abort('failed')
+  })
+  const stayRequests: string[] = []
+  await page.route('**/api/stay?**', route => {
+    stayRequests.push(route.request().url())
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ listings: [], nights: 2, currency: 'EUR', expiresIn: 3300, failure: null }),
+    })
+  })
+  // Distinct 1x1 PNGs so Forest visually tints the centre green while Elevation stays transparent
+  // over the heatmap: turning Forest off during context loss must restore the untinted heatmap pixel.
+  const transparentPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    'base64',
+  )
+  const greenPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const rasterRequests: string[] = []
+  await page.route('**/api/raster/**', route => {
+    const url = route.request().url()
+    rasterRequests.push(url)
+    return route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: url.includes('/api/raster/forest/') ? greenPng : transparentPng,
+    })
+  })
+  await page.goto(`${mapUrl(POINT)}&data=elevation,forest`)
+  // Mount StayLayer so its layer-filtered hover listeners are also active during context loss.
+  await page.getByRole('button', { name: 'Places to stay' }).click()
+  await expect.poll(() => stayRequests.length).toBeGreaterThanOrEqual(1)
+  await expect.poll(() => rasterRequests.some(u => u.includes('/api/raster/forest/'))).toBe(true)
+  const canvas = page.locator('.maplibregl-canvas')
+  const { x, y } = await canvasCenter(page)
+  // Wait for the green Forest data layer to render over the map centre before losing context.
+  await expect.poll(async () => {
+    const px = await pngCenterPixel(page, await canvas.screenshot())
+    return px[1] > 100 && px[1] > px[0]
+  }).toBe(true)
+  await expect.poll(() => rtlRequests).toBeGreaterThanOrEqual(1)
+  // Lose the real WebGL context and wait for MapLibre's webglcontextlost handler to run.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const el = document.querySelector<HTMLCanvasElement>('.maplibregl-canvas')
+    const gl = el?.getContext('webgl2') ?? el?.getContext('webgl')
+    const ext = gl?.getExtension('WEBGL_lose_context')
+    if (!el || !ext) return reject(new Error('WEBGL_lose_context unavailable'))
+    ;(window as unknown as { __loseGl?: WEBGL_lose_context }).__loseGl = ext
+    el.addEventListener('webglcontextlost', () => resolve(), { once: true })
+    ext.loseContext()
+  }))
+  // While map.style is null: toggle Railways twice, turn Forest off (must not resurrect on restore),
+  // move pointer over StayLayer, and click away from the centre pixel.
+  await page.getByRole('button', { name: 'Railways' }).click()
+  await page.getByRole('button', { name: 'Railways' }).click()
+  await page.getByRole('button', { name: 'Forest' }).click()
+  await page.mouse.move(x + 10, y + 10)
+  await page.mouse.click(x + 40, y + 40)
+  await expect(page.getByRole('heading', { name: 'Something went wrong.' })).toHaveCount(0)
+  expect(reports).toHaveLength(0)
+  expect(pageErrors).toEqual([])
+  const requestsBeforeRestore = (await popupRequests(page)).length
+  const forestCountBeforeRestore = rasterRequests.filter(u => u.includes('/api/raster/forest/')).length
+  const elevationCountBeforeRestore = rasterRequests.filter(u => u.includes('/api/raster/elevation/')).length
+  // Restore WebGL context and confirm the heatmap (warm brown, not black and not green),
+  // active data layers, and clicks recover cleanly while Forest stays off.
+  await page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const el = document.querySelector<HTMLCanvasElement>('.maplibregl-canvas')
+    const ext = (window as unknown as { __loseGl?: WEBGL_lose_context }).__loseGl
+    if (!el || !ext) return reject(new Error('WEBGL_lose_context unavailable'))
+    el.addEventListener('webglcontextrestored', () => resolve(), { once: true })
+    ext.restoreContext()
+  }))
+  await expect.poll(async () => {
+    const px = await pngCenterPixel(page, await canvas.screenshot())
+    return px[0] > px[1] && px[1] > px[2] && px[0] > 20
+  }).toBe(true)
+  await expect.poll(() => rasterRequests.filter(u => u.includes('/api/raster/elevation/')).length)
+    .toBeGreaterThan(elevationCountBeforeRestore)
+  expect(rasterRequests.filter(u => u.includes('/api/raster/forest/')).length).toBe(forestCountBeforeRestore)
+  await page.mouse.click(x, y)
+  await expect.poll(async () => (await popupRequests(page)).length).toBeGreaterThan(requestsBeforeRestore)
+  await sendPopupLine(page, popupUpdate(1, false, POINT.lat, POINT.lng, FIXTURE_DB))
+  await expect(page.getByTestId('open-place')).toBeVisible()
+  expect(reports).toHaveLength(0)
+  expect(pageErrors).toEqual([])
 })
 
 test.describe('phone', () => {

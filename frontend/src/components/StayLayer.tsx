@@ -39,7 +39,7 @@ interface StayAnswer {
 /** The place whose pin is under a map point, if any, as it is seen: the price label clicked (labels
  *  lie over the dots), else the nearest dot within reach, in the world copy the click is in. */
 export function stayAt(map: MapLibreMap, point: { x: number; y: number }): Stay | null {
-  if (!map.getLayer(DOTS)) return null
+  if (!map.style || !map.getLayer(DOTS)) return null
   const [label] = map.queryRenderedFeatures([point.x, point.y], { layers: [PRICES] })
   if (label) return stayOfFeature(label)
   const reach = window.matchMedia('(pointer: coarse)').matches ? FINGER_PX : DOT_PX
@@ -79,16 +79,29 @@ export default function StayLayer({ search, maxPrice, metric, quietThreshold }: 
     }
     const pointer = () => { map.getCanvas().style.cursor = 'pointer' }
     const away = () => { map.getCanvas().style.cursor = '' }
-    settle()
-    map.on('moveend', settle)
-    map.on('mouseenter', PINS, pointer)
-    map.on('mouseleave', PINS, away)
-    return () => {
-      clearTimeout(resting)
-      map.off('moveend', settle)
+    // MapLibre's layer-filtered mouseenter/mouseleave delegate calls map.getLayer on every
+    // mousemove, which throws while map.style is null during a WebGL context loss.
+    const unbindHover = () => {
       map.off('mouseenter', PINS, pointer)
       map.off('mouseleave', PINS, away)
       away()
+    }
+    const bindHover = () => {
+      unbindHover()
+      map.on('mouseenter', PINS, pointer)
+      map.on('mouseleave', PINS, away)
+    }
+    settle()
+    map.on('moveend', settle)
+    if (map.style) bindHover()
+    map.on('webglcontextlost', unbindHover)
+    map.on('webglcontextrestored', bindHover)
+    return () => {
+      clearTimeout(resting)
+      map.off('moveend', settle)
+      map.off('webglcontextlost', unbindHover)
+      map.off('webglcontextrestored', bindHover)
+      unbindHover()
     }
   }, [mapRef])
 

@@ -1,8 +1,8 @@
 // The map: basemap, noise heatmap, quiet zones, places to stay, hover readout, search flight, the
 // click popup and the track of the loudest flight highlighted in it.
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
-import Map, { NavigationControl, GeolocateControl, type MapRef, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
-import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance } from 'maplibre-gl'
+import Map, { NavigationControl, GeolocateControl, useMap, type MapRef, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
+import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance, type StyleSpecification } from 'maplibre-gl'
 // The package's exports name its ES module only; MapLibre's workers load this script file.
 import rtlTextPlugin from '../../node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url'
 import FlyToLocation from './FlyToLocation'
@@ -36,7 +36,23 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 // back to a name in English and shows none where OpenStreetMap has no English one. Loaded with the
 // map from its own origin: left for the first such name, it never comes while every name in view
 // has an English one to fall back to (Cairo stayed without its Arabic name).
-void setRTLTextPlugin(new URL(rtlTextPlugin, location.href).href, false)
+// Optional: a failed load leaves Arabic and Hebrew names to their English fallback for this page rather than raising an unhandled rejection.
+void setRTLTextPlugin(new URL(rtlTextPlugin, location.href).href, false).catch(() => {})
+
+/** After a WebGL context loss MapLibre restores the pre-loss style snapshot, missing any
+ *  <Source>/<Layer> added, removed or updated while the map had no style. Reloading the
+ *  basemap lets react-map-gl rebuild every source and layer from current props. */
+function ReloadStyleOnContextRestore({ mapStyle }: { mapStyle: StyleSpecification }) {
+  const { current: mapRef } = useMap()
+  useEffect(() => {
+    if (!mapRef) return
+    const map = mapRef.getMap()
+    const reload = () => { map.setStyle(mapStyle, { diff: false }) }
+    map.on('webglcontextrestored', reload)
+    return () => { map.off('webglcontextrestored', reload) }
+  }, [mapRef, mapStyle])
+  return null
+}
 
 interface MapViewProps {
   isCurrentDetailPosition: (position: { lat: number; lng: number }) => boolean
@@ -232,6 +248,7 @@ export default function MapView({
       <FlightTrackLayer highlight={highlight ?? null} />
       <SegmentFanLayer fan={segmentFan ?? null} />
       <PublicOverlayOrder />
+      <ReloadStyleOnContextRestore mapStyle={mapStyle} />
       <MapStateSync view={view} onViewChange={onViewChange} />
     </Map>
   )

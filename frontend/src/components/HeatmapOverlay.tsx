@@ -118,24 +118,43 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
   }, [])
   useEffect(() => () => dropTileTails(''), [dropTileTails])
 
-  // One interleaved MapboxOverlay (shares MapLibre's GL context).
+  // One interleaved MapboxOverlay (shares MapLibre's GL context), detached on WebGL context loss
+  // (freeing cached tiles while lost and avoiding cross-context GL deletes) and rebuilt on restore.
   useEffect(() => {
     if (!mapRef) return
     const map = mapRef.getMap()
-    const next = new MapboxOverlay({ interleaved: true, layers: [] })
-    map.addControl(next)
-    setOverlay(next)
-    return () => {
-      map.removeControl(next)
+    let current: MapboxOverlay | null = null
+    const detach = () => {
+      if (!current) return
+      map.removeControl(current)
+      current = null
+      dropTileTails('')
       setOverlay(null)
     }
-  }, [mapRef])
+    const attach = () => {
+      detach()
+      current = new MapboxOverlay({ interleaved: true, layers: [] })
+      map.addControl(current)
+      setOverlay(current)
+    }
+    attach()
+    map.on('webglcontextlost', detach)
+    map.on('webglcontextrestored', attach)
+    return () => {
+      map.off('webglcontextlost', detach)
+      map.off('webglcontextrestored', attach)
+      detach()
+    }
+  }, [mapRef, dropTileTails])
 
   // Pick the mode by zoom and push the deck layers. Cheap — no fetch (the
   // composite is built in `update`); also handles anchor changes.
   const apply = useCallback(() => {
     if (!overlay || !mapRef) return
     const map = mapRef.getMap()
+    // MapLibre clears map.style between webglcontextlost and webglcontextrestored; an unloaded
+    // style after restore is safe because MapboxOverlay saves layers and replays on styledata.
+    if (!map.style) return
     const beforeId = anchor.current
     const layers = []
     // No published build yet (manifest still resolving) → no tile layers; the

@@ -27,8 +27,9 @@ export default function DataLayersOverlay({ layers }: { layers: DataLayerId[] })
   // own layers: created in the panel's order they stack in it, and one switched on later, or
   // re-added after a basemap switch in any order, is moved into it (a layer moves when its beforeId
   // changes).
+  const present = new Set(style?.layers.map(layer => layer.id))
   const beneath = (at: number) =>
-    on.slice(at + 1).map(layer => dataLayerStyleId(layer.id)).find(id => map?.getLayer(id))
+    on.slice(at + 1).map(layer => dataLayerStyleId(layer.id)).find(id => present.has(id))
     ?? overlayAnchorId(style)
   return on.map((layer, at) => (
     <Source
