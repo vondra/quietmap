@@ -116,7 +116,7 @@ test('a part is refused before its body is read when its sign-in, its headers or
     [415, owner, { 'content-type': 'audio/mpeg' }], [415, device(), { 'content-type': 'image/jpeg' }], [400, owner, { 'upload-offset': 'x' }],
     [400, owner, { 'upload-length': '0' }], [400, owner, { 'upload-length': '500' }], [413, owner, { 'upload-length': String(200 * 1024 ** 2) }],
     [400, owner, { 'x-quietmap-media': about({ lat: 91 }) }], [400, device(), { 'x-quietmap-media': about() }], [400, device('short'), {}],
-    [400, owner, { 'upload-length': String(recording.length + 1) }],
+    [400, owner, { 'upload-length': String(recording.length + 1) }], [415, owner, { 'content-encoding': 'gzip' }],
   ] as const) {
     assert.equal(await unread(headers, fields), status, `${status} ${JSON.stringify(fields)}`)
   }
@@ -157,7 +157,13 @@ test("an upload in parts holds its room from its first part: an account's items,
   assert.equal(refused.statusCode, 429)
   assert.ok(Number(refused.headers['retry-after']) > 86_000)
   assert.equal((await sendAnonymous(201, recording)).statusCode, 429)
-  assert.equal((await sendPart(device(), 200, recording, 0, recording.length)).statusCode, 200)
+  // Refused for its body and sent again under its id, it takes no second place in the device's day.
+  assert.equal((await sendPart(device(), 200, Buffer.alloc(recording.length), 0, recording.length)).statusCode, 400)
+  assert.equal((await sendPart(device(), 200, recording, 0, 0)).statusCode, 204)
+  // A page from before the parts sends it whole: not refused for the place its own beginning holds, nor
+  // when it sends it again after a lost answer.
+  for (const _answer of ['kept', 'lost and sent again']) assert.equal((await sendAnonymous(200, recording)).statusCode, 200, _answer)
+  assert.deepEqual(receipts(), { count: ANONYMOUS_TAKES_A_DEVICE_A_DAY, bytes: ANONYMOUS_TAKES_A_DEVICE_A_DAY * recording.length })
   // Begun in parts and then sent whole by a page from before them: one take, counted once.
   assert.equal((await sendPart(device(id(7)), 300, recording, 0, 0)).statusCode, 204)
   assert.equal((await sendAnonymous(300, recording, { device: id(7) })).statusCode, 200)
@@ -171,6 +177,13 @@ test("an upload in parts holds its room from its first part: an account's items,
   assert.equal((await low.sendPart(low.signIn('owner@example.org'), 1, long, 0, 0)).statusCode, 507)
   assert.equal((await low.sendPart(device(), 2, long, 0, 0)).statusCode, 507)
   assert.equal((await low.sendPart(device(), 3, recording, 0, 0)).statusCode, 204)
+  // What is free is first the uploads' begun, whose bytes come by and by: a floor three WAVs under it
+  // has room for one upload's body and WAV, not for a second's too.
+  const held = await server(t, { diskFreeMinBytes: disk.bavail * disk.bsize - 3 * long.length })
+  assert.equal((await held.sendPart(device(), 1, long, 0, 0)).statusCode, 204)
+  assert.equal((await held.sendPart(held.signIn('owner@example.org'), 2, long, 0, 0)).statusCode, 507)
+  assert.equal((await held.sendAnonymous(3, long, { device: id(9) })).statusCode, 507)
+  assert.equal((await held.sendPart(device(), 4, recording, 0, 0)).statusCode, 204)
 })
 
 test('the parts of takes without an account are read four at a time across the server; an empty part waits for none', async (t) => {

@@ -1,10 +1,11 @@
 // The FLAC a take travels as: the page's encoder and the server's decoder rebuild every kind of sound
 // to the bit, at any rate and block size; its bytes are FLAC, as FFmpeg's decoder read a file of them
 // with its checksums on (the golden file); a quiet take is a fraction of its WAV and no sound more than
-// the bound the server reads; and anything that encoder did not write is refused.
+// the bound the server reads; and anything that encoder did not write is refused, a frame under another
+// header or with bits in its padding too, though its checksums hold.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { FLAC_FRAME_SAMPLES, flacBytesMax, flacStream } from '../../../frontend/src/lib/flac.ts'
+import { FLAC_FRAME_SAMPLES, FLAC_HEADER_BYTES, flacBytesMax, flacCrc16, flacCrc8, flacStream } from '../../../frontend/src/lib/flac.ts'
 import { flacAndWav, noise } from '../test-fixtures/media-routes.ts'
 import { wavOfFlac } from './flac.ts'
 
@@ -59,4 +60,21 @@ test("what the page's encoder did not write is refused: a flipped bit, a cut or 
   ] as const) {
     assert.equal(typeof wavOfFlac(file), 'string', what)
   }
+})
+
+test("a frame the page's encoder would write otherwise is refused though its checksums hold: its rate left to the stream, a bit in its padding", async () => {
+  const { flac } = await flacAndWav(noise(100, 300))
+  const checked = (file: Buffer) => {
+    file.writeUInt16BE(flacCrc16(file, FLAC_HEADER_BYTES, file.length - 2), file.length - 2)
+    return file
+  }
+  // The frame's header is ten bytes: the last two before its checksum say the rate, which FLAC lets a
+  // header leave to the stream's.
+  const header = Buffer.from([0xff, 0xf8, flac[FLAC_HEADER_BYTES + 2] & 0xf0, 0x08, 0x00, flac[FLAC_HEADER_BYTES + 5], flac[FLAC_HEADER_BYTES + 6]])
+  const rateLeftToTheStream = checked(Buffer.concat([flac.subarray(0, FLAC_HEADER_BYTES), header, Buffer.from([flacCrc8(header, 0, header.length)]), flac.subarray(FLAC_HEADER_BYTES + 10)]))
+  const paddingSet = Buffer.from(flac)
+  paddingSet[flac.length - 3] ^= 1
+  assert.notEqual(typeof wavOfFlac(flac), 'string')
+  assert.equal(typeof wavOfFlac(rateLeftToTheStream), 'string')
+  assert.equal(typeof wavOfFlac(checked(paddingSet)), 'string')
 })

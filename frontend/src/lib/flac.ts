@@ -53,11 +53,31 @@ function rateCode(sampleRate: number): { code: number, value: number } {
   return sampleRate % 10 === 0 ? { code: 0b1110, value: sampleRate / 10 } : { code: 0, value: 0 }
 }
 
+/** A frame's header with its checksum: of `count` samples, the stream's `frameNumber`th, at
+ *  `sampleRate`. The decoder takes a frame only under these very bytes. */
+export function flacFrameHeader(count: number, frameNumber: number, sampleRate: number): Uint8Array {
+  const rate = rateCode(sampleRate)
+  const full = count === FLAC_FRAME_SAMPLES
+  const header = [
+    0xff, 0xf8, // the sync code, frames of one size
+    ((full ? 0b1100 : 0b0111) << 4) | rate.code, // 4096 samples, or their number less one in 16 bits below
+    0b0000_1000, // one channel, 16 bits
+    // The frame's number as UTF-8 codes a character: 7, 11 or 16 bits, room for 74 hours at 48 kHz.
+    ...(frameNumber < 0x80 ? [frameNumber] : frameNumber < 0x800 ? [0xc0 | (frameNumber >> 6), 0x80 | (frameNumber & 0x3f)]
+      : [0xe0 | (frameNumber >> 12), 0x80 | ((frameNumber >> 6) & 0x3f), 0x80 | (frameNumber & 0x3f)]),
+    ...(full ? [] : [(count - 1) >> 8, (count - 1) & 0xff]),
+    ...(rate.code ? [rate.value >> 8, rate.value & 0xff] : []),
+  ]
+  return Uint8Array.from([...header, flacCrc8(Uint8Array.from(header), 0, header.length)])
+}
+
 /** One frame of `count` of `samples`, the stream's `frameNumber`th, at `sampleRate`. */
 function flacFrame(samples: Int16Array, count: number, frameNumber: number, sampleRate: number, residuals: Int32Array[], sums: Float64Array): Uint8Array<ArrayBuffer> {
   // Nothing chosen below is longer than the samples verbatim.
   const out = new Uint8Array(count * 2 + FRAME_BYTES_BESIDE_SAMPLES)
-  let at = 0
+  const header = flacFrameHeader(count, frameNumber, sampleRate)
+  out.set(header)
+  let at = header.length
   let held = 0
   let heldBits = 0
   /** Writes the lowest `bits` (at most 24) of `value`, highest first. */
@@ -70,19 +90,6 @@ function flacFrame(samples: Int16Array, count: number, frameNumber: number, samp
     }
     held &= (1 << heldBits) - 1
   }
-
-  const rate = rateCode(sampleRate)
-  write(0b1111_1111_1111_1000, 16) // the sync code, frames of one size
-  write(count === FLAC_FRAME_SAMPLES ? 0b1100 : 0b0111, 4) // 4096 samples, or their number less one in 16 bits
-  write(rate.code, 4)
-  write(0b0000_1000, 8) // one channel, 16 bits
-  // The frame's number as UTF-8 codes a character: 7, 11 or 16 bits, room for 74 hours at 48 kHz.
-  if (frameNumber < 0x80) write(frameNumber, 8)
-  else if (frameNumber < 0x800) write(0b1100_0000_1000_0000 | ((frameNumber >> 6) << 8) | (frameNumber & 0x3f), 16)
-  else write(0b1110_0000_1000_0000_1000_0000 | ((frameNumber >> 12) << 16) | (((frameNumber >> 6) & 0x3f) << 8) | (frameNumber & 0x3f), 24)
-  if (count !== FLAC_FRAME_SAMPLES) write(count - 1, 16)
-  if (rate.code) write(rate.value, 16)
-  write(flacCrc8(out, 0, at), 8)
 
   // The residual each fixed predictor leaves, and its size past the samples every order predicts.
   let order = -1
