@@ -2,17 +2,19 @@
 // mocked: on a phone the open place's row under the search field carries the microphone, which records at
 // its tap and says how to help the take, asking a microphone the camera still holds again until it comes, else
 // telling to try again in a moment, and a person's no at once; the take shows its level, runs until
-// Stop and goes to the account as the WAV the server takes, under an id of its own, with the place, the
-// time of its first sound and how it was recorded, unless its first seconds carry no sound; one the
-// server did not keep waits in the browser, through a reload, plays from the page, and is sent again
-// under the same id, by itself or at a tap, then listed, and a tap plays it from the server. A photo is
+// Stop and goes to the account in parts, as the FLAC the server rebuilds its WAV from, under an id of its
+// own, with the place, the time of its first sound and how it was recorded, unless its first seconds
+// carry no sound; one the server did not keep waits in the browser, through a reload, plays from the
+// page, and is sent again under the same id, by itself or at a tap, then listed, and a tap plays it from
+// the server; one whose line dropped goes on from where it stopped, after a reload too, and soon again
+// while parts get through. A photo is
 // drawn again as a JPEG at most 2048 pixels a side without the camera's EXIF and kept. Signed out, on an
 // iPhone's and a Pixel's screen, the place has the microphone and no camera, and a take goes without an
 // account, carrying nothing written, claimed once signed in on the phone, its refusals said plainly. On
 // a desktop without touch the place has no such buttons.
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page, type Route } from '@playwright/test'
-import { ACCOUNT, json, signedInMap, type SentWithoutAccount } from './media-server'
+import { ACCOUNT, json, signedInMap, wavOf, type SentWithoutAccount } from './media-server'
 import { IPHONE, PHONE, POINT, canvasCenter, mapUrl, openPoint } from './support'
 
 test.use({ ...PHONE, permissions: ['microphone'] })
@@ -90,7 +92,7 @@ test('a tap not meant is undone: a take discarded while it records is sent nowhe
   expect(sent).toHaveLength(0)
 })
 
-test('a recording at the open place goes to the account as a WAV; one not kept waits and is sent again under its id at a tap', async ({ page }) => {
+test('a recording at the open place goes to the account as a FLAC of its samples; one not kept waits and is sent again under its id at a tap', async ({ page }) => {
   const { sent } = await signedInMap(page, { refuseFirst: true })
   await page.clock.install()
   const row = await openPoint(page)
@@ -131,9 +133,12 @@ test('a recording at the open place goes to the account as a WAV; one not kept w
   expect(sent).toHaveLength(2)
   const [first, again] = sent
   expect(again.id).toBe(first.id)
-  expect(again.body.equals(first.body)).toBe(true)
+  // Refused at its first, empty part: no byte of the take went.
+  expect(first.body).toHaveLength(0)
 
-  const wav = again.body
+  expect(again.type).toBe('audio/flac')
+  const wav = wavOf(again.body)
+  expect(again.body.length).toBeLessThan(wav.length / 2)
   const rate = wav.readUInt32LE(24)
   expect([wav.toString('latin1', 0, 4), wav.toString('latin1', 8, 16), wav.toString('latin1', 36, 40)]).toEqual(['RIFF', 'WAVEfmt ', 'data'])
   expect([wav.readUInt16LE(20), wav.readUInt16LE(22), wav.readUInt16LE(34)]).toEqual([1, 1, 16])
@@ -143,7 +148,6 @@ test('a recording at the open place goes to the account as a WAV; one not kept w
   const samples = new Int16Array(wav.buffer.slice(wav.byteOffset + 44, wav.byteOffset + wav.length))
   expect(samples.reduce((loudest, sample) => Math.max(loudest, Math.abs(sample)), 0)).toBeGreaterThan(1000)
 
-  expect(again.type).toBe('audio/wav')
   expect(again.account).toBe(ACCOUNT)
   expect(again.about.lat).toBeCloseTo(POINT.lat, 6)
   expect(again.about.lng).toBeCloseTo(POINT.lng, 6)
@@ -179,7 +183,8 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     await expect(waiting).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath(`kept-${phone ? 'phone' : 'desktop'}.png`) })
     expect(sent.length).toBeGreaterThanOrEqual(3)
-    expect(sent.every(each => each.id === sent[0].id && each.body.equals(sent[0].body))).toBe(true)
+    expect(sent.every(each => each.id === sent[0].id)).toBe(true)
+    expect(wavOf(sent.at(-1)!.body).length).toBeGreaterThan(48_000)
   })
 })
 
@@ -352,7 +357,8 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) te
     expect(sent).toHaveLength(0)
     expect(anonymous).toHaveLength(1)
     const [take] = anonymous
-    expect(take.type).toBe('audio/wav')
+    expect(take.type).toBe('audio/flac')
+    expect(wavOf(take.body).length).toBeGreaterThan(48_000)
     expect(take.device).toMatch(/^[0-9a-f]{32}$/)
     expect(Object.keys(take.about).sort()).toEqual(['lat', 'lng', 'takenAt'])
     expect(take.about.lat as number).toBeCloseTo(POINT.lat, 3)

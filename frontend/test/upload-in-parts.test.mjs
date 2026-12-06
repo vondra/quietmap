@@ -1,0 +1,105 @@
+// A body sent to the map in parts: an empty part first, which a refusal answers before any byte went;
+// then parts from where the server says the upload stands, after a reload too; a lost part ending the
+// sending with whether any got through; a part as large as the line carried in eight seconds; a part
+// never answered given up; a server that twice says the upload stands elsewhere not asked for ever.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+
+import { UPLOAD_PART_BYTES_MAX, sendInParts } from '../src/lib/upload-in-parts.ts'
+
+const BODY = new Blob([Uint8Array.from({ length: 700_000 }, (_, k) => k % 251)])
+const KEPT = { id: 'a'.repeat(32) }
+
+/** The map's server in place of `fetch`: it takes parts as the routes do, from `stands` bytes of the
+ *  body, carrying `bytesASecond` on the test's clock, and answers the `k`th request as `answers[k]` says
+ *  instead ('lost': no answer; 'never': none until given up; a number: that status). */
+function mapServer(t, { stands = 0, bytesASecond = Infinity, answers = {} } = {}) {
+  const parts = []
+  let clock = 0
+  t.mock.method(performance, 'now', () => clock)
+  t.mock.method(globalThis, 'fetch', async (url, { method, headers, body, signal }) => {
+    const part = { offset: Number(headers['Upload-Offset']), length: Number(headers['Upload-Length']), bytes: Buffer.from(await body.arrayBuffer()) }
+    assert.deepEqual([url, method, headers['X-Test'], part.length], ['/api/media/x', 'PATCH', 'kept', BODY.size])
+    const answer = answers[parts.length]
+    parts.push(part)
+    clock += part.bytes.length / bytesASecond * 1000
+    if (answer === 'lost') throw new TypeError('Failed to fetch')
+    if (answer === 'never') return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))))
+    if (typeof answer === 'number') return Response.json({ error: 'refused' }, { status: answer })
+    if (part.offset !== stands) return Response.json({}, { status: 409, headers: { 'Upload-Offset': String(stands) } })
+    stands += part.bytes.length
+    return stands === BODY.size ? Response.json(KEPT) : new Response(null, { status: 204, headers: { 'Upload-Offset': String(stands) } })
+  })
+  return parts
+}
+const send = () => sendInParts('/api/media/x', { 'X-Test': 'kept' }, BODY, new AbortController().signal)
+const whole = async parts => Buffer.concat(parts.map(part => part.bytes)).equals(Buffer.from(await BODY.arrayBuffer()))
+
+test('a body goes as an empty part, then parts from where the upload stands, until the answer that keeps it', async t => {
+  const parts = mapServer(t)
+  const { response, progressed } = await send()
+  assert.deepEqual([await response.json(), progressed], [KEPT, true])
+  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [0, 65_536], [65_536, 700_000 - 65_536]])
+  assert.ok(await whole(parts))
+})
+
+test('a refusal answers the empty part: no byte of the body went', async t => {
+  const parts = mapServer(t, { answers: { 0: 507 } })
+  const { response, progressed } = await send()
+  assert.deepEqual([response.status, progressed, parts.map(part => part.bytes.length)], [507, false, [0]])
+})
+
+test('after a reload it goes on from where the server stands, and sends nothing twice', async t => {
+  const parts = mapServer(t, { stands: 300_000 })
+  assert.deepEqual(await (await send()).response.json(), KEPT)
+  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [300_000, 65_536], [365_536, 700_000 - 365_536]])
+})
+
+test('a lost part ends the sending and tells whether any part got through; the next goes on after the last taken', async t => {
+  const parts = mapServer(t, { bytesASecond: 12_500, answers: { 0: 'lost', 4: 'lost' } })
+  assert.deepEqual(await send(), { response: null, progressed: false })
+  assert.deepEqual(await send(), { response: null, progressed: true })
+  assert.deepEqual(await (await send()).response.json(), KEPT)
+  // Sent twice: the lost part alone, 100 kB of 700.
+  assert.equal(parts.reduce((bytes, part) => bytes + part.bytes.length, 0), 800_000)
+  assert.ok(await whole(parts.filter((_, k) => k !== 4)))
+})
+
+test('a part is what the line carried in eight seconds the part before, between 16 KiB and 4 MiB', async t => {
+  const sizes = async bytesASecond => {
+    const parts = mapServer(t, { bytesASecond })
+    await send()
+    t.mock.restoreAll()
+    return parts.slice(1, 4).map(part => part.bytes.length)
+  }
+  assert.deepEqual(await sizes(12_500), [65_536, 100_000, 100_000])
+  assert.deepEqual(await sizes(1_000), [65_536, 16_384, 16_384])
+  assert.deepEqual(await sizes(10_000_000), [65_536, 700_000 - 65_536])
+  assert.ok(UPLOAD_PART_BYTES_MAX < 10_000_000 * 8)
+})
+
+test('a part never answered is given up after two minutes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  mapServer(t, { answers: { 1: 'never' } })
+  const sending = send()
+  for (let k = 0; k < 10; k++) await new Promise(resolve => setImmediate(resolve))
+  t.mock.timers.tick(119_000)
+  const early = await Promise.race([sending, new Promise(resolve => setImmediate(() => resolve('waiting')))])
+  assert.equal(early, 'waiting')
+  t.mock.timers.tick(1_000)
+  assert.deepEqual(await sending, { response: null, progressed: false })
+})
+
+test('a sending aborted ends, and a server that twice says the upload stands elsewhere is not asked for ever', async t => {
+  mapServer(t, { answers: { 1: 'never' } })
+  const aborted = new AbortController()
+  const sending = sendInParts('/api/media/x', { 'X-Test': 'kept' }, BODY, aborted.signal)
+  for (let k = 0; k < 10; k++) await new Promise(resolve => setImmediate(resolve))
+  aborted.abort()
+  assert.deepEqual(await sending, { response: null, progressed: false })
+  t.mock.restoreAll()
+  const elsewhere = () => new Response(null, { status: 409, headers: { 'Upload-Offset': '5' } })
+  const fetched = t.mock.method(globalThis, 'fetch', async () => elsewhere())
+  assert.deepEqual(await send(), { response: null, progressed: false })
+  assert.equal(fetched.mock.callCount(), 2)
+})

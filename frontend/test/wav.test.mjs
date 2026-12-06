@@ -1,13 +1,12 @@
-// A recording's WAV file: the header a player and the server read, the samples in order, clipped.
+// A recording's WAV: the header a player and the server read, the samples as 16-bit PCM, clipped.
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { pcm16, wavFile } from '../src/lib/wav.ts'
+import { pcm16, wavHeader } from '../src/lib/wav.ts'
 
-test('a WAV of two blocks: RIFF, PCM, one channel, 16 bits at its rate, the samples in order', async () => {
-  const blob = wavFile([pcm16(new Float32Array([0, 1, -1])), pcm16(new Float32Array([0.5, 2, -3]))], 48_000)
-  assert.equal(blob.type, 'audio/wav')
-  const file = await blob.arrayBuffer()
+test('a WAV of six samples: RIFF, PCM, one channel, 16 bits at its rate, the samples clipped', async () => {
+  const pcm = pcm16(new Float32Array([0, 1, -1, 0.5, 2, -3]))
+  const file = await new Blob([wavHeader(pcm.byteLength, 48_000), pcm]).arrayBuffer()
   const view = new DataView(file)
   const text = (at, length) => String.fromCharCode(...new Uint8Array(file, at, length))
   assert.equal(text(0, 4), 'RIFF')

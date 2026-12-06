@@ -3,9 +3,10 @@
 // on its way to the account, and the recording, which belongs to the account and the place it started
 // at: another place or account ends it, kept for its own. A take or a photo stays in the browser until
 // its account keeps it, through a sign-out, a reload and back (pending-uploads.ts), and goes one at a
-// time, sent again by itself after a growing pause, at once when the browser is back online or the page
-// back on the screen, under its id, so one copy is kept; meanwhile the visitor can send it again at once
-// or discard it. Nothing goes before the session is known, and a take made before it was goes the way
+// time, in parts, so that what a weak line already carried is not sent again (upload-in-parts.ts), sent
+// again by itself after a pause that grows while nothing gets through, at once when the browser is back
+// online or the page back on the screen, under its id, so one copy is kept; meanwhile the visitor can
+// send it again at once or discard it. Nothing goes before the session is known, and a take made before it was goes the way
 // the session then says. A take made signed out goes without an account (given with its pressing of
 // record) under the browser's id, kept with it, by that route whoever signs in later, and the account
 // signed in claims what this browser sent, again when one lands after the sign-in, again after a claim
@@ -32,7 +33,7 @@ export interface Pending extends Upload {
   /** When it is sent again by itself (the page's clock, ms); null once the server refused it, until the
    *  visitor sends it again. */
   resendAt: number | null
-  /** Sendings in a row that did not keep it, which lengthen the pause before the next. */
+  /** Sendings in a row that took no part of it, which lengthen the pause before the next. */
   failures: number
 }
 
@@ -90,7 +91,7 @@ export function createMediaKeeper(start: typeof startRecording) {
     // Sent again or discarded meanwhile.
     if (now?.sending !== sending) return
     if ('problem' in answer) {
-      const failures = now.failures + 1
+      const failures = answer.progressed ? 1 : now.failures + 1
       const pause = RESEND_PAUSES_MS[Math.min(failures, RESEND_PAUSES_MS.length) - 1]
       change(id, { sending: null, problem: answer.problem, failures, resendAt: answer.refused ? null : answer.retryAt ?? Date.now() + pause, notBefore: answer.retryAt })
       if (answer.retryAt) void storePendingUpload(uploadOf({ ...now, notBefore: answer.retryAt }))
@@ -239,7 +240,7 @@ export function createMediaKeeper(start: typeof startRecording) {
         show({ recording: null, problem: problem ?? null })
         // An account that appeared while it recorded takes it.
         const account = at.account ?? shown.account
-        if (take) queueUpload({ ...at, account }, { kind: 'sound', takenAt: take.takenAt, body: take.wav, durationS: take.durationS, details: stood && account ? { ...take.details, stood } : take.details })
+        if (take) queueUpload({ ...at, account }, { kind: 'sound', takenAt: take.takenAt, body: take.sound, durationS: take.durationS, details: stood && account ? { ...take.details, stood } : take.details })
       })
     },
     stopRecording: () => recorder?.stop(),

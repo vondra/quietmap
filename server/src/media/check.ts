@@ -1,8 +1,11 @@
-// What an upload is, read from its bytes: a recording must be the WAV the map's recorder writes
+// What an upload is, read from its bytes: a recording must be the WAV the map keeps
 // (frontend/src/lib/wav.ts: 16-bit PCM, one channel, 8 to 96 kHz, its header's sizes true, at most
-// its most samples), a photo a JPEG, kept without its metadata; anything else is refused.
+// its most samples), as it came or rebuilt from the FLAC the map's recorder writes (./flac.ts); a photo
+// a JPEG, kept without its metadata; anything else is refused.
+import { FLAC_MIME } from '../../../frontend/src/lib/flac.ts'
 import type { MediaItem } from '../../../frontend/src/lib/media.ts'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
+import { wavOfFlac } from './flac.ts'
 
 export type MediaKind = MediaItem['kind']
 export const MEDIA_KINDS: Record<MediaKind, { mime: string, extension: string }> = {
@@ -74,4 +77,16 @@ export function photoOf(file: Buffer): Buffer | string {
     at = end
   }
   return wrong
+}
+
+/** What the map keeps of an upload's whole `body` of the type `mime`: a recording's WAV with its length
+ *  (s), a photo without its metadata; or what is wrong with it. */
+export function keptOf(mime: string | undefined, body: Buffer): { kind: MediaKind, file: Buffer, durationS: number | null } | string {
+  if (mime === MEDIA_KINDS.photo.mime) {
+    const file = photoOf(body)
+    return typeof file === 'string' ? file : { kind: 'photo', file, durationS: null }
+  }
+  const file = mime === FLAC_MIME ? wavOfFlac(body) : body
+  const sound = typeof file === 'string' ? file : soundOf(file)
+  return typeof file === 'string' || typeof sound === 'string' ? sound as string : { kind: 'sound', file, durationS: sound.durationS }
 }

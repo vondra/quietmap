@@ -68,6 +68,8 @@ A recording you send without an account is given to us when you press record, wi
 nothing you wrote, and kept as long as it helps the map. We read what is said in it, and may show its
 levels and its sound on the map, with speech and anything personal taken out. Signing in where you
 recorded it moves it into your account.
+Recordings and photos are sent in parts, so that a weak connection gets them through; the parts of
+one that never arrives whole are deleted after a day.
 
 Questions: [info@quietmap.org](mailto:info@quietmap.org).
 
