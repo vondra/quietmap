@@ -312,10 +312,13 @@ fn section_at(
 /// The tracks of a closure (its first the track asked) that count with that track's line: a
 /// closure through tracks with neither ref nor name reaches two lines (Sol 2 of the sixth reading:
 /// a line left at the zero another line's train gave its section, 56.6 km in India, a prior shared
-/// over two lines' tracks, 673 km outside Europe), so where two of its tracks' lines conflict, a
-/// track with tags counts with the tracks of its line, and one without with the line that reaches
-/// it first through the closure's tracks beside each other, the lowest where two reach it in one
-/// step: the closure's graph, the same from each of its tracks, so a section still counts one set.
+/// over two lines' tracks, 673 km outside Europe). The tagged tracks joined by chains of tracks of
+/// one line are one line (a track with a ref and a name joins one with that ref to one with that
+/// name, though a ref is never compared with a name); where the closure holds two such lines, a
+/// track without tags counts with the line that reaches it first through the closure's tracks
+/// beside each other, the lowest where two reach it in one step. Lines and steps are the closure's,
+/// the same from each of its tracks, so a section still counts one set, and a line is never split
+/// by the order of its segments (the reading of round 7).
 fn one_line(
     segments: &[Option<LineSegment>],
     besides: &[Vec<Beside>],
@@ -331,21 +334,38 @@ fn one_line(
             !reference.is_empty() || !name.is_empty()
         })
         .collect();
-    let relation = |a: usize, b: usize| line_relation(tokens(a), tokens(b));
-    if !named
-        .iter()
-        .any(|&a| named.iter().any(|&b| relation(a, b) == TokenRel::Conflict))
-    {
+    let mut joined: Vec<usize> = (0..members.len()).collect();
+    let root = |joined: &mut Vec<usize>, mut at: usize| {
+        while joined[at] != at {
+            joined[at] = joined[joined[at]];
+            at = joined[at];
+        }
+        at
+    };
+    for (index, &a) in named.iter().enumerate() {
+        for &b in &named[index + 1..] {
+            if line_relation(tokens(a), tokens(b)) == TokenRel::Same {
+                let (a, b) = (root(&mut joined, a), root(&mut joined, b));
+                joined[a.max(b)] = a.min(b);
+            }
+        }
+    }
+    // Each tagged track's line by the lowest segment of its chain.
+    let mut lowest: HashMap<usize, usize> = HashMap::new();
+    for &a in &named {
+        let chain = root(&mut joined, a);
+        let at = members[a].0;
+        lowest
+            .entry(chain)
+            .and_modify(|low| *low = (*low).min(at))
+            .or_insert(at);
+    }
+    if lowest.len() < 2 {
         return members;
     }
-    // A named track's line by the lowest segment of the closure with its tokens.
     let mut line: Vec<Option<usize>> = vec![None; members.len()];
     for &a in &named {
-        line[a] = named
-            .iter()
-            .filter(|&&b| relation(a, b) == TokenRel::Same)
-            .map(|&b| members[b].0)
-            .min();
+        line[a] = Some(lowest[&root(&mut joined, a)]);
     }
     let position: HashMap<usize, usize> = members
         .iter()

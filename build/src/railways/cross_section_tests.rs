@@ -497,3 +497,20 @@ fn a_passenger_end_where_freight_runs_on_cuts_the_tracks_beside() {
     assert!((on(&rows, &[], 0.102) - 1.0).abs() < 1e-6, "{rows:?}");
     assert_eq!(on(&rows, &[3], 0.102), 0.0, "{rows:?}");
 }
+
+/// Three tracks of one line 10 m apart without a timetable: one with the ref, one with the name,
+/// and between them one with both, the name-only track first in the square: the line carries its
+/// prior of 80 once, where a track with only the ref and one with only the name, which are never
+/// compared, split the line by the order of its segments and one of them took the whole prior
+/// beside the other two's halves, 160 (the reading of round 7).
+#[test]
+fn a_line_tagged_three_ways_is_one_line_whatever_the_order() {
+    let tracks = [
+        straight(1, 10.0, 0.100, 0.109),
+        straight(2, -10.0, 0.100, 0.109),
+        straight(3, 0.0, 0.100, 0.109),
+    ];
+    let tags = [("", "N", 0), ("R", "", 0), ("R", "N", 0)];
+    let rows = expand(&tracks, &tags, &HashMap::new());
+    assert!((on(&rows, &[], 0.104) - 80.0).abs() < 1e-6, "{rows:?}");
+}
