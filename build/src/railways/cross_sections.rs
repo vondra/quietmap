@@ -254,19 +254,19 @@ pub(super) fn abreast_either_way(
 /// The tracks of `index`'s cross-section at `fraction` of it: itself and every track reached from
 /// it through tracks abreast of each other, one segment a physical track (`physical_tracks`, each
 /// way along the segment, so a hairpin's two arms count twice), each found at the point `fraction`
-/// maps to, or within `slack_m` metres of where it runs beside; the segments, and the physical
-/// tracks with their way along `index`. Bounded by a distance from the point asked, the tracks of
-/// one section counted different sets, an 80-train prior over four tracks 40 m apart 93.3 trains
-/// (Sol 1 of the review of 2026-12-05).
+/// maps to, or within `slack_m` metres of where it runs beside; the segments of `index`'s line
+/// (`one_line`), their physical tracks with their way along `index`, and the closure's segments.
+/// Bounded by a distance from the point asked, the tracks of one section counted different sets,
+/// an 80-train prior over four tracks 40 m apart 93.3 trains (Sol 1 of the review of 2026-12-05).
 fn section_at(
     segments: &[Option<LineSegment>],
     besides: &[Vec<Beside>],
     physical: &[(usize, bool)],
     (index, fraction): (usize, f64),
     slack_m: f64,
-) -> (Vec<(usize, f64)>, Vec<TrackKey>) {
+) -> (Vec<(usize, f64)>, Vec<TrackKey>, Vec<(usize, f64)>) {
     let Some(own) = segments[index].as_ref() else {
-        return (vec![(index, fraction)], Vec::new());
+        return (vec![(index, fraction)], Vec::new(), vec![(index, fraction)]);
     };
     let direction = |segment: &LineSegment| {
         let [a, b] = segment.ends;
@@ -300,11 +300,12 @@ fn section_at(
             queue.push_back((beside.other, foot));
         }
     }
+    let closure = members.clone();
     let mut members = one_line(segments, besides, members);
     members[1..].sort_unstable_by_key(|member| member.0);
     let mut keys: Vec<TrackKey> = members.iter().map(|&(at, _)| track(at)).collect();
     keys.sort_unstable();
-    (members, keys)
+    (members, keys, closure)
 }
 
 /// A line's identity in a closure (`one_line`): a ref, or a name no ref of the closure carries.
@@ -455,7 +456,10 @@ pub(super) fn partition_cuts(
     // that depended on the order of the rows (Sol 7 of the review of 2026-12-05), and a claim's
     // ends carried one step beside it missed a fourth track, a third with a claim elsewhere and
     // the ends at a piece's (the prior beside the train; Sol 2, Grok 1 of the review of
-    // 2026-12-05).
+    // 2026-12-05). A change of the set cuts every track of the closure, each line's: a track one
+    // line leaves for another changes both lines' sets, and cut on the first line's tracks only,
+    // which kept the point from being looked at again, the other line's rows counted the set at
+    // their middles on both sides, 186.7 of 160 (the final reading of round 7).
     for (index, list) in besides.iter().enumerate() {
         let half = 0.5 * tolerance[index];
         let inside = |cut: &f64| *cut > tolerance[index] && *cut < 1.0 - tolerance[index];
@@ -478,16 +482,16 @@ pub(super) fn partition_cuts(
                 continue;
             }
             if claim_end {
-                let (members, _) =
+                let (members, _, _) =
                     section_at(segments, &besides, physical, (index, candidate), 0.0);
                 for (member, fraction) in members {
                     add(&mut cuts, member, fraction);
                 }
                 continue;
             }
-            let (before, keys_before) =
+            let (_, keys_before, before) =
                 section_at(segments, &besides, physical, (index, candidate - half), 0.0);
-            let (after, keys_after) =
+            let (_, keys_after, after) =
                 section_at(segments, &besides, physical, (index, candidate + half), 0.0);
             if keys_before != keys_after {
                 for (member, fraction) in before.into_iter().chain(after) {

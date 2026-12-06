@@ -571,3 +571,26 @@ fn a_track_between_two_lines_counts_alike_whatever_the_row_order() {
         assert!((on(&rows, &[], longitude) - 160.0).abs() < 1e-6, "{rows:?}");
     }
 }
+
+/// Line A 10 m beside a track without tags, a second such track and line B each 10 m beyond, A
+/// turning away by a degree 600 m in and leaving the first track's gate at 887 m, without a
+/// timetable: each line carries its prior once at every point, where the cut at which the first
+/// track leaves A for B reached A's tracks only, the first track's own look at the point came
+/// within the cut's tolerance and was skipped, and the second track's and B's rows counted their
+/// middles' set beyond it, 186.7 of 160 (the final reading of round 7).
+#[test]
+fn a_track_leaving_one_line_for_another_cuts_both_lines() {
+    let bend = 0.100 + 600.0 / 111_320.0;
+    let away = 20.0 + 400.0 * 1f64.to_radians().tan();
+    let tracks = [
+        (1, vec![(20.0, 0.100), (20.0, bend), (away, 0.109)]),
+        straight(2, -10.0, 0.100, 0.109),
+        straight(3, 10.0, 0.100, 0.109),
+        straight(4, 0.0, 0.100, 0.109),
+    ];
+    let tags = [("A", "", 0), ("B", "", 0), ("", "", 0), ("", "", 0)];
+    let rows = expand(&tracks, &tags, &HashMap::new());
+    for longitude in [0.1045, 0.1085] {
+        assert!((on(&rows, &[], longitude) - 160.0).abs() < 1e-6, "{rows:?}");
+    }
+}
