@@ -1,7 +1,8 @@
 // The map's server for the recording specs, answered in the page: an account, signed in or not, whose
 // server takes the recordings and photos sent to it in parts as the map's does (a part that begins where
 // the upload stands taken, any other answered with where it stands, the whole kept once every byte is
-// in) and plays them back as the WAV it keeps; the takes sent without an account, as `answerAnonymous`
+// in) and plays them back as the WAV it keeps, or has no such address while `takesParts(false)`, as a
+// server from before the parts; the takes sent without an account, as `answerAnonymous`
 // answers each sending's first part; and the claims of an account signed in on the phone, as
 // `answerClaim` answers them; `holdMe` keeps the session's answer until its release. A sending is one go
 // of the page at an upload, which begins with an empty part.
@@ -44,8 +45,11 @@ export async function signedInMap(page: Page, { refuseFirst = false, reachable =
   /** The bytes of each upload so far, by its id. */
   const uploads = new Map<string, Buffer>()
   let losePart: (part: Part) => boolean = () => false
+  let loseAnswer: (part: Part) => boolean = () => false
+  let partsTaken = true
   /** Takes a part as the map does; `whole` once every byte is in, else the answer is sent. A part
-   *  `losePart` picks gets no answer, as on a line that dropped, and nothing of it is kept. */
+   *  `losePart` picks gets no answer, as on a line that dropped, and nothing of it is kept; one
+   *  `loseAnswer` picks is taken, and its answer lost. */
   const takePart = async (route: Route, request: Request): Promise<Buffer | null> => {
     const headers = request.headers()
     const id = new URL(request.url()).pathname.split('/').pop()!
@@ -53,10 +57,12 @@ export async function signedInMap(page: Page, { refuseFirst = false, reachable =
     const part = { id, offset: Number(headers['upload-offset']), bytes: bytes.length }
     parts.push(part)
     if (losePart(part)) return void await route.abort('connectionfailed'), null
+    if (!partsTaken) return void await json(route, { error: 'Not Found' }, 404), null
     const stands = uploads.get(id) ?? Buffer.alloc(0)
     if (part.offset !== stands.length) return void await route.fulfill({ status: 409, headers: { 'Upload-Offset': String(stands.length) } }), null
     const now = Buffer.concat([stands, bytes])
     uploads.set(id, now)
+    if (loseAnswer(part)) return void await route.abort('connectionfailed'), null
     if (now.length === Number(headers['upload-length'])) return now
     return void await route.fulfill({ status: 204, headers: { 'Upload-Offset': String(now.length) } }), null
   }
@@ -113,6 +119,9 @@ export async function signedInMap(page: Page, { refuseFirst = false, reachable =
     sent, anonymous, parts, claims, reach: () => { reachable = true }, signIn: () => { signedIn = true },
     /** The parts `lose` picks get no answer from then on. */
     loseParts: (lose: typeof losePart) => { losePart = lose },
+    /** The parts `lose` picks are taken from then on, and their answers lost. */
+    loseAnswers: (lose: typeof loseAnswer) => { loseAnswer = lose },
+    takesParts: (taken: boolean) => { partsTaken = taken },
     answerAnonymous: (answer: (route: Route, take: SentWithoutAccount) => unknown) => { answerAnonymous = async (route, take) => void await answer(route, take) },
     answerClaim: (answer: typeof answerClaim) => { answerClaim = answer },
     /** Holds the session's answer until the returned release. */

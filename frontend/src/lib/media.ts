@@ -91,14 +91,15 @@ export async function listMedia(at: { lat: number, lng: number }): Promise<Media
 }
 
 /** Why an upload was not kept, and whether the server refused it: then sending it unchanged again
- *  meets the same answer, while no answer, or a server that could not keep it then (5xx, 408, too many
- *  uploads), may keep it later, from when a limit reopens if the server says (ms). */
+ *  meets the same answer, while no answer, or a server that could not keep it then (5xx, 404, 408, too
+ *  many uploads), may keep it later, from when a limit reopens if the server says (ms). */
 export interface NotKept {
   problem: string
   refused: boolean
   retryAt?: number
-  /** A part of it was taken in this sending: the line carries, however often it drops. */
-  progressed: boolean
+  /** The bytes of it the server said it holds, in this sending: more than before, the line carries,
+   *  however often it drops. */
+  stands: number
 }
 
 /** Keeps `upload` with its account, or without one, until `signal` aborts it: the item kept, else why
@@ -106,8 +107,11 @@ export interface NotKept {
  *  which the server holds room for the WAV it keeps. */
 export async function uploadMedia(upload: Upload, signal: AbortSignal): Promise<MediaItem | NotKept> {
   const { account, body, details, id, lat, lng, takenAt } = upload
-  const stream = body.type === FLAC_MIME ? flacStream(new Uint8Array(await body.slice(0, FLAC_HEADER_BYTES).arrayBuffer())) : null
-  const { response, progressed } = await sendInParts(account ? mediaUrl(id) : `/api/media/anonymous/${id}`, {
+  // Read before any of it goes: a browser may no longer have the bytes of a Blob it kept.
+  const head = await body.slice(0, FLAC_HEADER_BYTES).arrayBuffer().catch(() => null)
+  if (!head) return { problem: 'This browser can no longer read it.', refused: true, stands: 0 }
+  const stream = body.type === FLAC_MIME ? flacStream(new Uint8Array(head)) : null
+  const { response, stands } = await sendInParts(account ? mediaUrl(id) : `/api/media/anonymous/${id}`, {
     'Content-Type': body.type,
     ...(account ? { 'X-Quietmap-Account': account } : { 'X-Quietmap-Device': upload.device ?? deviceId() }),
     'X-Quietmap-Media': encodeURIComponent(JSON.stringify(account ? { lat, lng, takenAt, details } : { lat, lng, takenAt })),
@@ -118,13 +122,15 @@ export async function uploadMedia(upload: Upload, signal: AbortSignal): Promise<
     if (item) return item
   }
   // No answer, or one cut short, leaves it unknown whether it was kept: sent again, it is kept once.
-  if (!response || response.ok) return { problem: 'The map could not be reached.', refused: false, progressed }
-  const refused = response.status < 500 && response.status !== 408 && response.status !== 429
-  if (response.status === 401 || response.status === 409) return { problem: 'Signed out, or in as another account.', refused, progressed }
-  if (response.status === 413) return { problem: 'Too large to keep.', refused, progressed }
+  if (!response || response.ok) return { problem: 'The map could not be reached.', refused: false, stands }
+  // No such address is a server that takes no parts yet, or no more: the take goes once it does.
+  const refused = response.status < 500 && ![404, 408, 429].includes(response.status)
+  if (response.status === 401 || response.status === 409) return { problem: 'Signed out, or in as another account.', refused, stands }
+  if (response.status === 413) return { problem: 'Too large to keep.', refused, stands }
+  if (response.status === 404) return { problem: 'The map cannot take it now.', refused, stands }
   const answer = await response.json().catch(() => null) as { error?: string } | null
   const retryAfterS = Number(response.headers.get('Retry-After'))
-  return { problem: answer?.error ?? 'The map could not keep it.', refused, progressed, ...(retryAfterS > 0 ? { retryAt: Date.now() + retryAfterS * 1000 } : {}) }
+  return { problem: answer?.error ?? 'The map could not keep it.', refused, stands, ...(retryAfterS > 0 ? { retryAt: Date.now() + retryAfterS * 1000 } : {}) }
 }
 
 /** The takes this browser sent without an account become `account`'s items, as many as its room takes:

@@ -1,7 +1,8 @@
 // A take on a weak line in a real browser, the server mocked: sent in parts, one whose line dropped
 // waits and goes on from where it stopped, after a reload too, so that what the map already holds is
-// not sent twice; and while parts get through it is tried again in seconds, however long nothing got
-// through before.
+// not sent twice; while parts get through, their answers lost too, it is tried again in seconds, however
+// long nothing got through before; and one sent to a server that takes no parts yet, or no more, waits
+// and goes by itself once it does.
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap, wavOf } from './media-server'
 import { PHONE, openPoint } from './support'
@@ -91,4 +92,44 @@ test('a line that carries a part and then drops is tried again in seconds, howev
   await page.clock.fastForward('00:06')
   await expect(media.getByTestId('media-item')).toHaveCount(1)
   expect(sent).toHaveLength(5)
+})
+
+test('parts taken whose answers were lost count as got through: the next sending comes in seconds', async ({ page }) => {
+  await noisyMicrophone(page)
+  const { sent, loseAnswers, reach } = await signedInMap(page, { reachable: false })
+  await page.clock.install()
+  const media = await recordTwoSeconds(page)
+  // Nothing gets through three times; then the first part with bytes is taken and its answer lost, which
+  // the page cannot know: the pauses grow to five minutes.
+  for (const [sendings, pause] of [[1, '00:06'], [2, '00:16'], [3, '01:01'], [4, '05:01']] as const) {
+    await expect.poll(() => sent.length).toBe(sendings)
+    await expect(media.getByRole('button', { name: 'Waiting' })).toBeVisible()
+    if (sendings === 3) {
+      reach()
+      loseAnswers(part => part.bytes > 0)
+    }
+    await page.clock.fastForward(pause)
+  }
+  // The fifth sending learns that the map holds that part, and loses the next one's answer: more got
+  // through, so the sixth comes after five seconds, and learns that the map holds it all.
+  await expect.poll(() => sent.length).toBe(5)
+  await expect(media.getByRole('button', { name: 'Waiting' })).toBeVisible()
+  loseAnswers(() => false)
+  await page.clock.fastForward('00:06')
+  await expect(media.getByTestId('media-item')).toHaveCount(1)
+  expect(sent).toHaveLength(6)
+})
+
+test('a take sent to a server that takes no parts waits, and goes by itself once it does', async ({ page }) => {
+  await noisyMicrophone(page)
+  const { sent, takesParts } = await signedInMap(page)
+  takesParts(false)
+  await page.clock.install()
+  const media = await recordTwoSeconds(page)
+  await expect.poll(() => sent.length).toBe(1)
+  await media.getByRole('button', { name: 'Waiting' }).tap()
+  await expect(media).toContainText('Waiting to be sent: The map cannot take it now.')
+  takesParts(true)
+  await page.clock.fastForward('00:06')
+  await expect(media.getByTestId('media-item')).toHaveCount(1)
 })

@@ -15,19 +15,19 @@ export const UPLOAD_PART_BYTES_MAX = 4 * 1024 ** 2
 const PART_BYTES_MIN = 16 * 1024
 const PART_SECONDS = 8
 /** A part without its whole answer for this long is given up: a line that died without saying so, or a
- *  phone that slept, leaves a request that never ends. The smallest part takes this long at 1 kbit/s. */
+ *  phone that slept, leaves a request that never ends. The smallest part takes that long at 1.1 kbit/s. */
 const PART_GIVEN_UP_MS = 120_000
 
 /** Sends `body` to `url` with `headers` until `signal` aborts it. `response` is the answer that ended
  *  it: the kept item's, a refusal's, or null when the map was not reached, did not answer a part in
- *  time or twice said the upload stands elsewhere. `progressed`: a part of it was taken. */
-export async function sendInParts(url: string, headers: Record<string, string>, body: Blob, signal: AbortSignal): Promise<{ response: Response | null, progressed: boolean }> {
-  let offset = 0
+ *  time, or said where the upload stands what cannot be: elsewhere twice running, outside the body, or
+ *  after a part taken not at that part's end. `stands`: the bytes of it the server last said it holds. */
+export async function sendInParts(url: string, headers: Record<string, string>, body: Blob, signal: AbortSignal): Promise<{ response: Response | null, stands: number }> {
+  let stands = 0
   let partBytes = 0
-  let progressed = false
   let stoodElsewhere = false
   for (;;) {
-    const part = body.slice(offset, offset + partBytes)
+    const part = body.slice(stands, stands + partBytes)
     const givenUp = new AbortController()
     const giveUp = () => givenUp.abort()
     signal.addEventListener('abort', giveUp)
@@ -36,20 +36,20 @@ export async function sendInParts(url: string, headers: Record<string, string>, 
     const sent = performance.now()
     // The answer read whole within the part's time: its headers may come and its body never.
     const response = await fetch(url, {
-      method: 'PATCH', headers: { ...headers, 'Upload-Offset': String(offset), 'Upload-Length': String(body.size) }, body: part, signal: givenUp.signal,
+      method: 'PATCH', headers: { ...headers, 'Upload-Offset': String(stands), 'Upload-Length': String(body.size) }, body: part, signal: givenUp.signal,
     }).then(async answer => new Response(answer.status === 204 ? null : await answer.arrayBuffer(), answer)).catch(() => null)
     clearTimeout(timer)
     signal.removeEventListener('abort', giveUp)
-    const stands = response?.headers.get('Upload-Offset')
-    if (!response || stands == null || (response.status !== 204 && response.status !== 409)) return { response, progressed }
-    if (response.status === 409 && stoodElsewhere) return { response: null, progressed }
-    stoodElsewhere = response.status === 409
-    if (stoodElsewhere || part.size === 0) partBytes ||= PART_BYTES_MIN
-    else {
-      progressed = true
-      const carried = part.size / (performance.now() - sent) * 1000 * PART_SECONDS
-      partBytes = Math.round(Math.min(UPLOAD_PART_BYTES_MAX, Math.max(PART_BYTES_MIN, carried)))
-    }
-    offset = Number(stands)
+    const said = response?.headers.get('Upload-Offset')
+    if (!response || said == null || (response.status !== 204 && response.status !== 409)) return { response, stands }
+    const now = Number(said)
+    const taken = response.status === 204
+    if (taken ? now !== stands + part.size : stoodElsewhere || !Number.isInteger(now) || now < 0 || now > body.size) return { response: null, stands }
+    stoodElsewhere = !taken
+    // An upload that stands at its start again, ended meanwhile, begins with an empty part as the first.
+    if (!taken) partBytes = now === 0 ? 0 : partBytes || PART_BYTES_MIN
+    else if (part.size === 0) partBytes ||= PART_BYTES_MIN
+    else partBytes = Math.round(Math.min(UPLOAD_PART_BYTES_MAX, Math.max(PART_BYTES_MIN, part.size / (performance.now() - sent) * 1000 * PART_SECONDS)))
+    stands = now
   }
 }

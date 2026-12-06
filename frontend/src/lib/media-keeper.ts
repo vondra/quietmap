@@ -33,8 +33,10 @@ export interface Pending extends Upload {
   /** When it is sent again by itself (the page's clock, ms); null once the server refused it, until the
    *  visitor sends it again. */
   resendAt: number | null
-  /** Sendings in a row that took no part of it, which lengthen the pause before the next. */
+  /** Sendings in a row after which the server held no more of it, which lengthen the pause before the next. */
   failures: number
+  /** The bytes of it the server last said it holds. */
+  stands: number
 }
 
 export interface MediaShown {
@@ -78,7 +80,7 @@ export function createMediaKeeper(start: typeof startRecording) {
   const change = (id: string, fields: Partial<Pending>) =>
     show({ pending: shown.pending.map(pending => pending.id === id ? { ...pending, ...fields } : pending) })
   /** An upload waiting for its turn, which comes at once. */
-  const waiting = (upload: Upload): Pending => ({ ...upload, sending: null, problem: null, resendAt: Math.max(Date.now(), upload.notBefore ?? 0), failures: 0 })
+  const waiting = (upload: Upload): Pending => ({ ...upload, sending: null, problem: null, resendAt: Math.max(Date.now(), upload.notBefore ?? 0), failures: 0, stands: 0 })
 
   async function send(id: string) {
     const upload = shown.pending.find(pending => pending.id === id)
@@ -91,9 +93,9 @@ export function createMediaKeeper(start: typeof startRecording) {
     // Sent again or discarded meanwhile.
     if (now?.sending !== sending) return
     if ('problem' in answer) {
-      const failures = answer.progressed ? 1 : now.failures + 1
+      const failures = answer.stands > now.stands ? 1 : now.failures + 1
       const pause = RESEND_PAUSES_MS[Math.min(failures, RESEND_PAUSES_MS.length) - 1]
-      change(id, { sending: null, problem: answer.problem, failures, resendAt: answer.refused ? null : answer.retryAt ?? Date.now() + pause, notBefore: answer.retryAt })
+      change(id, { sending: null, problem: answer.problem, failures, stands: Math.max(answer.stands, now.stands), resendAt: answer.refused ? null : answer.retryAt ?? Date.now() + pause, notBefore: answer.retryAt })
       if (answer.retryAt) void storePendingUpload(uploadOf({ ...now, notBefore: answer.retryAt }))
     } else {
       void forgetPendingUpload(id)
