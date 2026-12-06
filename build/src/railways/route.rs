@@ -329,16 +329,19 @@ fn covered_parts(visit: Visit, covered: &[[f64; 2]]) -> Vec<Visit> {
 /// stop (off the track, then along it): the stretch between two of the tracks on one edge, which no
 /// junction interrupts (a search between the edge's ends could only add a reversal at one of
 /// them); the route one search finds from every end of the start tracks to every end of the end
-/// tracks; and, where neither fits, the route between each pair of tracks (a 12.04 km
-/// route from the nearest tracks refused a leg that a 11.98 km one 40 m away fitted, on the stops'
-/// own line and, held to the nearest track of each line, on the lines beside; reviews of
-/// 2026-12-04 and 2026-12-05). Without a shape, a second route nearly as short leaves the train
+/// tracks; and, where that route keeps more than the bound or no candidate fits, the route
+/// between each pair of tracks (a 12.04 km route from the nearest tracks refused a leg that a
+/// 11.98 km one 40 m away fitted, on the stops' own line and, held to the nearest track of each
+/// line, on the lines beside; reviews of 2026-12-04 and 2026-12-05). Without a shape, a second route nearly as short leaves the train
 /// only the stretches both run together, and the bound holds what is kept, so a tail one route
 /// alone takes cannot refuse the trunk both share. The stretch on one edge, once taken before any
 /// pricing, walked a siding 200 m off both stops past the line 20 m off, and where both stops fell
 /// on one point walked nothing (review of 2026-12-05). What is kept is running track, as a station
 /// pair's is: a stretch on a traversal-only link, which claims no train, fitted and kept the pairs
-/// from being tried, and a route that kept nothing tried no pair (Sol 5 of the sixth reading).
+/// from being tried, and a route that kept nothing tried no pair (Sol 5 of the sixth reading);
+/// tried only where nothing fitted, the pairs left a leg on a siding's stretch where the route from
+/// the nearest tracks was refused and another pair fitted more cheaply (Grok 3 of the final
+/// reading of round 7).
 fn shortest_between(
     network: &Network,
     search: &mut Search,
@@ -370,7 +373,7 @@ fn shortest_between(
     };
     let refused = route.1 > detour_bound;
     take(&mut cheapest, route);
-    if cheapest.is_none() {
+    if refused || cheapest.is_none() {
         for start in starts {
             for end in ends {
                 let pair = (std::slice::from_ref(start), std::slice::from_ref(end));
@@ -1098,6 +1101,53 @@ mod tests {
             .map(|visit| net.edges[visit.edge].way)
             .collect();
         assert!(ways.contains(&2) && !ways.contains(&1), "{ways:?}");
+    }
+
+    /// A siding's stretch between the stops' tracks fits, the route from the nearest tracks keeps
+    /// over the bound, and the route between two other tracks fits more cheaply than the stretch:
+    /// the leg takes that route, where a fitting stretch kept the pairs from being tried (Grok 3 of
+    /// the final reading of round 7).
+    #[test]
+    fn a_fitting_stretch_leaves_a_cheaper_pair_to_be_tried() {
+        let east = |metres: f64| 4.0 + metres / (111_320.0 * 45f64.to_radians().cos());
+        let at = |north: f64, along: f64| [45.0 + north / 110_540.0, east(along)];
+        let mut net = Network::default();
+        net.nodes = vec![
+            at(0.0, 0.0),
+            at(0.0, 550.0),
+            at(0.0, 1100.0),
+            at(200.0, 0.0),
+            at(200.0, 450.0),
+            at(200.0, 900.0),
+            at(400.0, 0.0),
+            at(400.0, 1000.0),
+        ];
+        for (way, a, b) in [(1, 0, 1), (1, 1, 2), (2, 3, 4), (2, 4, 5), (3, 6, 7)] {
+            push_edge(&mut net, a, b, way, 0);
+        }
+        net.index();
+        let mut search = Search::new(net.nodes.len());
+        let snap = |edge: usize, fraction: f64, distance: f64| Snap {
+            edge,
+            fraction,
+            distance,
+        };
+        let starts = [snap(0, 0.0, 0.0), snap(2, 0.0, 150.0), snap(4, 0.05, 200.0)];
+        let ends = [snap(1, 1.0, 0.0), snap(3, 1.0, 150.0), snap(4, 0.95, 200.0)];
+        let (visits, _) = shortest_between(
+            &net,
+            &mut search,
+            (&starts, &ends),
+            &[[0.0, 0.0], [0.0, 1.0]],
+            &|_| true,
+            1000.0,
+        )
+        .expect("a route that fits");
+        let ways: Vec<i64> = visits
+            .iter()
+            .map(|visit| net.edges[visit.edge].way)
+            .collect();
+        assert!(ways.contains(&2) && !ways.contains(&3), "{ways:?}");
     }
 
     /// A double line whose second track has a vertex abreast of the stop: that track is one of
