@@ -140,7 +140,10 @@ pub(super) fn expand_rows(
     // Each running piece is cut where the set of its line's tracks abreast changes, so that a
     // cross-section's tracks count one set (`cross_sections`). The pieces are taken in the order
     // of their OSM keys, so that of two cuts within the tolerance of each other the one kept does
-    // not depend on the order of the rows (Sol 10 of the review of 2026-12-05).
+    // not depend on the order of the rows (Sol 10 of the review of 2026-12-05), and their rows in
+    // the same order, so that the sections the cuts follow and the sections the rows count are
+    // found in one order: a track two lines reached in one step went to one line in the cuts and
+    // to the other in its row, 120 of 160 (Sol 1 of the final reading of round 7).
     let mut order: Vec<usize> = (0..merged.num_rows()).collect();
     order.sort_by_key(|&row| (osm_id.value(row), segment_idx.value(row)));
     let plane = super::parallel_geometry::square_plane(square);
@@ -183,7 +186,7 @@ pub(super) fn expand_rows(
         partition_cuts[row] = cuts;
     }
     let mut expanded = Vec::new();
-    for row in 0..merged.num_rows() {
+    for &row in &order {
         let id = osm_id.value(row);
         let idx = segment_idx.value(row);
         // Horn periods are appended after finalization and cannot be split as daily traffic.

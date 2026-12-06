@@ -530,3 +530,44 @@ fn two_refs_sharing_a_name_stay_two_lines() {
     assert!((on(&rows, &[], 0.104) - 160.0).abs() < 1e-6, "{rows:?}");
     assert!((on(&rows, &[3], 0.104) - 80.0).abs() < 1e-6, "{rows:?}");
 }
+
+/// Lines A and B 20 m apart without a timetable, A mapped in two ways meeting 400 m into the 1 km
+/// stretch, and a track without tags between them, the rows in the order A west, B, A east, the
+/// middle track: each line carries its prior once at every point, in that order as in the order
+/// of the ways, where the cuts gave the middle track to A and its row counted with B, 120 of 160
+/// west of the meeting (Sol 1 of the final reading of round 7).
+#[test]
+fn a_track_between_two_lines_counts_alike_whatever_the_row_order() {
+    let meeting = 0.100 + 400.0 / 111_320.0;
+    let tracks = [
+        (1, vec![(0.0, 0.100), (0.0, meeting)]),
+        straight(4, 20.0, 0.100, 0.109),
+        (2, vec![(0.0, meeting), (0.0, 0.109)]),
+        straight(3, 10.0, 0.100, 0.109),
+    ];
+    let tags = [("A", "", 0), ("B", "", 0), ("A", "", 0), ("", "", 0)];
+    let sorted = |rows: Vec<Row>| {
+        let mut rows: Vec<(i64, i64, i64, i64)> = rows
+            .into_iter()
+            .map(|(way, west, east, trains)| {
+                let round = |value: f64| (value * 1e6).round() as i64;
+                (way, round(west), round(east), round(trains))
+            })
+            .collect();
+        rows.sort_unstable();
+        rows
+    };
+    let rows = expand(&tracks, &tags, &HashMap::new());
+    let by_way = [0, 2, 3, 1];
+    assert_eq!(
+        sorted(rows.clone()),
+        sorted(expand(
+            &by_way.map(|at| tracks[at].clone()),
+            &by_way.map(|at| tags[at]),
+            &HashMap::new()
+        ))
+    );
+    for longitude in [0.102, 0.106] {
+        assert!((on(&rows, &[], longitude) - 160.0).abs() < 1e-6, "{rows:?}");
+    }
+}
