@@ -1,6 +1,7 @@
 //! Builds one manifest's inputs into the popup and painter's files.
 //! `qm-build COMMAND --year years/YEAR.json --sources ROOT --out OUTPUT`.
 //! `year` runs the chain; spatial steps take `--squares X:Y,X:Y` (or `all`, or `@FILE`).
+//! `add-ranges --base YEAR_ROOT` adds the military fields to a year's sources written without them.
 //! The source inventory and flow dates live only in the
 //! manifest. Completion verifies the required model inputs and binds the output to its manifest.
 

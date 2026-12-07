@@ -2,6 +2,7 @@
 //! its point) with its emission per band and period, from one converter per layer, and one display
 //! table per tile with identical records stored once.
 
+pub mod add_ranges;
 pub mod airport;
 pub mod bells;
 pub mod building;
@@ -46,6 +47,7 @@ pub mod runs;
 pub mod ship;
 pub mod tagged_speeds;
 pub mod tent;
+mod tile;
 pub mod train_scale_fit;
 pub mod turbines;
 pub mod venue_seating_fit;
@@ -57,11 +59,11 @@ use crate::climate::Climate;
 use crate::dev4::{Dev4, Square};
 use crate::source_tables::SourceTables;
 use rayon::prelude::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::Path;
 use tent::FreightNetwork;
 use tiles::geo::{GlobalSteps, TileId};
-use tiles::sources::{Attribute, Deck, Piece, attribute_key, encode};
+use tiles::sources::Attribute;
 use tiles::square::SquareWriter;
 use tiles::{COMPLETION_MARKER, Kind};
 
@@ -263,11 +265,7 @@ pub fn build(
         ));
     }
     // The military fields are decided once for the world: a field's parts lie in any square.
-    let military_rows = (places.facilities)
-        .industrial_rows_of_type(physics::emission::industrial::SOURCE_MILITARY_RANGE)?;
-    let military_rows =
-        (military_rows.into_iter().map(industry::row_of)).collect::<Result<Vec<_>, String>>()?;
-    let military = ranges::Fields::resolve(military_rows, &tables.ranges)?;
+    let military = ranges::Fields::of_year(places.facilities, &tables.ranges)?;
     let built = squares
         .par_iter()
         .map(|&square| {
@@ -373,30 +371,11 @@ fn build_square(
         let Some(items) = by_tile.remove(&tile) else {
             continue;
         };
-        let mut attributes: Vec<Attribute> = Vec::new();
-        let mut index: HashMap<Vec<u8>, u32> = HashMap::new();
-        let mut pieces = Vec::with_capacity(items.len());
-        let mut decks = Vec::new();
-        for Converted {
-            ends,
-            attribute,
-            deck_m,
-            ..
-        } in items
-        {
-            let attribute = *index.entry(attribute_key(&attribute)).or_insert_with(|| {
-                attributes.push(attribute);
-                (attributes.len() - 1) as u32
-            });
-            if let Some(altitude_m) = deck_m {
-                decks.push(Deck {
-                    piece: pieces.len() as u32,
-                    altitude_m,
-                });
-            }
-            pieces.push(Piece { ends, attribute });
+        let mut sources = tile::TileSources::default();
+        for item in items {
+            sources.push(item);
         }
-        writer.add(tile, &encode(&pieces, &attributes, &decks))?;
+        writer.add(tile, &sources.encode())?;
     }
     Ok((writer.finish()?, decks.counts))
 }

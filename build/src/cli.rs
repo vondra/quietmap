@@ -38,6 +38,7 @@ impl Arguments {
                         "road-library-path",
                         "from-manifest-sha256",
                         "completion",
+                        "base",
                     ]
                     .contains(&key)
                     {

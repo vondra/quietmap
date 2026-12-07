@@ -147,6 +147,18 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
             &parse_squares(options.get("squares")?)?,
             &out,
         ),
+        "add-ranges" => {
+            let ranges = source_tables::Ranges::read(&inputs)?;
+            let fields =
+                sources::ranges::Fields::of_year(&facilities::Dataset::open(&inputs)?, &ranges)?;
+            let (tiles, squares) = sources::add_ranges::build(
+                &fields,
+                &parse_squares(options.get("squares")?)?,
+                (Path::new(options.get("base")?), &out),
+            )?;
+            eprintln!("add-ranges: {tiles} tiles took a field's points, {squares} squares written");
+            Ok(())
+        }
         "terrain" | "obstacles" | "sources" => {
             let dev4 = Dev4 {
                 prepared: match command.as_str() {

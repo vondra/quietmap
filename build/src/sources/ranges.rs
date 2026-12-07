@@ -170,6 +170,17 @@ pub fn record_rows(ranges: &Ranges, square: Option<Square>) -> Vec<IndustrialRow
 }
 
 impl<'a> Fields<'a> {
+    /// The year's fields: every mapped military row of the world, wherever its square, and the
+    /// records.
+    pub fn of_year(
+        facilities: &crate::facilities::Dataset,
+        ranges: &'a Ranges,
+    ) -> Result<Self, String> {
+        let rows = facilities.industrial_rows_of_type(SOURCE_MILITARY_RANGE)?;
+        let rows = rows.into_iter().map(super::industry::row_of);
+        Self::resolve(rows.collect::<Result<_, String>>()?, ranges)
+    }
+
     /// The fields of every mapped military row of the world (`mapped`) and of the records.
     pub fn resolve(mapped: Vec<IndustrialRow>, ranges: &'a Ranges) -> Result<Self, String> {
         struct Site {
@@ -354,4 +365,4 @@ impl Field<'_> {
 
 #[cfg(test)]
 #[path = "ranges_tests.rs"]
-mod tests;
+pub(crate) mod tests;

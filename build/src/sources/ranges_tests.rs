@@ -10,7 +10,7 @@ const TYPICAL_SIDE: f64 = 0.01;
 
 /// The year's ranges: `records` and, far from every test's field, the counted record that makes
 /// the typical range.
-fn ranges(records: serde_json::Value) -> Ranges {
+pub(crate) fn ranges(records: serde_json::Value) -> Ranges {
     let class = |single_shot_dba: f64| WeaponClass {
         single_shot_dba,
         spectrum_db: [0.0; physics::bands::BANDS],
@@ -42,7 +42,7 @@ fn record(fields: serde_json::Value) -> RangeRecord {
 }
 
 /// A square outline of `side` degrees with its south-west corner at (`lon`, `lat`).
-fn square(lon: f64, lat: f64, side: f64) -> Vec<[f64; 2]> {
+pub(crate) fn square(lon: f64, lat: f64, side: f64) -> Vec<[f64; 2]> {
     rectangle(lon, lat, side, side)
 }
 
@@ -55,7 +55,7 @@ fn rectangle(lon: f64, lat: f64, width: f64, height: f64) -> Vec<[f64; 2]> {
     ]
 }
 
-fn mapped(id: i64, military: &str, outline: &[[f64; 2]]) -> IndustrialRow {
+pub(crate) fn mapped(id: i64, military: &str, outline: &[[f64; 2]]) -> IndustrialRow {
     let ring = RangeRecord::ring(outline);
     let (x, y) = ring.iter().fold((0i64, 0i64), |(x, y), &(gx, gy)| {
         (x + i64::from(gx), y + i64::from(gy))
