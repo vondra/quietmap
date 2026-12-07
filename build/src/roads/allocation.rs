@@ -134,6 +134,9 @@ fn carriageway(road: &Road, members: &[&Road], model: &Model) -> Carriageway {
     let access = model.access_factor(road);
     let one_way = road.direction != 0 && !road.roundabout;
     if road.source_id == 0 {
+        // A street without a parallel carriageway is the whole road: its own share of the prior is
+        // the section's (a one-way street's halved two-way prior was its whole, twice its traffic).
+        let lone = members.len() == 1;
         let scale = |prior: [f64; 4], factor: f64| prior.map(|value| value * factor);
         return match model.default_traffic(road) {
             TrafficDefault::Carriageway(prior) => {
@@ -141,7 +144,7 @@ fn carriageway(road: &Road, members: &[&Road], model: &Model) -> Carriageway {
                 Carriageway {
                     counts,
                     estimated: 15,
-                    whole: (!one_way).then(|| total(counts)),
+                    whole: (!one_way || lone).then(|| total(counts)),
                 }
             }
             TrafficDefault::SectionBothDirections(prior) => {
@@ -156,10 +159,11 @@ fn carriageway(road: &Road, members: &[&Road], model: &Model) -> Carriageway {
                 } else {
                     1.0
                 };
+                let counts = scale(prior, lane_factor * share * access);
                 Carriageway {
-                    counts: scale(prior, lane_factor * share * access),
+                    counts,
                     estimated: 15,
-                    whole: (members.len() == 1).then(|| total(scale(prior, lane_factor * access))),
+                    whole: lone.then(|| total(counts)),
                 }
             }
         };

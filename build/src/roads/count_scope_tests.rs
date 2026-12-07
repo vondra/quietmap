@@ -180,6 +180,34 @@ fn an_uncounted_roundabout_uses_the_two_way_prior_on_which_it_was_fitted() {
     );
 }
 
+/// A street nobody counted without a parallel carriageway is its whole road: its cross-section is
+/// its own prior, one-way or not, whether the year's priors are per carriageway or per section (the
+/// 2024 model's, where a one-way street's halved section was written whole and the popup showed
+/// Rue des Écouffes's 1,243 vehicles a day as 2,486).
+#[test]
+fn a_lone_uncounted_streets_cross_section_is_its_own_traffic() {
+    let mut section_model = model();
+    section_model.carriageways.clear();
+    section_model.regions.clear();
+    for model in [section_model, model()] {
+        for class in 0..13 {
+            for direction in [0, 1, 2] {
+                let mut street = road(1);
+                street.class = class;
+                street.direction = direction;
+                street.source_id = 0;
+                street.count_origin_measured = false;
+                let (counts, _, whole) = allocation::allocate(&street, &[], &model);
+                let own: f64 = counts.iter().sum();
+                assert!(
+                    (whole - own).abs() < 1e-9,
+                    "class {class} direction {direction}: whole {whole}, own {own}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn historical_weekday_fit_replaces_the_conversion_fallback_but_never_scales_annual_counts() {
     use super::observation::TimeBasis;
