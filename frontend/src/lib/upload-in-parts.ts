@@ -48,7 +48,8 @@ export async function sendInParts(url: string, headers: Record<string, string>, 
     if (!response || said == null || (response.status !== 204 && response.status !== 409)) return { response, stands }
     const now = Number(said)
     const taken = response.status === 204
-    if (taken ? now !== stands + part.size : stoodElsewhere || !Number.isInteger(now) || now < 0 || now > body.size) return { response: null, stands }
+    // An empty part taken at the body's end keeps nothing and tells nothing new.
+    if (taken ? now !== stands + part.size || (part.size === 0 && stands === body.size) : stoodElsewhere || !Number.isInteger(now) || now < 0 || now > body.size) return { response: null, stands }
     stoodElsewhere = !taken
     // An upload that stands at its start again, ended meanwhile, begins with an empty part as the first.
     if (!taken) partBytes = now === 0 ? 0 : partBytes || PART_BYTES_MIN

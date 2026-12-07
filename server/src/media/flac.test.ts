@@ -52,7 +52,7 @@ test("what the page's encoder did not write is refused: a flipped bit, a cut or 
   for (const [what, file] of [
     ['a flipped bit in a frame', edited(file => { file[1_000] ^= 4 })], ['a flipped bit in a frame header', edited(file => { file[45] ^= 1 })],
     ['a flipped bit in the last checksum', edited(file => { file[file.length - 1] ^= 1 })], ['cut', flac.subarray(0, flac.length - 1)],
-    ['cut in the header', flac.subarray(0, 30)], ['a byte more', Buffer.concat([flac, Buffer.from([0])])], ['two channels', edited(file => { file[20] |= 2 })],
+    ['cut in the header', flac.subarray(0, 30)], ['cut in a frame header', flac.subarray(0, 44)], ['a byte more', Buffer.concat([flac, Buffer.from([0])])], ['two channels', edited(file => { file[20] |= 2 })],
     ['24 bits', edited(file => { file[20] |= 1 })], ['more samples than its frames hold', edited(file => { file[25] += 1 })],
     ['fewer samples than its frames hold', edited(file => { file[25] -= 1 })], ['no samples', edited(file => { file.fill(0, 21, 26) })],
     ['another block size', edited(file => { file.writeUInt16BE(1_024, 8) })], ['more metadata', edited(file => { file[4] = 0 })], ['a WAV', Buffer.from('RIFF....WAVEfmt ')],

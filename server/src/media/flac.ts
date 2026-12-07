@@ -58,7 +58,7 @@ export function* flacFrames(file: Buffer, { samples: total, sampleRate }: { samp
     const start = at
     const count = Math.min(FLAC_FRAME_SAMPLES, total - decoded)
     const header = flacFrameHeader(count, frameNumber, sampleRate)
-    if (file.compare(header, 0, header.length, at, at + header.length) !== 0) return WRONG
+    if (at + header.length > file.length || file.compare(header, 0, header.length, at, at + header.length) !== 0) return WRONG
     at += header.length
 
     const subframe = read(8)
@@ -137,7 +137,8 @@ export async function wavFileOfFlac(file: Buffer, path: string, { samples, secon
     const frames = flacFrames(file, stream)
     for (let bytes: Uint8Array = new Uint8Array(wavHeader(samples * 2, stream.sampleRate)), turn = 0; ; turn++) {
       hash.update(bytes)
-      writeSync(wav, bytes)
+      // A disk that fills takes part of a write: the hash would then name bytes the file lacks.
+      if (writeSync(wav, bytes) !== bytes.length) throw new Error(`${path}: written short`)
       if (turn % FRAMES_A_TURN === 0) await new Promise(setImmediate)
       const next = frames.next()
       if (next.done) {

@@ -111,11 +111,12 @@ test('a part taken whose answer was lost is among what the server holds at the n
 })
 
 test('a server that says the upload stands where it cannot is not asked for ever', async t => {
-  for (const [what, answers, requests] of [
+  for (const [what, answers, requests, stands] of [
     ['a part taken, and the upload not at its end', { 1: [204, 5] }, 2], ['a part taken, and the upload where it was', { 1: [204, 0] }, 2],
     ['past the body', { 1: [409, 700_001] }, 2], ['nowhere', { 1: [409, 'x'] }, 2], ['elsewhere twice running', { 1: [409, 5], 2: [409, 5] }, 3],
+    ['at its end, and nothing kept', { 1: [204, 700_000] }, 2, 700_000],
   ]) {
-    const parts = mapServer(t, { answers })
+    const parts = mapServer(t, { answers, stands })
     assert.equal((await send()).response, null, what)
     assert.equal(parts.length, requests, what)
     t.mock.restoreAll()
