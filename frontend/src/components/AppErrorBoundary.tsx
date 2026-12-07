@@ -5,6 +5,7 @@
 // (lib/pending-uploads.ts); what this browser could not keep is offered as files first.
 import { Component, type ErrorInfo, type MouseEvent, type ReactNode } from 'react'
 import { sendErrorReport } from '../lib/error-report'
+import { FLAC_MIME } from '../lib/flac'
 import type { Upload } from '../lib/media'
 import { uploadsOnlyInThisPage } from '../lib/pending-uploads'
 import { LARGE_PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
@@ -14,7 +15,7 @@ import { PageCard } from './ui/page-card'
 type FileToSave = { name: string, url: string }
 
 const fileOf = (upload: Upload): FileToSave => ({
-  name: `quietmap-${new Date(upload.takenAt).toISOString().slice(0, 19).replaceAll(':', '-')}.${upload.kind === 'sound' ? 'wav' : 'jpg'}`,
+  name: `quietmap-${new Date(upload.takenAt).toISOString().slice(0, 19).replaceAll(':', '-')}.${upload.kind === 'photo' ? 'jpg' : upload.body.type === FLAC_MIME ? 'flac' : 'wav'}`,
   url: URL.createObjectURL(upload.body),
 })
 

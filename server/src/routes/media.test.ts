@@ -21,61 +21,9 @@ import { Readable } from 'node:stream'
 import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import test from 'node:test'
-import Fastify from 'fastify'
-import compress from '@fastify/compress'
-import rateLimit from '@fastify/rate-limit'
-import { RECORDING_SAMPLES_MAX, pcm16, wavHeader } from '../../../frontend/src/lib/wav.ts'
+import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 import { ANONYMOUS_BYTES_A_DAY, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
-import { accountRoutes } from './account.ts'
-import { mediaRoutes } from './media.ts'
-
-const ORIGIN = 'https://map.test'
-const PLACE = { lat: 51.5074, lng: -0.1278 }
-const TAKEN_AT = Date.parse('2026-10-25T18:00:00Z')
-
-const wav = (seconds: number, level = 0.25, rate = 8_000) => {
-  const pcm = pcm16(new Float32Array(seconds * rate).fill(level))
-  return Buffer.concat([Buffer.from(wavHeader(pcm.byteLength, rate)), Buffer.from(pcm.buffer)])
-}
-const PHOTO = readFileSync(new URL('../media/photo-with-gps.jpg', import.meta.url))
-const id = (k: number) => k.toString(16).padStart(32, '0')
-const about = (fields: object = {}) =>
-  encodeURIComponent(JSON.stringify({ ...PLACE, takenAt: TAKEN_AT, details: { microphone: 'Jiří’s iPhone Microphone' }, ...fields }))
-const pointAndTime = (fields: object = {}) => encodeURIComponent(JSON.stringify({ ...PLACE, takenAt: TAKEN_AT, ...fields }))
-const DEVICE = 'd'.repeat(32)
-
-/** The routes on a fresh database, the disk deemed to have room unless `diskFreeMinBytes` says, each
- *  client's requests limited as the map's when `limited`. */
-async function server(t: test.TestContext, { diskFreeMinBytes = 0, limited = false, anonymousKeptBytesMax = undefined as number | undefined } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), 'qm-media-'))
-  const database = join(directory, 'accounts.sqlite')
-  const store = new AccountStore(database, { diskFreeMinBytes, anonymousKeptBytesMax })
-  const app = Fastify()
-  await app.register(compress)
-  if (limited) await app.register(rateLimit, { global: false })
-  const accounts = { store, origin: ORIGIN, sendLink: async () => {} }
-  await app.register(accountRoutes, { accounts })
-  await app.register(mediaRoutes, { accounts })
-  t.after(async () => {
-    await app.close()
-    store.close()
-    await rm(directory, { recursive: true, force: true })
-  })
-  /** A signed-in visitor's headers for `email`: the session's cookie and the account the page names. */
-  const signIn = (email: string) => {
-    const session = store.useLink(store.requestLink(email, Date.now())!.token, Date.now())
-    return { origin: ORIGIN, cookie: `__Host-qm_session=${session}`, 'x-quietmap-account': email }
-  }
-  const upload = (headers: Record<string, string>, k: number, body: Buffer | Readable, type = 'audio/wav', header = about()) =>
-    app.inject({ method: 'PUT', url: `/api/media/${id(k)}`, payload: body, headers: { ...headers, 'content-type': type, 'x-quietmap-media': header } })
-  /** A take sent without an account from the map's page on `device`. */
-  const sendAnonymous = (k: number, body: Buffer, { type = 'audio/wav', device = DEVICE, origin = ORIGIN, header = pointAndTime() } = {}) =>
-    app.inject({ method: 'PUT', url: `/api/media/anonymous/${id(k)}`, payload: body,
-      headers: { origin, 'content-type': type, 'x-quietmap-device': device, 'x-quietmap-media': header } })
-  const claim = (headers: Record<string, string>, device = DEVICE) =>
-    app.inject({ method: 'POST', url: '/api/media/claim', headers: { ...headers, 'x-quietmap-device': device } })
-  return { app, store, signIn, upload, sendAnonymous, claim, media: `${database}-media`, anonymous: `${database}-anonymous` }
-}
+import { DEVICE, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, id, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 
 test('a recording uploaded under its id is listed at its place, read whole and in ranges, and deleted with its file', async (t) => {
   const { app, signIn, upload, media } = await server(t)
@@ -193,6 +141,8 @@ test('a photo is kept without its EXIF, a longitude from a repeated world wrappe
   assert.equal(read.headers['content-type'], 'image/jpeg')
   for (const gone of ['Exif', 'PhoneMaker', 'a comment']) assert.equal(read.rawPayload.indexOf(gone), -1, gone)
   assert.equal(read.rawPayload.subarray(-2).toString('hex'), 'ffd9')
+  // A type with a parameter is its type.
+  assert.equal((await upload(owner, 3, PHOTO, 'image/jpeg; name=photo.jpg')).json().kind, 'photo')
 })
 
 test(`an account keeps at most ${MEDIA_ITEMS_MAX} items; deleting the account deletes them with their files`, async (t) => {

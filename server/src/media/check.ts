@@ -1,6 +1,7 @@
-// What an upload is, read from its bytes: a recording must be the WAV the map's recorder writes
+// What an upload is, read from its bytes: a recording must be the WAV the map keeps
 // (frontend/src/lib/wav.ts: 16-bit PCM, one channel, 8 to 96 kHz, its header's sizes true, at most
-// its most samples), a photo a JPEG, kept without its metadata; anything else is refused.
+// its most samples), which a take that travelled as the recorder's FLAC is rebuilt to (./flac.ts); a
+// photo a JPEG, kept without its metadata; anything else is refused.
 import type { MediaItem } from '../../../frontend/src/lib/media.ts'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 
@@ -9,6 +10,10 @@ export const MEDIA_KINDS: Record<MediaKind, { mime: string, extension: string }>
   sound: { mime: 'audio/wav', extension: '.wav' },
   photo: { mime: 'image/jpeg', extension: '.jpg' },
 }
+
+/** The rates a recording is taken at (Hz). */
+export const RECORDING_HZ_MIN = 8_000
+export const RECORDING_HZ_MAX = 96_000
 
 const ascii = (file: Buffer, at: number, length: number) => file.toString('latin1', at, at + length)
 
@@ -20,7 +25,7 @@ export function soundOf(file: Buffer): { durationS: number } | string {
   const [format, channels, sampleRate, byteRate, blockAlign, bits] = [file.readUInt16LE(20), file.readUInt16LE(22),
     file.readUInt32LE(24), file.readUInt32LE(28), file.readUInt16LE(32), file.readUInt16LE(34)]
   if (file.readUInt32LE(16) !== 16 || format !== 1 || channels !== 1 || bits !== 16 || blockAlign !== 2
-    || sampleRate < 8_000 || sampleRate > 96_000 || byteRate !== sampleRate * 2) {
+    || sampleRate < RECORDING_HZ_MIN || sampleRate > RECORDING_HZ_MAX || byteRate !== sampleRate * 2) {
     return 'a recording must be 16-bit PCM, one channel, 8 to 96 kHz'
   }
   const dataBytes = file.readUInt32LE(40)
@@ -74,4 +79,15 @@ export function photoOf(file: Buffer): Buffer | string {
     at = end
   }
   return wrong
+}
+
+/** What the map keeps of a WAV or a JPEG's whole `body`, of the type `mime`: a recording with its
+ *  length (s), a photo without its metadata; or what is wrong with it. */
+export function keptOf(mime: string, body: Buffer): { kind: MediaKind, file: Buffer, durationS: number | null } | string {
+  if (mime === MEDIA_KINDS.photo.mime) {
+    const file = photoOf(body)
+    return typeof file === 'string' ? file : { kind: 'photo', file, durationS: null }
+  }
+  const sound = soundOf(body)
+  return typeof sound === 'string' ? sound : { kind: 'sound', file: body, durationS: sound.durationS }
 }

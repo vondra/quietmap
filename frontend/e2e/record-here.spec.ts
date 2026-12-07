@@ -5,7 +5,7 @@
 // is told and the map stays as it is. A desktop opens the address as any link.
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { signedInMap } from './media-server'
+import { signedInMap, wavOf } from './media-server'
 import { IPHONE, PHONE, POINT, popupRequests } from './support'
 
 /** Where the installed map starts (public/manifest.webmanifest). */
@@ -69,7 +69,8 @@ test.describe('phone', () => {
     const [take] = sent
     expect(take.about.lat).toBeCloseTo(POINT.lat, 3)
     expect(take.about.lng).toBeCloseTo(POINT.lng, 3)
-    expect(take.body.readUInt32LE(40) / 2 / take.body.readUInt32LE(24)).toBeGreaterThan(1)
+    const wav = wavOf(take.body)
+    expect(wav.readUInt32LE(40) / 2 / wav.readUInt32LE(24)).toBeGreaterThan(1)
     expect(take.about.details).toMatchObject({ ended: 'stopped' })
   })
 

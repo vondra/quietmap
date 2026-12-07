@@ -1,6 +1,7 @@
-// A recording's samples as a WAV file: 16-bit PCM, one channel, at the rate they were taken, the one
-// format the server takes (server/src/media/check.ts). 16 bits keep 96 dB below full scale, more than
-// a phone's microphone, which hisses at about 30-35 dB(A).
+// A recording's samples as the map keeps them: a WAV file of 16-bit PCM, one channel, at the rate they
+// were taken (server/src/media/check.ts), which the server rebuilds from the FLAC a take travels as
+// (flac.ts). 16 bits keep 96 dB below full scale, more than a phone's microphone, which hisses at about
+// 30-35 dB(A).
 const HEADER_BYTES = 44
 /** The most samples a recording keeps: ten minutes at 48 kHz, 57.6 MB, the length statistical
  *  levels (L50, L90) are measured over. */
@@ -37,12 +38,4 @@ export function wavHeader(dataBytes: number, sampleRate: number): ArrayBuffer {
   ascii(36, 'data')
   view.setUint32(40, dataBytes, true)
   return header
-}
-
-/** A WAV file of 16-bit `pcm` blocks taken at `sampleRate`, as a Blob, which copies the blocks once
- *  (ten minutes are 57.6 MB). Their bytes go in this machine's order: little-endian, as WAV's, on
- *  every phone and computer. */
-export function wavFile(pcm: Int16Array<ArrayBuffer>[], sampleRate: number): Blob {
-  const dataBytes = pcm.reduce((sum, block) => sum + block.byteLength, 0)
-  return new Blob([wavHeader(dataBytes, sampleRate), ...pcm], { type: 'audio/wav' })
 }

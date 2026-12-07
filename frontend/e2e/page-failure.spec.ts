@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { popupUpdate } from './answers'
-import { signedInMap } from './media-server'
+import { signedInMap, wavOf } from './media-server'
 import { FIXTURE_DB, PHONE, POINT, canvasCenter, installHermeticMap, mapUrl, openPoint, pngCenterPixel, popupRequests, sendPopupLine } from './support'
 
 /** The detailed calculation's part, which a map updated since the page opened no longer has. */
@@ -189,7 +189,8 @@ test.describe('phone', () => {
     // The reloaded page finds the take in the browser and sends it: the map has it.
     await expect(page.getByTestId('place-media').getByTestId('media-item')).toHaveCount(1)
     expect(sent.at(-1)!.about.details.ended).toBe('stopped')
-    expect(sent.every(each => each.id === sent[0].id && each.body.equals(sent[0].body))).toBe(true)
+    expect(sent.every(each => each.id === sent[0].id)).toBe(true)
+    expect(wavOf(sent.at(-1)!.body).length).toBeGreaterThan(44)
   })
 
   test('a take this browser cannot keep is offered as a file before the page goes', async ({ page }) => {
@@ -203,12 +204,12 @@ test.describe('phone', () => {
     await expect.poll(() => reports.length).toBe(1)
     await reload.tap()
     await expect(page.getByText('This browser could not keep what you recorded until the map has it.')).toBeVisible()
-    const file = page.getByRole('link', { name: /^quietmap-[0-9T-]+\.wav$/ })
+    const file = page.getByRole('link', { name: /^quietmap-[0-9T-]+\.flac$/ })
     await page.screenshot({ path: test.info().outputPath('not-kept-phone-dark.png') })
     const [download] = await Promise.all([page.waitForEvent('download'), file.tap()])
-    const wav = readFileSync(await download.path())
-    expect([wav.toString('latin1', 0, 4), wav.toString('latin1', 8, 12)]).toEqual(['RIFF', 'WAVE'])
-    expect(download.suggestedFilename()).toMatch(/^quietmap-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.wav$/)
+    // The take's file is the FLAC the map would have rebuilt its WAV from.
+    expect(wavOf(readFileSync(await download.path())).toString('latin1', 0, 4)).toBe('RIFF')
+    expect(download.suggestedFilename()).toMatch(/^quietmap-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.flac$/)
     // Offered, the take holds the page no longer: Reload goes.
     await page.unroute(REMOVED_PART)
     await Promise.all([page.waitForEvent('load'), reload.tap()])

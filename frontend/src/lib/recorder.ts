@@ -1,8 +1,9 @@
 // The microphone recorded for the map's later levels (research of 2026-10-25): the browser's voice
 // processing asked off (on an iPhone Safari then drops its gain control and noise suppression too;
 // Android keeps its gain control), the samples kept raw, 16-bit, at the rate the page's audio runs,
-// which the WAV states (wav.ts). Audio starts only in a tap, so the recording's context is made and
-// resumed in the tap that asks for it; a browser that still holds it back gets one more tap. A
+// coded without loss as they come (flac.ts), so the take is ready when it ends. Audio starts only in a
+// tap, so the recording's context is made and resumed in the tap that asks for it; a browser that still
+// holds it back gets one more tap. A
 // microphone the phone still holds for a moment (an iPhone's camera, after a photo) is asked again for
 // about 3 s before the visitor is told. The take's time is its first sound's, its length the samples
 // taken, never a timer, and it lasts while the page is seen: hidden, interrupted or without its
@@ -10,7 +11,8 @@
 // gives zeros, as a Bluetooth headset's may) ends with nothing, as a paused microphone's does.
 import workletUrl from './recorder-worklet.ts?worker&url'
 import { windListener } from './wind.ts'
-import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX, pcm16, wavFile } from './wav.ts'
+import { flacEncoder } from './flac.ts'
+import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX, pcm16 } from './wav.ts'
 
 /** The voice processing asked off: requests, which a browser may not grant; what it did is kept. */
 const MICROPHONE = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
@@ -45,7 +47,8 @@ export type RecordingPhase = 'asking' | 'held' | 'recording'
 type TakeEnd = 'stopped' | 'limit' | 'hidden' | 'interrupted' | 'microphone'
 
 export interface Take {
-  wav: Blob
+  /** The samples as a FLAC file, from which the server rebuilds them to the bit. */
+  sound: Blob
   durationS: number
   /** When its first sound was taken (ms), not when it was asked for: a permission's dialog may take a minute. */
   takenAt: number
@@ -114,7 +117,7 @@ export function startRecording(
   const rate = context.sampleRate
   // At most what the server keeps: ten minutes, and its samples at 48 kHz.
   const samplesMax = Math.min(RECORDING_SAMPLES_MAX, Math.round(RECORDING_SECONDS_MAX * rate))
-  const blocks: Int16Array<ArrayBuffer>[] = []
+  const flac = flacEncoder(rate)
   let taken = 0
   let takenAt: number | null = null
   /** The levels of the last LEVELS_SHOWN blocks, oldest first. */
@@ -164,9 +167,7 @@ export function startRecording(
     if (why === null || taken === 0) return onEnd(null, problem)
     // Ended before its first seconds were judged, it is judged by what it has.
     if (squaresAtStart !== null && dbfs(squaresAtStart, taken) < NO_SOUND_DBFS) return onEnd(null, NO_SOUND)
-    const wav = wavFile(blocks, rate)
-    blocks.length = 0
-    onEnd({ wav, durationS: taken / rate, takenAt: takenAt ?? Date.now(), details: { ...details, endedAt: new Date().toISOString(), ended: why } })
+    onEnd({ sound: flac.end(), durationS: taken / rate, takenAt: takenAt ?? Date.now(), details: { ...details, endedAt: new Date().toISOString(), ended: why } })
   }
 
   function begin() {
@@ -184,7 +185,7 @@ export function startRecording(
     recentLevels.push(dbfs(squares, kept.length))
     if (recentLevels.length > LEVELS_SHOWN) recentLevels.shift()
     windy = windBlows(kept)
-    blocks.push(pcm16(kept))
+    flac.add(pcm16(kept))
     taken += kept.length
     if (squaresAtStart !== null) {
       squaresAtStart += squares
