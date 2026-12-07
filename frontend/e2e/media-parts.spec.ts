@@ -60,9 +60,8 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     const [askedAgain, ...rest] = parts.slice(3)
     expect([askedAgain.offset, askedAgain.bytes]).toEqual([0, 0])
     expect(rest.map(part => part.offset)).toEqual(rest.map((_, k) => first.bytes + rest.slice(0, k).reduce((bytes, part) => bytes + part.bytes, 0)))
-    expect(rest.reduce((bytes, part) => bytes + part.bytes, 0)).toBe(lost.bytes)
     const take = sent.at(-1)!
-    expect(take.body).toHaveLength(first.bytes + lost.bytes)
+    expect(take.body).toHaveLength(first.bytes + rest.reduce((bytes, part) => bytes + part.bytes, 0))
     // Two seconds of noise at the browser's rate, each sample as recorded.
     expect(wavOf(take.body).length).toBeGreaterThan(2 * 2 * 44_100)
     await page.screenshot({ path: test.info().outputPath(`kept-after-a-drop-${phone ? 'phone' : 'desktop'}.png`) })

@@ -4,8 +4,9 @@
 // answers 204 and where the upload stands now, 409 and where it stands when the part began elsewhere,
 // or, once every byte is in, as it answers a body sent at once. The first part is empty: it asks where
 // the upload stands, begins it, and is refused before a byte of the body has gone. A part is as much as
-// the line carried in PART_SECONDS the part before, from the smallest, so a drop costs seconds on any
-// line and a good line sends in few parts. tus itself is not used: its client and server would bring their own addresses,
+// the line carried in PART_SECONDS the part before, from the smallest and at most PART_GROWTH times the
+// part before, so a drop costs seconds on any line, a line that drops every few seconds still gets its
+// first parts through, and a good line sends in few parts. tus itself is not used: its client and server would bring their own addresses,
 // stores and more code than this file and the route's (server/src/routes/media.ts), whose checks, an
 // account or a device, its room and its limits before any byte is read, must come first.
 
@@ -14,6 +15,9 @@ export const UPLOAD_PART_BYTES_MAX = 4 * 1024 ** 2
 /** The smallest part, and each sending's first with bytes: over a second of a 100 kbit/s line. */
 const PART_BYTES_MIN = 16 * 1024
 const PART_SECONDS = 8
+/** A sending's parts grow by at most this, each: on a line that drops within a part's PART_SECONDS, the
+ *  smaller parts before the one lost are kept, where a jump from the smallest to that would keep one. */
+const PART_GROWTH = 4
 /** A part without its whole answer for this long is given up: a line that died without saying so, or a
  *  phone that slept, leaves a request that never ends. The smallest part takes that long at 1.1 kbit/s. */
 const PART_GIVEN_UP_MS = 120_000
@@ -49,7 +53,7 @@ export async function sendInParts(url: string, headers: Record<string, string>, 
     // An upload that stands at its start again, ended meanwhile, begins with an empty part as the first.
     if (!taken) partBytes = now === 0 ? 0 : partBytes || PART_BYTES_MIN
     else if (part.size === 0) partBytes ||= PART_BYTES_MIN
-    else partBytes = Math.round(Math.min(UPLOAD_PART_BYTES_MAX, Math.max(PART_BYTES_MIN, part.size / (performance.now() - sent) * 1000 * PART_SECONDS)))
+    else partBytes = Math.round(Math.min(UPLOAD_PART_BYTES_MAX, part.size * PART_GROWTH, Math.max(PART_BYTES_MIN, part.size / (performance.now() - sent) * 1000 * PART_SECONDS)))
     stands = now
   }
 }

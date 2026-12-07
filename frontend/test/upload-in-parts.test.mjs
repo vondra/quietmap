@@ -1,7 +1,7 @@
 // A body sent to the map in parts: an empty part first, which a refusal answers before any byte went;
 // then parts from where the server says the upload stands, after a reload too; a lost part ending the
 // sending with what the server holds, a part taken whose answer was lost among it at the next; a part as
-// large as the line carried in eight seconds, from the smallest; a part never answered, or whose answer
+// large as the line carried in eight seconds, from the smallest and at most four times the part before; a part never answered, or whose answer
 // never ends, given up; a server that says the upload stands where it cannot not asked for ever. And an
 // upload as the page sends it: tried again by itself when the server has no such address, and told when
 // the browser can no longer read it.
@@ -49,8 +49,8 @@ const whole = async parts => Buffer.concat(parts.map(part => part.bytes)).equals
 test('a body goes as an empty part, then parts from where the upload stands, until the answer that keeps it', async t => {
   const parts = mapServer(t)
   const { response, stands } = await send()
-  assert.deepEqual([await response.json(), stands], [KEPT, 16_384])
-  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [0, 16_384], [16_384, 700_000 - 16_384]])
+  assert.deepEqual([await response.json(), stands], [KEPT, 344_064])
+  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [0, 16_384], [16_384, 65_536], [81_920, 262_144], [344_064, 355_936]])
   assert.ok(await whole(parts))
 })
 
@@ -63,30 +63,30 @@ test('a refusal answers the empty part: no byte of the body went', async t => {
 test('after a reload it goes on from where the server stands, and sends nothing twice', async t => {
   const parts = mapServer(t, { stands: 300_000 })
   assert.deepEqual(await (await send()).response.json(), KEPT)
-  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [300_000, 16_384], [316_384, 700_000 - 316_384]])
+  assert.deepEqual(parts.map(part => [part.offset, part.bytes.length]), [[0, 0], [300_000, 16_384], [316_384, 65_536], [381_920, 262_144], [644_064, 55_936]])
 })
 
 test('a lost part ends the sending and tells what the server holds; the next goes on after the last taken', async t => {
   const parts = mapServer(t, { bytesASecond: 12_500, answers: { 0: 'lost', 4: 'lost' } })
-  // Sent: nothing; then 16 kB, 100 kB and 100 kB lost; then the rest.
+  // Sent: nothing; then 16 kB, 66 kB and 100 kB lost; then the rest.
   assert.deepEqual(await send(), { response: null, stands: 0 })
-  assert.deepEqual(await send(), { response: null, stands: 116_384 })
+  assert.deepEqual(await send(), { response: null, stands: 81_920 })
   assert.deepEqual(await (await send()).response.json(), KEPT)
   // Sent twice: the lost part alone, 100 kB of 700.
   assert.equal(parts.reduce((bytes, part) => bytes + part.bytes.length, 0), 800_000)
   assert.ok(await whole(parts.filter((_, k) => k !== 4)))
 })
 
-test('a part is what the line carried in eight seconds the part before, between 16 KiB and 4 MiB', async t => {
+test('a part is what the line carried in eight seconds the part before, between 16 KiB and 4 MiB, at most four times the part before', async t => {
   const sizes = async bytesASecond => {
     const parts = mapServer(t, { bytesASecond })
     await send()
     t.mock.restoreAll()
-    return parts.slice(1, 4).map(part => part.bytes.length)
+    return parts.slice(1, 5).map(part => part.bytes.length)
   }
-  assert.deepEqual(await sizes(12_500), [16_384, 100_000, 100_000])
-  assert.deepEqual(await sizes(1_000), [16_384, 16_384, 16_384])
-  assert.deepEqual(await sizes(10_000_000), [16_384, 700_000 - 16_384])
+  assert.deepEqual(await sizes(12_500), [16_384, 65_536, 100_000, 100_000])
+  assert.deepEqual(await sizes(1_000), [16_384, 16_384, 16_384, 16_384])
+  assert.deepEqual(await sizes(10_000_000), [16_384, 65_536, 262_144, 355_936])
   assert.ok(UPLOAD_PART_BYTES_MAX < 10_000_000 * 8)
 })
 
@@ -123,7 +123,7 @@ test('a server that says the upload stands where it cannot is not asked for ever
   // An upload that ended meanwhile stands at its start, and begins again with an empty part.
   const parts = mapServer(t, { answers: { 2: 'ended' } })
   assert.deepEqual(await (await send()).response.json(), KEPT)
-  assert.deepEqual(parts.slice(2).map(part => [part.offset, part.bytes.length]), [[16_384, 700_000 - 16_384], [0, 0], [0, 16_384], [16_384, 700_000 - 16_384]])
+  assert.deepEqual(parts.slice(2, 6).map(part => [part.offset, part.bytes.length]), [[16_384, 65_536], [0, 0], [0, 16_384], [16_384, 65_536]])
 })
 
 test('an upload goes again by itself when the server has no such address, and is told when the browser can no longer read it', async t => {
