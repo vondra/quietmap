@@ -16,7 +16,8 @@ use tiles::geo::TileId;
 use tiles::square::{SquareWriter, read_held};
 
 /// Writes under `out` the sources of every square of `squares` a field emits in, from those of
-/// the complete year tree `base`, which stays as it is. Returns the tiles that took a field's points and the squares written.
+/// the complete year tree `base`, which stays as it is. Returns the tiles that took a field's
+/// points and the squares written.
 pub fn build(
     fields: &Fields,
     squares: &[Square],
@@ -24,10 +25,12 @@ pub fn build(
 ) -> Result<(usize, usize), String> {
     // A base that is no tree would be read as one without sources: the fields' points alone.
     tiles::check_year_complete(base)?;
-    if let (Ok(base), Ok(out)) = (base.canonicalize(), out.canonicalize())
-        && base == out
-    {
-        return Err("add-ranges: --out is --base, whose files would be written over".into());
+    // The tree read is never written: neither over its files nor into a directory of its own.
+    let read = base.canonicalize().map_err(|error| error.to_string())?;
+    let written = std::path::absolute(out).map_err(|error| error.to_string())?;
+    let nearest = (written.ancestors()).find_map(|known| known.canonicalize().ok());
+    if nearest.is_none_or(|nearest| nearest.starts_with(&read)) {
+        return Err("add-ranges: --out lies in --base, which is only read".into());
     }
     let added = squares
         .par_iter()

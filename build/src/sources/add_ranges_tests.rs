@@ -92,7 +92,11 @@ fn a_fields_points_follow_what_its_tile_held_and_are_added_once() {
     assert!(!out.exists());
     let manifest = br#"{"year":"2000","as_of":"2001-01-01"}"#;
     tiles::mark_year_complete(&base, manifest, "a tree from before the fields").unwrap();
-    assert!(build(&fields, &squares, (&base, &base.join("../base"))).is_err());
+    for inside in ["../base", "stage/2000"] {
+        let refused = build(&fields, &squares, (&base, &base.join(inside))).unwrap_err();
+        assert!(refused.contains("--out lies in --base"), "{refused}");
+    }
+    assert!(!base.join("stage").exists());
     assert_eq!(
         read_tile(&base, field_tile, Kind::Sources),
         Ok(Some(held.clone()))
