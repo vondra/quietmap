@@ -257,7 +257,7 @@ export function createMediaKeeper(start: typeof startRecording) {
       if (!photo) return show({ problem: 'This browser cannot read that photo. Try a JPEG.' })
       queueUpload(at, {
         kind: 'photo', takenAt: file.lastModified || Date.now(), body: photo.blob, durationS: null,
-        details: { userAgent: navigator.userAgent, width: photo.width, height: photo.height, asTaken: photo.asTaken, file: { type: file.type, bytes: file.size } },
+        details: { userAgent: navigator.userAgent, width: photo.width, height: photo.height, file: { type: file.type, bytes: file.size } },
       })
     },
 

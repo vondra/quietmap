@@ -57,13 +57,24 @@ export function photoOf(file: Buffer): Buffer | string {
     if (marker === 0xd9) return scanned ? file : wrong
     // The markers without a length belong inside a scan's coded data only.
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8) || at + 4 > file.length) return wrong
-    let end = at + 2 + file.readUInt16BE(at + 2)
+    const length = file.readUInt16BE(at + 2)
+    let end = at + 2 + length
     if (end > file.length || end < at + 4) return wrong
+    // A frame and a scan name one component at least, each with its tables.
+    if (isFrame(marker) && !(length >= 11 && file[at + 9] > 0 && length >= 8 + 3 * file[at + 9])) return wrong
+    if (marker === 0xda && !(length >= 8 && file[at + 4] > 0 && length >= 6 + 2 * file[at + 4])) return wrong
     framed ||= isFrame(marker)
     if (marker === 0xda) {
       if (!framed) return wrong
-      // A scan's coded data runs to the next marker: neither a stuffed 0xFF00 nor a restart.
-      while (end + 1 < file.length && !(file[end] === 0xff && file[end + 1] !== 0 && (file[end + 1] < 0xd0 || file[end + 1] > 0xd7))) end++
+      // A scan's coded data runs to the next marker: neither a stuffed 0xFF00 nor a restart, either of
+      // which fill bytes (0xFF) may precede.
+      for (;;) {
+        while (end < file.length && file[end] !== 0xff) end++
+        let next = end + 1
+        while (next < file.length && file[next] === 0xff) next++
+        if (next >= file.length || (file[next] !== 0 && (file[next] < 0xd0 || file[next] > 0xd7))) break
+        end = next + 1
+      }
       scanned = true
     }
     at = end

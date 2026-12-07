@@ -64,9 +64,11 @@ test("a take travels as the page's FLAC and is kept as its WAV to the bit, with 
   assert.deepEqual(readFileSync(join(anonymous, `${id(2)}.wav`)), recording)
   assert.deepEqual(store.claimAnonymousTakes(1, DEVICE), { claimed: 1, left: 0 })
 
-  const photo = await sendInParts(owner, 3, PHOTO, 5_000, { 'content-type': 'image/jpeg' })
+  // A motion photo's clip after the image, the whole in three parts.
+  const taken = Buffer.concat([PHOTO, Buffer.from('a motion photo clip')])
+  const photo = await sendInParts(owner, 3, taken, 300, { 'content-type': 'image/jpeg' })
   assert.deepEqual([photo.statusCode, photo.json().kind], [200, 'photo'])
-  assert.deepEqual((await app.inject({ url: `/api/media/${id(3)}`, headers: { cookie: owner.cookie } })).rawPayload, PHOTO)
+  assert.deepEqual((await app.inject({ url: `/api/media/${id(3)}`, headers: { cookie: owner.cookie } })).rawPayload, taken)
 })
 
 test("a FLAC that is not the page's, holds more than it said or lasts too long without an account is refused, and its upload ended", async (t) => {

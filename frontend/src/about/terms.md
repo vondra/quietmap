@@ -62,9 +62,10 @@ and no other visitor can open them, until you delete them or the account, which 
 and from the backup copies within five weeks. A recording keeps everything it heard, voices nearby too,
 with the browser, screen size, microphone name and sound processing the browser reports, and with where
 your phone stood if you let the map find where you stand: we compute its levels from it and read what you say in
-it, to improve the map. A photo is kept as your phone took it,
-with what its camera wrote in it: the time, the camera and often where it was taken. A photo that is not a
-JPEG, or is larger than 16 MB, is drawn again smaller, without any of that.
+it, to improve the map. A photo is kept as your phone gave it to the map, the whole
+file: what its camera wrote in it, such as the time, the camera and often where it was taken, and any moving
+picture or sound your phone attaches to a photo. A photo that is not a JPEG, or is larger than 16 MB, is
+drawn again, at most 2048 pixels a side, without any of that.
 A recording you send without an account is given to us when you press record, with its place and
 nothing you wrote, and kept as long as it helps the map. We read what is said in it, and may show its
 levels and its sound on the map, with speech and anything personal taken out. Signing in where you

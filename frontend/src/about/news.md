@@ -42,8 +42,8 @@ intro: What changed in the map each month, and what comes next.
 - **Recordings kept.** A recording or photo not yet saved survives a reload and is sent again. A take
   that hears nothing from the microphone stops and says so, and bars show the level while recording,
   with a word when wind blows on the microphone. Recordings and photos travel in parts that go on where a
-  weak signal dropped them, a recording without loss at a sixth of its size, and a phone's photo is kept
-  as it was taken.
+  weak signal dropped them, a recording without loss at a sixth of its size, and a phone's JPEG photo of
+  up to 16 MB is kept as it was taken.
 - **British traffic counts.** Six British cities in a European compilation republish the Department
   for Transport's count points; the map now reads them from the original, which names the road, so
   the A5's count no longer lands on London's Boscobel Street (74.5 to 61.9 dB Lden). Manchester's
