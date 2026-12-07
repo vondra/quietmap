@@ -6,9 +6,12 @@ use super::{
     network::{Network, distance, project},
     route::{self, Visit},
     source_routes::Routes,
+    twin_tracks::TwinTracks,
 };
 use crate::osm::geometry::wrapped_longitude_delta;
+use std::collections::HashMap;
 
+#[derive(Clone, Copy)]
 pub struct Passage {
     pub square: [u16; 2],
     pub way: i64,
@@ -16,6 +19,8 @@ pub struct Passage {
     pub from: f64,
     pub to: f64,
     pub occurrence: i64,
+    /// The share of the observation's trains this track carries (`twin_tracks`).
+    pub share: f64,
 }
 pub struct Matched {
     pub passages: Vec<Passage>,
@@ -222,9 +227,82 @@ fn reversal_runs(points: &[[f64; 2]]) -> Vec<Vec<[f64; 2]>> {
     runs
 }
 
+/// Each passage on a running track cut into the pieces its line's twin tracks run abreast of, each
+/// piece and its stretch on every twin carrying the share of the trains each track there carries
+/// (`twin_tracks`). A piece or twin stretch continuing the last one on the same edge with the same
+/// share extends it, so that tracks are cut where the walk or a twin ends, not at every vertex.
+fn shared_among_tracks(
+    twins: &mut TwinTracks<'_>,
+    network: &Network,
+    passages: Vec<Passage>,
+) -> Vec<Passage> {
+    let mut shared: Vec<Passage> = Vec::with_capacity(passages.len());
+    let mut last_on_edge = HashMap::<usize, usize>::new();
+    let mut extend_or_push = |shared: &mut Vec<Passage>, edge: usize, passage: Passage| {
+        if let Some(last) = last_on_edge
+            .get(&edge)
+            .map(|&index| &mut shared[index])
+            .filter(|last| {
+                last.share == passage.share
+                    && (last.to - passage.from).abs() < 1e-6
+                    && (last.to - last.from) * (passage.to - passage.from) > 0.0
+            })
+        {
+            last.to = passage.to;
+            return;
+        }
+        last_on_edge.insert(edge, shared.len());
+        shared.push(passage);
+    };
+    for passage in passages {
+        let Some(&edge) = network.piece_edges.get(&(passage.way, passage.segment)) else {
+            shared.push(passage);
+            continue;
+        };
+        let walked = &network.edges[edge];
+        let metres_on = |edge: &super::network::Edge, fraction: f64| {
+            edge.extent[0] + fraction * (edge.extent[1] - edge.extent[0])
+        };
+        let fraction =
+            |metres: f64| (metres - walked.extent[0]) / (walked.extent[1] - walked.extent[0]);
+        for piece in twins.share(edge, fraction(passage.from), fraction(passage.to)) {
+            if piece.walked {
+                extend_or_push(
+                    &mut shared,
+                    edge,
+                    Passage {
+                        from: metres_on(walked, piece.from),
+                        to: metres_on(walked, piece.to),
+                        share: piece.share,
+                        ..passage
+                    },
+                );
+            }
+            for stretch in piece.twins {
+                let twin = &network.edges[stretch.edge];
+                extend_or_push(
+                    &mut shared,
+                    stretch.edge,
+                    Passage {
+                        square: twin.square,
+                        way: twin.way,
+                        segment: twin.segment,
+                        from: metres_on(twin, stretch.from),
+                        to: metres_on(twin, stretch.to),
+                        occurrence: passage.occurrence,
+                        share: piece.share,
+                    },
+                );
+            }
+        }
+    }
+    shared
+}
+
 pub fn match_service(
     routes: &Routes,
     matcher: &mut LegMatcher<'_>,
+    twins: &mut TwinTracks<'_>,
     stops: &[Stop],
     shape: &[[f64; 2]],
 ) -> Matched {
@@ -259,6 +337,7 @@ pub fn match_service(
                             from: if passage.from < passage.to { from } else { to },
                             to: if passage.from < passage.to { to } else { from },
                             occurrence: passage.occurrence,
+                            share: 1.0,
                         });
                     }
                 }
@@ -270,7 +349,7 @@ pub fn match_service(
             }
         }
         return Matched {
-            passages: clipped,
+            passages: shared_among_tracks(twins, network, clipped),
             matching: 1,
             failed: 0,
         };
@@ -338,11 +417,12 @@ pub fn match_service(
                 from,
                 to,
                 occurrence: occurrence as i64,
+                share: 1.0,
             })
         })
         .collect();
     Matched {
-        passages,
+        passages: shared_among_tracks(twins, network, passages),
         matching: 2,
         failed,
     }
@@ -390,6 +470,131 @@ mod tests {
         net
     }
 
+    /// Two tracks of one line 5.6 m apart, cut at different vertices, between a junction at each
+    /// end: the trains walked on the nearer track run on the line, so each track carries half of
+    /// them over the stretch the walk took, its turnout from either junction included.
+    #[test]
+    fn a_double_track_line_carries_its_trains_on_both_tracks() {
+        let mut net = Network::default();
+        net.nodes = vec![[45.0, 3.999], [45.0, 4.021]]; // 0, 1: the junctions
+        net.nodes
+            .extend((0..3).map(|step| [45.0, 4.0 + 0.01 * f64::from(step)])); // 2-4: track A
+        net.nodes
+            .extend((0..4).map(|step| [45.00005, 4.0 + 0.02 / 3.0 * f64::from(step)])); // 5-8: B
+        let mut extents = std::collections::HashMap::<i64, f64>::new();
+        let mut track = |net: &mut Network, a: usize, b: usize, way: i64| {
+            let length = distance(net.nodes[a], net.nodes[b]);
+            let start = extents.entry(way).or_default();
+            net.edges.push(Edge {
+                nodes: [a, b],
+                points: [net.nodes[a], net.nodes[b]],
+                length,
+                way,
+                segment: net.edges.iter().filter(|edge| edge.way == way).count() as i16,
+                square: [100, 100],
+                extent: [*start, *start + length],
+                rail_type: 0,
+                usage: 0,
+                traffic_mode: 0,
+                country: *b"FR",
+                corridor: "830000".into(),
+                corridor_name: String::new(),
+                traversal_only: false,
+            });
+            *start += length;
+        };
+        track(&mut net, 0, 2, 3);
+        track(&mut net, 2, 3, 1);
+        track(&mut net, 3, 4, 1);
+        track(&mut net, 4, 1, 4);
+        track(&mut net, 0, 5, 5);
+        for a in 5..8 {
+            track(&mut net, a, a + 1, 2);
+        }
+        track(&mut net, 8, 1, 6);
+        net.index();
+        let mut matcher = LegMatcher::new(&net);
+        let mut twins = TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers);
+        let stops = [
+            mk_stop("x", [44.99999, 3.9995]),
+            mk_stop("y", [44.99999, 4.0205]),
+        ];
+        let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &[]);
+        assert_eq!(matched.failed, 0);
+        let carried = |way: i64| {
+            matched
+                .passages
+                .iter()
+                .filter(|passage| passage.way == way)
+                .map(|passage| (passage.to - passage.from).abs() * passage.share)
+                .sum::<f64>()
+        };
+        let line = distance(net.nodes[2], net.nodes[4]);
+        assert!(
+            (carried(1) - line / 2.0).abs() < 1.0,
+            "{} {line}",
+            carried(1)
+        );
+        assert!(
+            (carried(2) - line / 2.0).abs() < 1.0,
+            "{} {line}",
+            carried(2)
+        );
+        // Track A's vertex between its two edges cuts no edge of track B.
+        let on_b = matched.passages.iter().filter(|p| p.way == 2).count();
+        assert_eq!(on_b, 3);
+        for passage in &matched.passages {
+            assert_eq!(passage.share, 0.5, "way {}", passage.way);
+        }
+    }
+
+    /// A track beside the walked one that a yard's polygon takes for its own carries none of the
+    /// trains: the yard keeps it, where a shared passage exempted it from the yard.
+    #[test]
+    fn a_yard_track_beside_the_line_takes_no_share() {
+        let mut net = Network::default();
+        net.nodes = vec![[45.0, 4.0], [45.0, 4.02], [45.00005, 4.0], [45.00005, 4.02]];
+        for (way, a, b) in [(1, 0, 1), (3, 2, 3)] {
+            let length = distance(net.nodes[a], net.nodes[b]);
+            net.edges.push(Edge {
+                nodes: [a, b],
+                points: [net.nodes[a], net.nodes[b]],
+                length,
+                way,
+                segment: 0,
+                square: [100, 100],
+                extent: [0.0, length],
+                rail_type: 0,
+                usage: 0,
+                traffic_mode: 0,
+                country: *b"FR",
+                corridor: String::new(),
+                corridor_name: String::new(),
+                traversal_only: false,
+            });
+        }
+        net.index();
+        net.yard_edges = std::collections::HashSet::from([1]);
+        let stops = [
+            mk_stop("x", [44.99999, 4.0005]),
+            mk_stop("y", [44.99999, 4.0195]),
+        ];
+        let matched = match_service(
+            &Routes::default(),
+            &mut LegMatcher::new(&net),
+            &mut TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers),
+            &stops,
+            &[],
+        );
+        assert_eq!(matched.failed, 0);
+        assert!(
+            matched
+                .passages
+                .iter()
+                .all(|passage| passage.way == 1 && passage.share == 1.0)
+        );
+    }
+
     #[test]
     fn station_stub_checks_both_orders_and_reversal_retains_return_leg() {
         let stops = [mk_stop("a", [0.0, 0.0]), mk_stop("b", [0.0, 0.01])];
@@ -409,9 +614,10 @@ mod tests {
         let pts = [[0.0, 0.0], [0.005, 0.005], [0.0, 0.010]];
         let net = straight_net(&pts);
         let mut matcher = LegMatcher::new(&net);
+        let mut twins = TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers);
         let stops = [mk_stop("C", pts[2]), mk_stop("A", pts[0])];
         assert!(!geometry(&stops, &pts).is_empty());
-        let matched = match_service(&Routes::default(), &mut matcher, &stops, &pts);
+        let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &pts);
         assert_eq!(matched.failed, 0);
         assert_eq!(matched.passages.len(), 2);
         // Equal-cost tie on a 2-vertex segment picks reversed order via advancing_legs.
@@ -426,9 +632,10 @@ mod tests {
         let pts = [[0.0, 0.0], [0.0, 0.004], [0.0, 0.008]];
         let net = straight_net(&pts);
         let mut matcher = LegMatcher::new(&net);
+        let mut twins = TwinTracks::new(&net, crate::railways::parallel_tracks::carries_passengers);
         // First stop lies 450 m north of track (> 300 m snap gate), second stop is on track.
         let stops = [mk_stop("off", [0.0041, 0.0005]), mk_stop("on", pts[2])];
-        let matched = match_service(&Routes::default(), &mut matcher, &stops, &pts);
+        let matched = match_service(&Routes::default(), &mut matcher, &mut twins, &stops, &pts);
         assert_eq!(matched.failed, 0);
         assert_eq!(matched.passages.len(), 2);
     }

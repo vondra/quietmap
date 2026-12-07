@@ -142,7 +142,12 @@ fn filter_competing_names(
     for (i, slot) in best.iter_mut().enumerate() {
         if in_conflict[i] {
             let e = leg_edge(i);
-            *slot = Some((0.0, e.corridor.as_str(), i));
+            let label = if e.corridor.is_empty() {
+                &e.corridor_name
+            } else {
+                &e.corridor
+            };
+            *slot = Some((0.0, label.as_str(), i));
         }
     }
     for _ in 0..n {

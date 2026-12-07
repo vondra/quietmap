@@ -12,7 +12,7 @@ use crate::place::select::{PAIR_BATCH, PlaceLayer, eval_pair};
 use crate::rows::Row;
 use crate::selection::{LayerSelection, loudest_pieces};
 use crate::update::Contributor;
-use physics::bands::{PERIODS, lden_energy};
+use physics::bands::{PERIOD_HOURS, PERIODS, lden_energy};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use tiles::sources::Layer;
@@ -38,6 +38,7 @@ pub(crate) fn merge_contributors(
             group_key: c.group_key,
             layer: c.layer,
             energy: [0.0; PERIODS],
+            band_hours: [0.0; physics::bands::BANDS],
             weather: Default::default(),
             distance_m: c.distance_m,
             slant_distance_m: c.slant_distance_m,
@@ -54,6 +55,13 @@ pub(crate) fn merge_contributors(
             for (tot, &val) in entry.energy.iter_mut().zip(&c.energy) {
                 *tot += alpha * val;
             }
+        }
+        // The bands keep the receivers' mean spectrum whoever tells the energy; a contributor only a
+        // wall or the pilot heard (weight 0) lends its spectrum where no receiver has one.
+        let unheard = entry.band_hours.iter().all(|&hours| hours == 0.0);
+        let weight = if alpha == 0.0 && unheard { 1.0 } else { alpha };
+        for (tot, &val) in entry.band_hours.iter_mut().zip(&c.band_hours) {
+            *tot += weight * val;
         }
         entry.distance_m = entry.distance_m.min(c.distance_m);
         entry.slant_distance_m = entry.slant_distance_m.min(c.slant_distance_m);
@@ -92,6 +100,13 @@ pub(crate) fn merge_contributors(
         for (key, c) in &mut by_key {
             if let Some(&e) = energy_map.get(key) {
                 c.energy = e;
+                // The bands follow the energy that replaced the receivers': the same spectrum at
+                // the building's level.
+                let hours: f64 = (0..PERIODS).map(|p| e[p] * PERIOD_HOURS[p]).sum();
+                let heard: f64 = c.band_hours.iter().sum();
+                if heard > 0.0 {
+                    c.band_hours = c.band_hours.map(|band| band * hours / heard);
+                }
             }
         }
     }
@@ -247,22 +262,8 @@ mod tests {
     use tiles::geo::{LocalFrame, TileId};
     use tiles::obstacles::EnvelopeClass;
 
-    /// Asking for a source id absent from a building returns zero pieces and no façade (never
-    /// naming façade 0 on a zero-energy tie).
-    #[test]
-    fn absent_source_id_on_building_names_no_facade() {
-        let tile = TileId { x: 2212, y: 1387 };
-        let frame = LocalFrame::at(tile.centre());
-        let weather = PlaceWeather {
-            favourable: FavourableProbability {
-                by_sector: [[0.5; SECTORS]; PERIODS],
-            },
-            alpha_db_per_km: [0.0; BANDS],
-        };
-        let mut ground = Ground::new(frame, tile, 1, None);
-        ground.insert(tile, None);
-        let mut obstacles = Scene::new(frame);
-        obstacles.insert_all(vec![(tile, None)]);
+    /// A building of two façade receivers of equal weight, 10 m apart.
+    fn two_facade_place(frame: LocalFrame, tile: TileId, weather: PlaceWeather) -> Place {
         let facade = |index: usize, x: f64| Facade {
             position: [x, 0.0],
             outward_bearing_deg: 0.0,
@@ -270,14 +271,13 @@ mod tests {
             altitude_m: 4.0,
             reflection_db: 0.0,
         };
-        let place = Place {
+        Place {
             frame,
             centre: tile,
             anchor: tile.centre(),
             anchor_lat: tile.centre().to_degrees().0,
             anchor_lon: tile.centre().to_degrees().1,
             weather,
-            unmodelled: Vec::new(),
             receivers: vec![
                 PlaceReceiver {
                     position: [0.0, 0.0],
@@ -310,7 +310,62 @@ mod tests {
                 },
                 exterior_seed: 1,
             }),
+        }
+    }
+
+    /// A building's final answer takes each source's energy from the building's own estimate; the
+    /// source's bands follow it, so a range's shot is told on a building as it is outdoors: the
+    /// receivers' mean spectrum at the building's level, a wall's alone where no receiver heard it.
+    #[test]
+    fn a_building_answer_keeps_the_bands_at_the_overriding_energy() {
+        let tile = TileId { x: 2212, y: 1387 };
+        let weather = PlaceWeather {
+            favourable: FavourableProbability {
+                by_sector: [[0.5; SECTORS]; PERIODS],
+            },
+            alpha_db_per_km: [0.0; BANDS],
         };
+        let place = two_facade_place(LocalFrame::at(tile.centre()), tile, weather);
+        let heard = |key: u64, low: f64, high: f64| {
+            let mut c = crate::percentiles::tests::contributor(key, Layer::Industry, 40.0, 100.0);
+            (c.band_hours[0], c.band_hours[4]) = (low, high);
+            c
+        };
+        let mut layers: Vec<PlaceLayer> =
+            Layer::ALL.iter().map(|&l| PlaceLayer::new(l, 2)).collect();
+        let industry = (layers.iter_mut().find(|l| l.layer == Layer::Industry)).unwrap();
+        (industry.receivers[0].contributors).insert(1, heard(1, 2.0, 6.0));
+        (industry.receivers[1].contributors).insert(1, heard(1, 6.0, 2.0));
+        let pilot = [heard(2, 1.0, 3.0)];
+        let energy = HashMap::from([(1, [10.0, 0.0, 0.0]), (2, [1.0, 1.0, 1.0])]);
+        let merged = merge_contributors(&layers, &place, None, Some((&energy, &[], &pilot)));
+        let bands = |key: u64| {
+            let c = merged.iter().find(|c| c.group_key == key).unwrap();
+            (c.energy, c.band_hours[0], c.band_hours[4], c.band_hours[1])
+        };
+        // 10 by day for 12 hours: 120 band-hours, half in each band as the two receivers' mean.
+        assert_eq!(bands(1), ([10.0, 0.0, 0.0], 60.0, 60.0, 0.0));
+        // 1 in every period, 24 band-hours, in the pilot's 1 to 3.
+        assert_eq!(bands(2), ([1.0, 1.0, 1.0], 6.0, 18.0, 0.0));
+    }
+
+    /// Asking for a source id absent from a building returns zero pieces and no façade (never
+    /// naming façade 0 on a zero-energy tie).
+    #[test]
+    fn absent_source_id_on_building_names_no_facade() {
+        let tile = TileId { x: 2212, y: 1387 };
+        let frame = LocalFrame::at(tile.centre());
+        let weather = PlaceWeather {
+            favourable: FavourableProbability {
+                by_sector: [[0.5; SECTORS]; PERIODS],
+            },
+            alpha_db_per_km: [0.0; BANDS],
+        };
+        let mut ground = Ground::new(frame, tile, 1, None);
+        ground.insert(tile, None);
+        let mut obstacles = Scene::new(frame);
+        obstacles.insert_all(vec![(tile, None)]);
+        let place = two_facade_place(frame, tile, weather);
         let receivers: Vec<Receiver<'_, '_>> = place
             .receivers
             .iter()

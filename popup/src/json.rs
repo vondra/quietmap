@@ -118,6 +118,28 @@ fn path_account(
     })
 }
 
+/// One shot of a range as it is heard at the click, per octave band (dB, the unweighted sound
+/// exposure level, the mean of the range's firing points): the energy the range delivers in a day
+/// over its shots a day. `None` for a source that is no range, and for a range nothing of which
+/// was heard band by band.
+fn shot_bands_db(display: &Value, contributor: &crate::update::Contributor) -> Option<Value> {
+    display.get("weapons")?.as_str()?;
+    let shots_per_day: f64 = (display.get("events_per_day")?.as_array()?.iter())
+        .filter_map(Value::as_f64)
+        .sum();
+    let heard = contributor.band_hours.iter().any(|&hours| hours > 0.0);
+    (shots_per_day > 0.0 && heard).then(|| {
+        let level = |band: usize| {
+            let exposure = contributor.band_hours[band] * 3_600.0 / shots_per_day;
+            let unweighted = 10.0 * exposure.log10() - physics::bands::A_WEIGHTING_DB[band];
+            (exposure > 0.0).then(|| (unweighted * 10.0).round() / 10.0)
+        };
+        json!(std::array::from_fn::<_, { physics::bands::BANDS }, _>(
+            level
+        ))
+    })
+}
+
 /// What flies over the receiver: per band (maximum level at or above) the flights a day and at
 /// night, their mean height above the ground there and type (none without flights); the
 /// helicopters a day above the lowest band.
@@ -256,7 +278,9 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
                 path_account(&row.path(), &row.energy(), update.reflection_db),
             );
         }
-        object.insert("metadata".into(), display);
+        if let Some(bands) = shot_bands_db(&display, contributor) {
+            object.insert("shot_bands_db".into(), bands);
+        }
         if let Some(heard) = contributor.heard {
             let rate = |value: f64| (value * 100.0).round() / 100.0;
             object.insert(
@@ -268,6 +292,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
                 }),
             );
         }
+        object.insert("metadata".into(), display);
         // An object of several sources: each part, the largest share first, with its display,
         // what it delivers and its share.
         if row.parts.len() > 1 {
@@ -485,30 +510,6 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
                 .map(|value| if value > 0.0 { level(value) } else { json!(0.0) })
                 .unwrap_or(Value::Null),
         });
-    }
-    if !update.unmodelled.is_empty() {
-        line["unmodelled"] = Value::Array(
-            update
-                .unmodelled
-                .iter()
-                .map(|site| {
-                    let distance_m = if site.inside {
-                        0
-                    } else {
-                        site.distance_m.round().max(1.0) as u64
-                    };
-                    json!({
-                        "id": format!("{:016x}", site.group_key),
-                        "source_type": site.layer.name(),
-                        "kind": site.kind.name(),
-                        "name": site.name,
-                        "inside": site.inside,
-                        "distance_m": distance_m,
-                        "area_m2": site.area_m2.round() as u64,
-                    })
-                })
-                .collect(),
-        );
     }
     if !pieces.is_empty() {
         line["pieces"] = Value::Array(pieces);

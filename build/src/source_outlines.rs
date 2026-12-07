@@ -47,6 +47,7 @@ fn geometry(ring: &[(i32, i32)], holes: &[Vec<(i32, i32)>]) -> Option<Value> {
 /// Repeated copies of a ring are kept once; distinct parts of one source keep their whole rings.
 pub fn build(
     facilities: &crate::facilities::Dataset,
+    military: &crate::source_tables::Ranges,
     squares: &[Square],
     out: &Path,
 ) -> Result<(), String> {
@@ -73,7 +74,7 @@ pub fn build(
             .prepare("INSERT OR IGNORE INTO outlines (id, geometry) VALUES (?1, ?2)")
             .map_err(|error| error.to_string())?;
         for &square in squares {
-            let rows = read_rows(facilities, square)?;
+            let rows = read_rows(facilities, military, square)?;
             read += rows.len();
             for row in rows {
                 if let Some(geometry) = geometry(&row.ring, &row.holes) {

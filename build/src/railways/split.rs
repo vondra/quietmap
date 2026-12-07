@@ -32,11 +32,14 @@ pub struct ParentRow {
     pub country: [u8; 2],
 }
 
+/// The parent's children, cut at its evidence's ends and at `partition_cuts`, fractions of the
+/// parent where the set of its line's tracks abreast changes (`cross_sections::partition_cuts`).
 pub fn split_parent(
     model: &super::model::RailModel,
     parent: ParentRow,
     piece: Option<&Piece>,
     intervals: &[Interval],
+    partition_cuts: &[f64],
 ) -> Result<Vec<ChildRow>, String> {
     let ParentRow {
         osm_id,
@@ -50,7 +53,7 @@ pub fn split_parent(
         let half = 0.5 * (to_m - from_m);
         let resolved_section = overlapping(intervals, from_m, to_m)
             .filter_map(|interval| {
-                let rt = interval.resolved_section?;
+                let rt = *interval.resolved_section.as_deref()?;
                 let overlap = interval.to_m.min(to_m) - interval.from_m.max(from_m);
                 (overlap >= half).then_some((overlap, rt))
             })
@@ -73,6 +76,11 @@ pub fn split_parent(
     };
     let (piece_from, piece_to) = (piece.from_m, piece.to_m);
     let mut cuts = vec![piece_from, piece_to];
+    cuts.extend(
+        partition_cuts
+            .iter()
+            .map(|fraction| piece_from + fraction * (piece_to - piece_from)),
+    );
     for interval in intervals {
         cuts.push(interval.from_m.clamp(piece_from, piece_to));
         cuts.push(interval.to_m.clamp(piece_from, piece_to));
@@ -151,15 +159,18 @@ mod tests {
             freight_status: STATUS_UNKNOWN,
             matching: 2,
             stop: 0,
-            resolved_section: Some(RowTraffic {
+            resolved_section: Some(Box::new(RowTraffic {
                 passenger: flow(pax, pax_src, STATUS_ESTIMATED),
                 freight: flow(frt, 111, STATUS_ESTIMATED),
-            }),
+            })),
         }
     }
 
+    /// An interval ending a hair past a cut, closer than the cut tolerance, counts on the piece it
+    /// covers and not on the one beyond: a resolved section, and a timetable's count, where two
+    /// shares of one passage meeting a hair apart put both on the next piece (review of 2026-12-04).
     #[test]
-    fn resolved_section_selection_ignores_sub_epsilon_cut_overhang() {
+    fn an_interval_overhanging_a_cut_by_less_than_the_tolerance_counts_on_one_piece() {
         let model = RailModel::read(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../years/tables/2024/rail-model.json")
@@ -212,6 +223,7 @@ mod tests {
                 resolved_iv(114.20001, 169.29, 13.37, 2079, 0.0),
                 timetable.clone(),
             ],
+            &[],
         )
         .unwrap();
         assert_eq!(both.len(), 2);
@@ -224,13 +236,39 @@ mod tests {
         // When the second child has no resolved section, a 1e-5 m overhang must not leak onto it.
         let one = split_parent(
             &model,
-            parent,
+            ParentRow { ..parent },
             Some(&piece),
-            &[resolved_iv(0.0, 114.20001, 0.0, 111, 5.0), timetable],
+            &[
+                resolved_iv(0.0, 114.20001, 0.0, 111, 5.0),
+                timetable.clone(),
+            ],
+            &[],
         )
         .unwrap();
         assert_eq!(one.len(), 2);
         assert!(one[0].resolved_section.is_some());
         assert!(one[1].resolved_section.is_none());
+
+        // Two shares of one timetable meeting a hair apart: each piece carries one.
+        let shares = split_parent(
+            &model,
+            parent,
+            Some(&piece),
+            &[
+                Interval {
+                    from_m: 0.0,
+                    to_m: 114.20001,
+                    ..timetable.clone()
+                },
+                timetable,
+            ],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(shares.len(), 2);
+        for child in &shares {
+            let trains: f64 = child.traffic.passenger.periods.iter().sum();
+            assert!((trains - 13.37).abs() < 1e-6, "{trains} trains");
+        }
     }
 }

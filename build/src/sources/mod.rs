@@ -30,6 +30,7 @@ pub mod period_shares;
 pub mod prayer_times;
 pub mod rail;
 mod rail_traffic;
+pub mod ranges;
 pub mod road;
 pub mod road_copies;
 pub mod road_counts;
@@ -261,12 +262,18 @@ pub fn build(
             airport_traffic.display()
         ));
     }
+    // The military fields are decided once for the world: a field's parts lie in any square.
+    let military_rows = (places.facilities)
+        .industrial_rows_of_type(physics::emission::industrial::SOURCE_MILITARY_RANGE)?;
+    let military_rows =
+        (military_rows.into_iter().map(industry::row_of)).collect::<Result<Vec<_>, String>>()?;
+    let military = ranges::Fields::resolve(military_rows, &tables.ranges)?;
     let built = squares
         .par_iter()
         .map(|&square| {
             build_square(
                 (dev4, climate, network, turbines, water, ships, tables),
-                (airport_traffic, road_traffic, bus, places),
+                (airport_traffic, road_traffic, bus, places, &military),
                 square,
                 (terrain, out),
             )
@@ -300,11 +307,12 @@ fn build_square(
         &Path,
         &SourceTables,
     ),
-    (airport_traffic, road_traffic, bus, places): (
+    (airport_traffic, road_traffic, bus, places, military): (
         &Path,
         Option<&Path>,
         Option<&bus::BusRoutes>,
         Places,
+        &ranges::Fields,
     ),
     square: Square,
     (terrain, out): (&Path, &Path),
@@ -353,6 +361,7 @@ fn build_square(
         converted.retain(owned);
     }
     industry::convert(dev4, places.facilities, square, &mut converted)?;
+    military.convert(square, &mut converted);
     turbines::convert(turbines, square, &mut converted);
     converted.retain(owned);
     let mut by_tile: BTreeMap<TileId, Vec<Converted>> = BTreeMap::new();

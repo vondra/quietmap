@@ -5,8 +5,6 @@ use physics::bands::PERIODS;
 
 const OBSERVED: u16 = 100;
 const GUESSED: u16 = 0;
-/// Timetabled rows within a tenth of their national train-km.
-const SPREAD: Option<f64> = Some(0.1);
 /// A row: its length (km), run trains and TEN-T tier.
 type Row = (f64, Trains, Tier);
 
@@ -25,6 +23,7 @@ fn trains(
         missing_calendar_estimate: [[0.0; PERIODS]; 2],
         status: [0, 0],
         source: [passenger_source, freight_source],
+        on_passenger_route: false,
     }
 }
 
@@ -53,6 +52,7 @@ fn network() -> [(Vec<Row>, NationalTrainKm); 2] {
         (
             aa,
             NationalTrainKm {
+                passenger_error: None,
                 passenger: Some((2024, 1000.0)),
                 freight: Some((2024, 1000.0)),
             },
@@ -60,6 +60,7 @@ fn network() -> [(Vec<Row>, NationalTrainKm); 2] {
         (
             bb,
             NationalTrainKm {
+                passenger_error: None,
                 passenger: Some((2024, 900.0)),
                 freight: Some((2024, 60.0)),
             },
@@ -84,6 +85,7 @@ fn scaled_train_km(rows: &[Row], value: &TrainScales) -> (f64, f64) {
                 RailType::Rail,
                 [trains.source[1], trains.source[0]],
                 *tier,
+                trains.on_passenger_route,
             );
             (
                 passenger + trains.passenger.iter().sum::<f64>() * passenger_scale * km,
@@ -100,14 +102,14 @@ fn scaled_train_km(rows: &[Row], value: &TrainScales) -> (f64, f64) {
 fn two_countries_take_their_hand_computed_factors() {
     let [(aa, aa_national), (bb, bb_national)] = network();
     let aa_mapped = mapped(&aa);
-    assert_eq!(aa_mapped.passenger, [200.0, 1200.0]);
+    assert_eq!(aa_mapped.passenger, [200.0, 0.0, 1200.0]);
     assert_eq!(aa_mapped.freight_observed, 40.0);
     assert_eq!(aa_mapped.freight_guessed, [400.0, 200.0, 100.0]);
-    let aa_value = fitted(&aa_mapped, &aa_national, TEN_T_FREIGHT_WEIGHTS, SPREAD);
+    let aa_value = fitted(&aa_mapped, &aa_national, TEN_T_FREIGHT_WEIGHTS);
     assert!((aa_value.scales[0] - 0.96).abs() < 1e-12);
     assert!((aa_value.scales[1] - 800.0 / 1200.0).abs() < 1e-12);
     assert_eq!(aa_value.tier_weights, TEN_T_FREIGHT_WEIGHTS);
-    let bb_value = fitted(&mapped(&bb), &bb_national, [1.0; 3], SPREAD);
+    let bb_value = fitted(&mapped(&bb), &bb_national, [1.0; 3]);
     assert_eq!(bb_value.scales, [0.5, 1.0]);
     // Scaled as the sources scale them, AA runs its national train-km.
     let (passenger, freight) = scaled_train_km(&aa, &aa_value);
@@ -119,68 +121,77 @@ fn two_countries_take_their_hand_computed_factors() {
 #[test]
 fn the_ten_t_weights_move_freight_onto_the_corridors() {
     let [(aa, national), _] = network();
-    let value = fitted(&mapped(&aa), &national, TEN_T_FREIGHT_WEIGHTS, SPREAD);
-    let freight = |tier| train_scales(Some(&value), RailType::Rail, [GUESSED, GUESSED], tier)[0];
+    let value = fitted(&mapped(&aa), &national, TEN_T_FREIGHT_WEIGHTS);
+    let freight = |tier| {
+        train_scales(
+            Some(&value),
+            RailType::Rail,
+            [GUESSED, GUESSED],
+            tier,
+            false,
+        )[0]
+    };
     assert!((freight(Tier::Corridor) / freight(Tier::Off) - 8.0).abs() < 1e-12);
     assert!((freight(Tier::Network) / freight(Tier::Off) - 4.0).abs() < 1e-12);
     // Without a published goods total the guessed 700 stay, only moved between tiers.
     let unpublished = NationalTrainKm {
+        passenger_error: None,
         freight: None,
         ..national
     };
-    let kept = fitted(&mapped(&aa), &unpublished, TEN_T_FREIGHT_WEIGHTS, SPREAD);
+    let kept = fitted(&mapped(&aa), &unpublished, TEN_T_FREIGHT_WEIGHTS);
     assert!((scaled_train_km(&aa, &kept).1 - 740.0).abs() < 1e-9);
 }
 
-/// The passenger factor is continuous: timetables that alone reach the national total leave the
-/// defaults standing, a residual within the timetables' spread lowers them in proportion, one
-/// beyond it sets them; without timetables the national total does. Counted freight above the
-/// goods total silences guessed freight.
+/// The defaults never pass the national total: 400 guessed train-km beside 900 timetabled carry
+/// what the national figure leaves, none where the timetables reach or pass it, where they
+/// carried the middle of the timetables' error (45 at a national 900, 20 at 850) or, without a
+/// measured error, all 400 on top of the total. Without timetables the national total sets
+/// them. Counted freight above the goods total silences guessed freight.
 #[test]
-fn the_factors_are_bounded_and_the_passenger_factor_continuous() {
+fn the_defaults_never_pass_the_national_total() {
     let mapped = MappedTrainKm {
-        passenger: [900.0, 400.0],
+        passenger: [900.0, 0.0, 400.0],
         freight_observed: 50.0,
         freight_guessed: [100.0, 0.0, 0.0],
     };
-    let factors = |passenger: f64, spread| {
+    let factors = |passenger: f64| {
         let national = NationalTrainKm {
+            passenger_error: None,
             passenger: Some((2024, passenger)),
             freight: Some((2024, 40.0)),
         };
-        fitted(&mapped, &national, [1.0; 3], spread).scales
+        fitted(&mapped, &national, [1.0; 3]).scales
     };
-    assert_eq!(factors(800.0, SPREAD), [0.0, 1.0]);
-    assert_eq!(factors(900.0, SPREAD)[1], 1.0);
-    // Residual 9 is a tenth of the spread's 90: 1 - 0.1 * (1 - 9 / 400).
-    assert!((factors(909.0, SPREAD)[1] - (1.0 - 0.1 * (1.0 - 9.0 / 400.0))).abs() < 1e-12);
-    assert!((factors(1000.0, SPREAD)[1] - 0.25).abs() < 1e-12);
-    assert_eq!(factors(1000.0, None)[1], 1.0, "no measured spread");
+    assert_eq!(factors(800.0), [0.0, 0.0]);
+    assert_eq!(factors(850.0)[1], 0.0);
+    assert_eq!(factors(900.0)[1], 0.0);
+    assert!((factors(909.0)[1] - 9.0 / 400.0).abs() < 1e-12);
+    assert!((factors(1000.0)[1] - 0.25).abs() < 1e-12);
     let untimetabled = MappedTrainKm {
-        passenger: [0.0, 400.0],
+        passenger: [0.0, 0.0, 400.0],
         ..mapped
     };
     let national = NationalTrainKm {
+        passenger_error: None,
         passenger: Some((2024, 100.0)),
         freight: None,
     };
-    assert_eq!(
-        fitted(&untimetabled, &national, [1.0; 3], None).scales[1],
-        0.25
-    );
+    assert_eq!(fitted(&untimetabled, &national, [1.0; 3]).scales[1], 0.25);
 }
 
 /// The spread is the median deviation of the countries the timetables cover; a country run on
 /// defaults or without a passenger total does not count.
 #[test]
 fn the_timetable_spread_is_measured_where_timetables_cover_the_country() {
-    let country = |passenger: [f64; 2], national: Option<f64>| {
+    let country = |[observed, guessed]: [f64; 2], national: Option<f64>| {
         (
             MappedTrainKm {
-                passenger,
+                passenger: [observed, 0.5 * guessed, 0.5 * guessed],
                 ..MappedTrainKm::default()
             },
             NationalTrainKm {
+                passenger_error: None,
                 passenger: national.map(|train_km| (2024, train_km)),
                 freight: None,
             },
@@ -203,6 +214,240 @@ fn the_timetable_spread_is_measured_where_timetables_cover_the_country() {
         timetable_spread(countries[2..3].iter().map(|(m, n)| (m, n))),
         None
     );
+}
+
+/// A prepared square of heavy-rail rows apart from each other in `country`, each (length km,
+/// passenger trains a day, passenger source, passenger matching).
+fn prepared_rows(country: [u8; 2], rows: &[(f32, f64, u16, u8)]) -> Table {
+    use arrow_array::{
+        ArrayRef, BooleanArray, Float32Array, Float64Array, Int32Array, RecordBatch, StringArray,
+        UInt8Array, UInt16Array,
+    };
+    use std::sync::Arc;
+    let count = rows.len();
+    let ys: Vec<i32> = (0..count as i32).map(|row| row * 1_000_000).collect();
+    let zeros = || Arc::new(Float64Array::from(vec![0.0; count])) as ArrayRef;
+    let column = |value: fn(&(f32, f64, u16, u8)) -> f64| {
+        Arc::new(Float64Array::from_iter_values(rows.iter().map(value))) as ArrayRef
+    };
+    let batch = RecordBatch::try_from_iter([
+        (
+            "start_gx",
+            Arc::new(Int32Array::from(vec![0; count])) as ArrayRef,
+        ),
+        ("start_gy", Arc::new(Int32Array::from(ys.clone()))),
+        ("end_gx", Arc::new(Int32Array::from(vec![100_000; count]))),
+        ("end_gy", Arc::new(Int32Array::from(ys))),
+        (
+            "length_m",
+            Arc::new(Float32Array::from_iter_values(
+                rows.iter().map(|row| row.0 * 1000.0),
+            )),
+        ),
+        ("rail_type", Arc::new(UInt8Array::from(vec![0; count]))),
+        (
+            "country_iso",
+            Arc::new(UInt16Array::from(vec![u16::from_le_bytes(country); count])),
+        ),
+        (
+            "passenger_status",
+            Arc::new(UInt8Array::from(vec![1; count])),
+        ),
+        ("freight_status", Arc::new(UInt8Array::from(vec![2; count]))),
+        (
+            "passenger_source_id",
+            Arc::new(UInt16Array::from_iter_values(rows.iter().map(|row| row.2))),
+        ),
+        (
+            "freight_source_id",
+            Arc::new(UInt16Array::from(vec![GUESSED; count])),
+        ),
+        (
+            "passenger_matching",
+            Arc::new(UInt8Array::from_iter_values(rows.iter().map(|row| row.3))),
+        ),
+        ("trains_passenger_day", column(|row| row.1)),
+        ("trains_passenger_evening", zeros()),
+        ("trains_passenger_night", zeros()),
+        ("trains_freight_day", zeros()),
+        ("trains_freight_evening", zeros()),
+        ("trains_freight_night", zeros()),
+        ("maxspeed", Arc::new(UInt16Array::from(vec![160; count]))),
+        (
+            "highspeed",
+            Arc::new(BooleanArray::from(vec![false; count])),
+        ),
+        ("name", Arc::new(StringArray::from(vec![""; count]))),
+        ("ref", Arc::new(StringArray::from(vec![""; count]))),
+        ("traffic_mode", Arc::new(UInt8Array::from(vec![0; count]))),
+    ])
+    .unwrap();
+    Table {
+        metadata: [
+            ("grid", "z30"),
+            ("railways_contract", "country_baked_v1"),
+            ("rail_traffic_contract", "1"),
+        ]
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .into(),
+        batches: vec![batch],
+    }
+}
+
+/// Each row's passenger train-km a day as the sources emit them, after the factors fitted on the
+/// rows against a national `passenger` total.
+fn emitted_passenger_train_km(
+    country: [u8; 2],
+    rows: &[(f32, f64, u16, u8)],
+    passenger: f64,
+) -> Vec<f64> {
+    let national = NationalTrainKm {
+        passenger_error: None,
+        passenger: Some((2024, passenger)),
+        freight: None,
+    };
+    emitted_with(country, rows, &national)
+}
+
+/// Each row's passenger train-km a day as the sources emit them after the fit against `national`.
+fn emitted_with(
+    country: [u8; 2],
+    rows: &[(f32, f64, u16, u8)],
+    national: &NationalTrainKm,
+) -> Vec<f64> {
+    use crate::source_tables::{CountryTable, SourceTables};
+    use physics::emission::rail::FreightRegion;
+    let table = prepared_rows(country, rows);
+    let mapped = table_train_km(&table, &FreightNetwork::default()).unwrap()[&country];
+    let value = fitted(&mapped, national, [1.0; 3]);
+    let code = String::from_utf8_lossy(&country).into_owned();
+    let tables = SourceTables {
+        train_scales: CountryTable::fixture(
+            &json!([{"country": code, "value": {"scales": value.scales,
+                "passenger_on_routes": value.passenger_on_routes, "tier_weights": value.tier_weights}}])
+            .to_string(),
+        ),
+        ..SourceTables::fixture_owned()
+    };
+    run_trains(&table, &vec![true; rows.len()])
+        .unwrap()
+        .iter()
+        .zip(rows)
+        .map(|(trains, (length_km, ..))| {
+            let (passenger, _, _) = trains.scaled(
+                &tables,
+                RailType::Rail,
+                country,
+                Tier::Off,
+                FreightRegion::Europe,
+            );
+            passenger.iter().sum::<f64>() * f64::from(*length_km)
+        })
+        .collect()
+}
+
+/// Where the timetables run most of the national total, a guessed line a passenger route of the
+/// map runs on keeps its default and the lines on none carry the rest: 3,000 timetabled
+/// train-km, 300 guessed on a route and 400 on none against a national 3,500 leave 500, the
+/// routed 300 and the others 200, where every guessed line carried 5/7 of its default.
+#[test]
+fn a_guessed_line_on_a_passenger_route_keeps_its_default() {
+    use crate::railways::encode::MATCHING_PASSENGER_ROUTE;
+    let rows = [
+        (30.0, 100.0, OBSERVED, 0),
+        (3.0, 100.0, GUESSED, MATCHING_PASSENGER_ROUTE),
+        (4.0, 100.0, GUESSED, 0),
+    ];
+    let emitted = emitted_passenger_train_km(*b"FR", &rows, 3500.0);
+    assert_eq!(emitted[..2], [3000.0, 300.0]);
+    assert!((emitted[2] - 200.0).abs() < 1e-9, "{emitted:?}");
+}
+
+/// The defaults never pass what the timetables leave of the national total. Without timetables
+/// (Romania's 2024 network) the routes tell little and every guessed line takes one factor, so no
+/// line goes silent: 300 routed and 400 unrouted against a national 200 carry 200/700 each, where
+/// the unrouted carried none and the routed 300. With timetables, routed defaults past the
+/// remainder are scaled down to it: 900 timetabled, 300 routed and 400 unrouted against 1,150
+/// leave 250, all to the routed lines.
+#[test]
+fn the_defaults_take_the_national_total_where_timetables_leave_it() {
+    use crate::railways::encode::MATCHING_PASSENGER_ROUTE;
+    let defaults = [
+        (3.0, 100.0, GUESSED, MATCHING_PASSENGER_ROUTE),
+        (4.0, 100.0, GUESSED, 0),
+    ];
+    let untimetabled = emitted_passenger_train_km(*b"RO", &defaults, 200.0);
+    assert!(
+        (untimetabled[0] - 300.0 * 2.0 / 7.0).abs() < 1e-9,
+        "{untimetabled:?}"
+    );
+    assert!(
+        (untimetabled[1] - 400.0 * 2.0 / 7.0).abs() < 1e-9,
+        "{untimetabled:?}"
+    );
+    let timetabled = [(9.0, 100.0, OBSERVED, 0), defaults[0], defaults[1]];
+    let emitted = emitted_passenger_train_km(*b"FR", &timetabled, 1150.0);
+    assert!(
+        (emitted[1] - 250.0).abs() < 1e-9 && emitted[2] == 0.0,
+        "{emitted:?}"
+    );
+}
+
+/// Eurostat's passenger train-km (thousands a year) of one country, FR, by year, in JSON-stat.
+fn eurostat_passenger_series(series: &[(i32, f64)]) -> serde_json::Value {
+    let years: serde_json::Map<String, serde_json::Value> = series
+        .iter()
+        .enumerate()
+        .map(|(index, (year, _))| (year.to_string(), json!(index)))
+        .collect();
+    let values: serde_json::Map<String, serde_json::Value> = series
+        .iter()
+        .enumerate()
+        .map(|(index, (_, value))| ((2 * series.len() + index).to_string(), json!(value)))
+        .collect();
+    json!({"id": ["freq", "unit", "train", "geo", "time"], "size": [1, 1, 3, 1, series.len()],
+        "dimension": {"freq": {"category": {"index": {"A": 0}}},
+            "unit": {"category": {"index": {"THS_TRKM": 0}}},
+            "train": {"category": {"index": {"TOTAL": 0, "TRN_GD": 1, "TRN_PAS": 2}}},
+            "geo": {"category": {"index": {"FR": 0}}},
+            "time": {"category": {"index": years}}},
+        "value": values})
+}
+
+/// Where the timetables pass the national total, a line on a passenger route of the map keeps its
+/// default within the national figure's own error: the series changed 3 % in 2017, 4 % in 2018,
+/// 1 % in 2019 and 2 % in 2024 (a change from or to 2020-2022 aside), a median of 2.5 % of the
+/// 1,000 train-km a day of 2024; against 1,050 timetabled, the routed line keeps its 20 and the line
+/// on no route carries none, where the routed line carried none too.
+#[test]
+fn a_line_on_a_passenger_route_keeps_a_default_within_the_national_figures_error() {
+    use crate::railways::encode::MATCHING_PASSENGER_ROUTE;
+    let y2024 = 366.0;
+    let y2023 = y2024 / 1.02;
+    let y2022 = y2023 / 1.03;
+    // 2023's change is from 2022, a pandemic year: it does not count.
+    let y2019 = 350.0;
+    let series = [
+        (2016, y2019 / 1.01 / 1.04 / 1.03),
+        (2017, y2019 / 1.01 / 1.04),
+        (2018, y2019 / 1.01),
+        (2019, y2019),
+        (2020, 250.0),
+        (2021, 300.0),
+        (2022, y2022 * 0.9),
+        (2023, y2023),
+        (2024, y2024),
+    ];
+    let national =
+        from_eurostat(&eurostat_passenger_series(&series), 2017..=2024, 2024).unwrap()[b"FR"];
+    let rows = [
+        (10.5, 100.0, OBSERVED, 0),
+        (0.2, 100.0, GUESSED, MATCHING_PASSENGER_ROUTE),
+        (0.3, 100.0, GUESSED, 0),
+    ];
+    let emitted = emitted_with(*b"FR", &rows, &national);
+    assert!((emitted[1] - 20.0).abs() < 1e-6, "{emitted:?}");
+    assert_eq!(emitted[2], 0.0, "{emitted:?}");
 }
 
 /// A square of two 1 km heavy-rail rows, 10 guessed freight trains a day on each: an ordinary line
@@ -261,6 +506,7 @@ fn the_fit_counts_only_the_guessed_freight_the_sources_emit() {
         ),
         ("ref", Arc::new(StringArray::from(vec![""; 2]))),
         ("traffic_mode", u8s(0)),
+        ("passenger_matching", u8s(0)),
     ])
     .unwrap();
     let table = Table {
@@ -277,10 +523,11 @@ fn the_fit_counts_only_the_guessed_freight_the_sources_emit() {
     let mapped = countries[b"DE"];
     assert_eq!(mapped.freight_guessed.iter().sum::<f64>(), 10.0);
     let national = NationalTrainKm {
+        passenger_error: None,
         passenger: None,
         freight: Some((2024, 10.0)),
     };
-    assert_eq!(fitted(&mapped, &national, [1.0; 3], SPREAD).scales[0], 1.0);
+    assert_eq!(fitted(&mapped, &national, [1.0; 3]).scales[0], 1.0);
 }
 
 /// A missing year takes the nearest earlier published year within the manifest's interval, recorded
@@ -338,6 +585,7 @@ fn missing_year_takes_nearest_earlier_vintage_and_unmeasured_country_is_omitted(
         ("name", Arc::new(StringArray::from(vec![""; 2]))),
         ("ref", Arc::new(StringArray::from(vec![""; 2]))),
         ("traffic_mode", u8s(0)),
+        ("passenger_matching", u8s(0)),
     ])
     .unwrap();
     let schema = Schema::new_with_metadata(
@@ -452,7 +700,10 @@ fn missing_year_takes_nearest_earlier_vintage_and_unmeasured_country_is_omitted(
     assert_eq!(pl["national"]["passenger"][0], 2017);
     assert!((pl["national"]["passenger"][1].as_f64().unwrap() - 10.0).abs() < 1e-12);
     assert_eq!(pl["national"]["freight"][0], 2024);
-    assert_eq!(be["national"], json!({"passenger": null, "freight": null}));
+    assert_eq!(
+        be["national"],
+        json!({"passenger": null, "freight": null, "passenger_error": null})
+    );
 }
 
 /// Regression for joined passenger-only (`traffic_mode == 1`) segments, observed freight on
@@ -552,6 +803,10 @@ fn joined_passenger_only_segment_does_not_inflate_fitted_freight_scale() {
             "traffic_mode",
             Arc::new(UInt8Array::from(vec![1, 0, 1, 0, 0])),
         ),
+        (
+            "passenger_matching",
+            Arc::new(UInt8Array::from(vec![0u8; 5])),
+        ),
     ])
     .unwrap();
     let table = Table {
@@ -569,14 +824,15 @@ fn joined_passenger_only_segment_does_not_inflate_fitted_freight_scale() {
     let de = countries[b"DE"];
     // Mode=1 row takes run's 40 pax (140 total) and 0 guessed freight (only the 2 km mode=0
     // counts -> 20.0, not 30.0); the observed-freight mode=1 row keeps its 8.0 observed train-km.
-    assert_eq!(de.passenger[1], 140.0);
+    assert_eq!(de.passenger[2], 140.0);
     assert_eq!(de.freight_guessed.iter().sum::<f64>(), 20.0);
     assert_eq!(de.freight_observed, 8.0);
     let national = NationalTrainKm {
+        passenger_error: None,
         passenger: None,
         freight: Some((2024, 28.0)),
     };
-    assert_eq!(fitted(&de, &national, [1.0; 3], SPREAD).scales[0], 1.0);
+    assert_eq!(fitted(&de, &national, [1.0; 3]).scales[0], 1.0);
 
     // Conventional 80 km/h connector joined to 300 km/h mode=0 keeps its 20.0 guessed freight.
     let at = countries[b"AT"];

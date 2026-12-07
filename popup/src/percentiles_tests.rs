@@ -32,6 +32,7 @@ pub(crate) fn contributor(key: u64, layer: Layer, leq_db: f64, distance_m: f64) 
         group_key: key,
         layer,
         energy: [energy(leq_db); PERIODS],
+        band_hours: [0.0; physics::bands::BANDS],
         weather: {
             let mut weather = Weather::default();
             weather.add(&[energy(leq_db); PERIODS], &[[energy(leq_db); PERIODS]; 2]);

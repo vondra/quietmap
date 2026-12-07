@@ -30,13 +30,12 @@ use tiles::geo::{LocalFrame, Mercator, TileId};
 use tiles::sources::{Layer, Sources};
 use tiles::terrain::Terrain;
 
-/// Resolved click frame, ring-1 files, obstacle scene, weather, unmodelled sites and I/O counters.
+/// Resolved click frame, ring-1 files, obstacle scene, weather and I/O counters.
 pub(crate) struct ResolvedRing1<'a> {
     pub anchor_info: Option<(Mercator, u64)>,
     pub frame: LocalFrame,
     pub centre: TileId,
     pub weather: PlaceWeather,
-    pub unmodelled: Vec<tiles::unmodelled::NearbySite>,
     pub ring1_files: &'a RingFiles,
     pub obstacles: Scene<'a>,
     pub ring1_obstacles_parsed: bool,
@@ -72,28 +71,25 @@ pub(crate) fn compute_surroundings(
     }
 }
 
-/// Reads yearly weather and nearby unmodelled sites once at `(lat, lon)`.
-fn read_weather_and_unmodelled(
+/// Reads the yearly weather once at `(lat, lon)`.
+fn read_weather(
     release: &Release,
     lat: f64,
     lon: f64,
     reads: &mut usize,
     bytes: &mut u64,
     read_seconds: &mut f64,
-) -> Result<(PlaceWeather, Vec<tiles::unmodelled::NearbySite>), String> {
+) -> Result<PlaceWeather, String> {
     let weather_started = std::time::Instant::now();
     let weather = physics::weather::read_place(&release.weather_path, lat, lon)?;
     *read_seconds += weather_started.elapsed().as_secs_f64();
-    let unm_started = std::time::Instant::now();
-    let unmodelled_query = tiles::unmodelled::query_file(&release.unmodelled_path, lat, lon)?;
-    *read_seconds += unm_started.elapsed().as_secs_f64();
-    *reads += 1 + unmodelled_query.reads;
-    *bytes += physics::weather::PLACE_BYTES + unmodelled_query.bytes;
-    Ok((weather, unmodelled_query.sites))
+    *reads += 1;
+    *bytes += physics::weather::PLACE_BYTES;
+    Ok(weather)
 }
 
 /// Step 1 & 2 of `answer`: reads click ring 1, detects whether the click lands outdoors or inside
-/// a building footprint, reads weather and unmodelled sites once at the resolved anchor, and
+/// a building footprint, reads weather once at the resolved anchor, and
 /// reuses the parsed obstacle scene whenever ring-1 tiles match.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn classify_click_and_anchor<'a>(
@@ -142,14 +138,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
     let click_footprint = click_obs.enclosing_building([0.0, 0.0])?;
 
     let Some(footprint) = click_footprint else {
-        let (weather, unmodelled) = read_weather_and_unmodelled(
-            release,
-            lat,
-            lon,
-            &mut reads,
-            &mut bytes,
-            &mut read_seconds,
-        )?;
+        let weather = read_weather(release, lat, lon, &mut reads, &mut bytes, &mut read_seconds)?;
         let most_ground_rings =
             rings_needed(&click_frame, click_centre, [0.0, 0.0], GROUND_REACH_M) + 1;
         let most_aircraft_rings =
@@ -159,7 +148,6 @@ pub(crate) fn classify_click_and_anchor<'a>(
             frame: click_frame,
             centre: click_centre,
             weather,
-            unmodelled,
             ring1_files: click_r1,
             obstacles: click_obs,
             ring1_obstacles_parsed: true,
@@ -172,14 +160,6 @@ pub(crate) fn classify_click_and_anchor<'a>(
     };
 
     let Some((anchor, exterior_seed)) = building_anchor(&click_frame, &footprint) else {
-        let (_, click_unmodelled) = read_weather_and_unmodelled(
-            release,
-            lat,
-            lon,
-            &mut reads,
-            &mut bytes,
-            &mut read_seconds,
-        )?;
         let mut ground = Ground::new(
             click_frame,
             click_centre,
@@ -217,7 +197,6 @@ pub(crate) fn classify_click_and_anchor<'a>(
                 receivers: 0,
             },
             &empty_selections,
-            &click_unmodelled,
             surr,
             (reads, bytes, read_seconds, started),
             emit,
@@ -228,7 +207,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
     let frame = LocalFrame::at(anchor);
     let centre = TileId::containing(anchor);
     let (anchor_lat, anchor_lon) = anchor.to_degrees();
-    let (weather, unmodelled) = read_weather_and_unmodelled(
+    let weather = read_weather(
         release,
         anchor_lat,
         anchor_lon,
@@ -258,7 +237,6 @@ pub(crate) fn classify_click_and_anchor<'a>(
         frame,
         centre,
         weather,
-        unmodelled,
         ring1_files,
         obstacles,
         ring1_obstacles_parsed,

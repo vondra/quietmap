@@ -1,0 +1,6 @@
+{"rows": [
+  {"class": "rifle", "weapon": "fixture rifle", "single_shot_dba": 139.0, "spectrum_db": [-15.0, -7.3, -0.2, 2.4, 0.0, -4.4, -5.7, -7.0]},
+  {"class": "pistol", "weapon": "fixture pistol", "single_shot_dba": 133.6, "spectrum_db": [-25.4, -16.4, -7.5, -1.2, 0.0, -5.8, -9.7, -13.6]},
+  {"class": "shotgun", "weapon": "fixture shotgun", "single_shot_dba": 134.8, "spectrum_db": [-15.6, -7.5, -0.5, 1.4, 0.0, -3.4, -6.1, -8.8]},
+  {"class": "howitzer", "weapon": "fixture howitzer", "single_shot_dba": 163.1, "spectrum_db": [10.2, 7.6, 4.1, 3.4, 0.0, -1.1, -0.7, -0.3]}
+]}

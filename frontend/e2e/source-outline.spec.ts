@@ -66,27 +66,66 @@ for (const display of [
       await expect(page.getByTestId('noise-badge').filter({ visible: true })).toHaveText('15 sone Nden')
     })
 
-    test('a military area whose noise the level does not count is not listed in the popup', async ({ page }) => {
+    test('a military range is a row of the list: its count or "typical range", then its shots and one shot here', async ({ page }) => {
       await installHermeticMap(page, POINT)
-      let requests = 0
-      await page.route('**/api/source-outline/**', async route => { requests++; await route.fulfill({ json: { type: 'FeatureCollection', features: [] } }).catch(() => {}) })
+      await page.route('**/api/source-outline/**', route => route.fulfill({ json: { type: 'FeatureCollection', features: [] } }))
       await page.goto(mapUrl(POINT))
       const { x, y } = await canvasCenter(page)
       await page.mouse.click(x, y)
       const { lat, lng } = POINT
-      const modelled = popupUpdate(1, true, lat, lng, SOURCE_DB)
-      // The server still sends the nearby areas; the popup must not show them.
-      Object.assign(modelled, { unmodelled: [{
-        id: '1234567890abcdef', source_type: 'industrial' as const, kind: 'military_danger_area' as const,
-        name: 'Fixture Danger Area', inside: false, distance_m: 9_000, area_m2: 34_200_000,
-      }] })
-      await sendPopupLine(page, modelled)
-      // Checked while the update holding the area is the one shown.
-      await expect(page.getByTestId('noise-badge').filter({ visible: true })).toContainText('sone')
-      await expect(page.getByText('Not in the level')).toHaveCount(0)
-      await expect(page.getByText('Fixture Danger Area')).toHaveCount(0)
+      const range = (id: string, name: string, shots: number, more: object, bands?: (number | null)[]) => ({
+        ...roadContributor(SOURCE_DB), id, name, source_type: 'industrial', distance_m: 99, geometry: [[[lat, lng] as [number, number]]],
+        ...(bands ? { shot_bands_db: bands } : {}),
+        metadata: {
+          name, source_type: 'military_range', area_m2: null, sound_power_dba: 125.0, field_km2: 0.71,
+          events_per_day: [shots / 365, 0, 0], duty: [0.04, 0, 0], weapons: 'rifle', firing_days: null,
+          typical_shots: false, record: null, record_url: null, shots_from: null, ...more,
+        },
+      })
+      const data = popupUpdate(1, false, lat, lng, SOURCE_DB)
+      data.top_contributors = [
+        range('00000000000000b1', 'Counted range', 650_000, {
+          record: 'Fixture publisher', record_url: 'https://example.org/range', shots_from: 'its permit application',
+        }, [36, 42, 46, 44, 42, 34, 29, 15]),
+        range('00000000000000b2', 'Field with notices', 1_330_000, {
+          source_type: 'military_training_area', field_km2: 36.4, weapons: 'rifle;howitzer', firing_days: 166,
+          typical_shots: true, record: 'Fixture regiment', record_url: 'https://example.org/notices',
+        }, [36, 42, 46, 44, 42, 34, 29, 15]),
+        // A building's answer may hear a range in no band: its row has no shot to tell.
+        range('00000000000000b3', 'Unheard range', 27_000, { typical_shots: true, field_km2: 0.01 },
+          [null, null, null, null, null, null, null, null]),
+      ]
+      await sendPopupLine(page, data)
       await endPopup(page)
-      expect(requests).toBe(0)
+      const row = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) }).filter({ visible: true })
+      const detailOf = async (name: string) => {
+        await row(name).click()
+        return row(name).locator('xpath=following-sibling::div[1]')
+      }
+      await expect(row('Counted range')).toContainText('650k shots/yr')
+      await expect(row('Field with notices')).toContainText('typical range')
+      await expect(row('Unheard range')).toContainText('typical range')
+
+      const counted = await detailOf('Counted range')
+      await expect(counted).toContainText('Area0.71 km²')
+      await expect(counted).toContainText('In the level650k rifle shots a year')
+      await expect(counted).toContainText('Count fromits permit application')
+      await expect(counted).toContainText('One rifle shot hereabout 46 dB(A), 50 dB(C)')
+      await expect(counted.getByRole('link', { name: 'Fixture publisher' })).toHaveAttribute('href', 'https://example.org/range')
+
+      const notices = await detailOf('Field with notices')
+      await expect(notices).toContainText('Military training area')
+      await expect(notices).toContainText('Area36 km²')
+      await expect(notices).toContainText('In the level1.3M rifle shots a year')
+      await expect(notices).toContainText('Count froma typical range')
+      await expect(notices).toContainText('Firing days a year166')
+      await expect(notices).toContainText(/One howitzer round here, an estimateabout \d+ dB\(A\), \d+ dB\(C\)/)
+
+      const unheard = await detailOf('Unheard range')
+      await expect(unheard).toContainText('In the level27k rifle shots a year')
+      await expect(unheard).not.toContainText('shot here')
+      await expect(page.getByText('Infinity')).toHaveCount(0)
+      await expect(page.getByText('Not in the level')).toHaveCount(0)
     })
   })
 }

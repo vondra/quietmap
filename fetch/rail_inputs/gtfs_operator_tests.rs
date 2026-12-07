@@ -48,6 +48,8 @@ fn movements(root: &std::path::Path, ignore_feed_window: bool) -> Vec<Movement> 
         tram_types: &[0],
         excluded_names: &[],
         excluded_agency_names: &[],
+        excluded_trip_id_fields: &[],
+        excluded_stop_id_prefixes: &[],
         ignore_feed_window,
         fallback_vintage: None,
         frozen_comparison: false,

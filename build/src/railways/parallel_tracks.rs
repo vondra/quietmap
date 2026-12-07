@@ -1,8 +1,9 @@
 //! Allocate category evidence once per corridor and share it among its tracks.
-use super::encode::Expanded;
+use super::cross_sections::{LineSegment, cross_sections};
+use super::encode::{Expanded, MATCHING_SHARED_BY_TRACKS};
 use super::merge::{CategoryFlow, RowTraffic, STATUS_ESTIMATED, STATUS_KNOWN, STATUS_UNKNOWN};
 use super::model::RailModel;
-use super::parallel_geometry::{cross_sections, project_tracks};
+use super::parallel_geometry::{LineTags, project_tracks};
 use tiles::sources::GUESSED_TRAIN_SOURCES;
 
 pub(super) fn scope_winner(
@@ -116,7 +117,6 @@ fn track_share(
         foreign,
         priors,
     } = *evidence;
-    let tracks = members.len() as f64;
     // Ranked evidence from either timetable marks the line active; a no-service stamp beside
     // it is a walk gap on that piece, not silence.
     let line_ranked = members.iter().any(|&member| {
@@ -129,6 +129,32 @@ fn track_share(
         .iter()
         .any(|flow| flow.status != STATUS_UNKNOWN && !model.is_residual(flow.source_id))
     });
+    // Each ranked source counts over the tracks whose claims it holds (the merge leaves a track
+    // both claim to the higher rank, so no train counts twice on one track), conserved there; the
+    // section's winner over the rest. Shared over every track of the section, a higher-ranked
+    // source on one track left a whole line's count at zero beside it (Mumbai's Central Line, 7.8
+    // km at no train beside 20.7 trains of a long-distance timetable on an untagged track; 32.6 km
+    // of tagged tracks open to passengers outside Europe, India 30.3; the final reading of round
+    // 7).
+    let ranked = |member: usize| {
+        let flow = category(&domestic[member]);
+        (flow.status != STATUS_UNKNOWN
+            && model.source_applies_to_row(flow.source_id, own_iso)
+            && !(line_ranked && model.is_residual(flow.source_id)))
+        .then_some(flow.source_id)
+    };
+    let winner = scope_winner(model, own_iso, members, domestic, line_ranked, category);
+    let holder = ranked(own).filter(|&source| winner != 0 && source != winner);
+    let members: Vec<usize> = members
+        .iter()
+        .copied()
+        .filter(|&member| match holder {
+            Some(source) => ranked(member) == Some(source),
+            None => ranked(member).is_none_or(|source| source == winner),
+        })
+        .collect();
+    let members = members.as_slice();
+    let tracks = members.len() as f64;
     let mut capable_count = 0usize;
     let mut prior = CategoryFlow::default();
     for &member in members {
@@ -141,44 +167,63 @@ fn track_share(
             prior = flow;
         }
     }
-    let winner = scope_winner(model, own_iso, members, domestic, line_ranked, category);
-    let (line, from_prior) = if winner != 0 && !model.is_residual(winner) {
-        let value = scope_value(model, members, domestic, winner, category);
-        if model.stamps_whole_line(winner) {
-            // A proxy estimates the line itself, not the tracks it stamps.
-            (value, false)
-        } else {
-            let fully_covered = members
-                .iter()
-                .all(|&member| category(&domestic[member]).status != STATUS_UNKNOWN);
-            if fully_covered || daily_total(&value) > daily_total(&prior) {
-                (value, false)
-            } else {
-                (prior, true)
-            }
-        }
-    } else if model.is_residual(winner) {
-        (
-            scope_value(model, members, domestic, winner, category),
-            false,
-        )
+    let winner = holder.unwrap_or(winner);
+    let abroad = if winner == 0 {
+        scope_winner(model, own_iso, members, foreign, line_ranked, category)
     } else {
-        let abroad = scope_winner(model, own_iso, members, foreign, line_ranked, category);
-        let value = if abroad == 0 {
-            CategoryFlow::default()
-        } else {
-            scope_value(model, members, foreign, abroad, category)
+        0
+    };
+    let (flows, source) = if winner != 0 {
+        (domestic, winner)
+    } else {
+        (foreign, abroad)
+    };
+    // A neighbour's timetable counts only above the line's class prior.
+    let line_value = (source != 0).then(|| scope_value(model, members, flows, source, category));
+    let counts = winner != 0
+        || line_value
+            .as_ref()
+            .is_some_and(|value| daily_total(value) > daily_total(&prior));
+    // A count the corridor partition shared among the line's tracks (`twin_tracks`), passengers or
+    // freight, the country's timetable or a neighbour's, is each track's own: summed over a
+    // cross-section and divided again it counted a train twice where the sections disagreed (a
+    // third track beyond the others' midpoints, a piece under 30 m beside a long one; reviews of
+    // 2026-12-04). A track of the section that took no share carries none, marked so that no run
+    // median spreads trains onto it either.
+    if counts {
+        let shared = |member: usize| {
+            let flow = category(&flows[member]);
+            flow.status != STATUS_UNKNOWN
+                && flow.source_id == source
+                && flow.matching & MATCHING_SHARED_BY_TRACKS != 0
         };
-        if daily_total(&value) > daily_total(&prior) {
-            (value, false)
-        } else {
-            (prior, true)
+        if members.iter().any(|&member| shared(member)) {
+            return if shared(own) {
+                scope_value(model, &[own], flows, source, category)
+            } else {
+                CategoryFlow {
+                    periods: [0.0; 3],
+                    missing_calendar_estimate: [0.0; 3],
+                    status: STATUS_ESTIMATED,
+                    source_id: source,
+                    matching: MATCHING_SHARED_BY_TRACKS,
+                    stop: 0,
+                }
+            };
         }
+    }
+    // The class prior is for a line no timetable of its country reaches (the Paris to Marseille
+    // line's 40 trains a day at Livron read the prior of 80 while one of its two tracks carried
+    // them; France audit 2026-12-02).
+    let (line, from_prior) = match line_value {
+        Some(value) if counts => (value, false),
+        _ => (prior, true),
     };
     // Class priors and whole-line guessed freight proxies are shared only among eligible tracks
-    // so downstream eligibility checks do not throw away the share of an ineligible twin.
+    // so downstream eligibility checks do not throw away the share of an ineligible twin; a
+    // passenger train runs on no track mapped freight-only, whatever counted it.
     let split_among_eligible =
-        from_prior || (is_freight && GUESSED_TRAIN_SOURCES.contains(&line.source_id));
+        from_prior || !is_freight || GUESSED_TRAIN_SOURCES.contains(&line.source_id);
     if split_among_eligible && (!allows(own) || capable_count == 0) {
         return CategoryFlow {
             periods: [0.0; 3],
@@ -194,10 +239,33 @@ fn track_share(
     } else {
         tracks
     };
+    // A count divided among the section's tracks, a prior's or a whole line's, is each track's
+    // own, marked so that no run median undoes the division: a 1 km track's 800 m alone took 80
+    // and its 200 m beside a twin 40, and the run's median put the 80 back there, 120 over the
+    // overlap in the emission and the national fit (review of 2026-12-05).
+    let matching = if divisor > 1.0 {
+        line.matching | MATCHING_SHARED_BY_TRACKS
+    } else {
+        line.matching
+    };
     CategoryFlow {
         periods: line.periods.map(|value| value / divisor),
         missing_calendar_estimate: line.missing_calendar_estimate.map(|value| value / divisor),
+        matching,
         ..line
+    }
+}
+
+/// What is left of a count once a part is taken from it, none where the rest is a floating residue
+/// of the subtraction, under a billionth of the count: a residue is no train, and as an emission it
+/// fell under the sources' floor (US freight beside its timetabled passenger trains at -100.7 dB in
+/// Chicago's 131:190 stopped the 2024 build; review of 2026-12-05).
+pub(super) fn remainder(count: f64, part: f64) -> f64 {
+    let left = count - part;
+    if left <= 1e-9 * count.abs().max(part.abs()) {
+        0.0
+    } else {
+        left
     }
 }
 
@@ -211,11 +279,7 @@ pub(super) fn subtract_passenger_periods(
     if target_daily <= 0.0 {
         return [0.0; 3];
     }
-    let raw = [
-        (total[0] - passenger[0]).max(0.0),
-        (total[1] - passenger[1]).max(0.0),
-        (total[2] - passenger[2]).max(0.0),
-    ];
+    let raw = [0, 1, 2].map(|p| remainder(total[p], passenger[p]));
     let raw_sum: f64 = raw.iter().sum();
     if raw_sum <= 1e-12 {
         return [0.0; 3];
@@ -243,12 +307,33 @@ pub(crate) fn allocate_over_parallel_tracks(
         return;
     }
     let tracks = project_tracks(rows, square);
-    let sections = cross_sections(rows, &tracks);
+    let segments: Vec<Option<LineSegment>> = rows
+        .iter()
+        .zip(tracks)
+        .map(|(row, ends)| {
+            ends.map(|ends| LineSegment {
+                ends,
+                tags: LineTags {
+                    rail_type: row.rail_type,
+                    usage: row.usage,
+                    corridor: &row.corridor,
+                    corridor_name: &row.corridor_name,
+                },
+            })
+        })
+        .collect();
+    let (mut sections, turnouts) = cross_sections(&segments);
+    drop(segments);
+    // Members by way, so that a section's sums do not depend on the order of the square's rows.
+    for members in &mut sections {
+        members[1..].sort_by_key(|&member| (rows[member].osm_id, member));
+    }
     let domestic: Vec<RowTraffic> = rows.iter().map(|row| row.child.traffic).collect();
     let foreign: Vec<RowTraffic> = rows.iter().map(|row| row.child.foreign).collect();
     let priors: Vec<RowTraffic> = rows.iter().map(|row| row.prior).collect();
     let modes: Vec<u8> = rows.iter().map(|row| row.traffic_mode).collect();
     let takes_freight: Vec<bool> = rows.iter().map(|row| row.takes_guessed_freight).collect();
+    let routed: Vec<bool> = rows.iter().map(|row| row.on_passenger_route).collect();
     let evidence = TrackEvidence {
         model,
         domestic: &domestic,
@@ -259,11 +344,13 @@ pub(crate) fn allocate_over_parallel_tracks(
         if row.service != 0 {
             continue;
         }
+        let members = &sections[index];
+        // A passenger route mapped on one track of a line runs on the line.
+        row.on_passenger_route = members.iter().any(|&member| routed[member]);
         if let Some(resolved) = row.child.resolved_section {
             row.child.traffic = resolved;
             continue;
         }
-        let members = &sections[index];
         let passenger = track_share(
             &evidence,
             row.country_iso,
@@ -283,6 +370,49 @@ pub(crate) fn allocate_over_parallel_tracks(
             |member| takes_freight[member],
         );
         row.child.traffic = RowTraffic { passenger, freight };
+    }
+    // A track of a line that the line's count reaches beside it, turning off its tracks more
+    // steeply than they run (a turnout, a crossover, a connecting curve with the line's number),
+    // is none of its running tracks within the line's gate: it takes no class prior there, where
+    // it read the prior on top of the timetable beside it (Grok 2 of the review of 2026-12-05).
+    // The class prior is for a line no count reaches.
+    let counted = |flow: &CategoryFlow| {
+        flow.status != STATUS_UNKNOWN
+            && flow.source_id != 0
+            && !GUESSED_TRAIN_SOURCES.contains(&flow.source_id)
+            && !model.is_residual(flow.source_id)
+    };
+    let reached: Vec<[bool; 2]> = rows
+        .iter()
+        .map(|row| {
+            [
+                row.service == 0 && counted(&row.child.traffic.passenger),
+                row.service == 0 && counted(&row.child.traffic.freight),
+            ]
+        })
+        .collect();
+    for (index, other) in turnouts {
+        let row = &mut rows[index];
+        if row.service != 0 || row.child.resolved_section.is_some() {
+            continue;
+        }
+        let traffic = &mut row.child.traffic;
+        for (category, flow) in [&mut traffic.passenger, &mut traffic.freight]
+            .into_iter()
+            .enumerate()
+        {
+            if flow.source_id != 0 || flow.status == STATUS_UNKNOWN || !reached[other][category] {
+                continue;
+            }
+            *flow = CategoryFlow {
+                periods: [0.0; 3],
+                missing_calendar_estimate: [0.0; 3],
+                status: STATUS_ESTIMATED,
+                source_id: 0,
+                matching: MATCHING_SHARED_BY_TRACKS,
+                stop: 0,
+            };
+        }
     }
 }
 

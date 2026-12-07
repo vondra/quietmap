@@ -164,6 +164,8 @@ fn timetable_iv(way: i64, segment: i16, extent: [f64; 2], source_id: u16, pax: f
 
 fn claim_freight(iv: &Interval) -> f64 {
     iv.resolved_section
+        .as_deref()
+        .copied()
         .expect("expected resolved_section")
         .freight
         .periods
@@ -173,6 +175,8 @@ fn claim_freight(iv: &Interval) -> f64 {
 
 fn claim_passenger(iv: &Interval) -> f64 {
     iv.resolved_section
+        .as_deref()
+        .copied()
         .expect("expected resolved_section")
         .passenger
         .periods
@@ -196,7 +200,7 @@ fn expanded_row_named(
     let length_m = crate::railways::network::distance(p0, p1) as f32;
     let (traffic, foreign) = row_evidence(model, intervals, extent[0], extent[1], 0, country);
     let resolved_section = crate::railways::merge::overlapping(intervals, extent[0], extent[1])
-        .find_map(|iv| iv.resolved_section);
+        .find_map(|iv| iv.resolved_section.as_deref().copied());
     Expanded {
         parent: 0,
         child: ChildRow {
@@ -214,12 +218,14 @@ fn expanded_row_named(
         prior: class_prior(model, 0, 0, 0, country, 0),
         osm_id,
         corridor: corridor.to_owned(),
+        corridor_name: String::new(),
         rail_type: 0,
         usage: 0,
         service: 0,
         traffic_mode: 0,
         takes_guessed_freight: true,
         country_iso: country,
+        on_passenger_route: false,
     }
 }
 
@@ -728,7 +734,7 @@ fn raritan_valley_square_cut_keeps_timetable_and_freight_constant_across_boundar
         .map(|(_, iv)| ((iv.osm_id, iv.segment_idx), iv))
         .collect();
     for key in [(202665789, 9), (202665789, 10), (241859599, 0)] {
-        let rt = by_key[&key].resolved_section.unwrap();
+        let rt = by_key[&key].resolved_section.as_deref().copied().unwrap();
         assert_eq!(rt.passenger.source_id, 2079, "key {key:?}");
         assert_eq!(rt.freight.source_id, 111, "key {key:?}");
         let pax: f64 = rt.passenger.periods.iter().sum();
@@ -781,7 +787,7 @@ fn below_prior_timetable_outranks_inventory_passenger_split() {
     );
     assert_eq!(claims.len(), 2);
     for (_, iv) in &claims {
-        let rt = iv.resolved_section.unwrap();
+        let rt = iv.resolved_section.as_deref().copied().unwrap();
         assert_eq!(rt.passenger.source_id, 100);
         assert_eq!(rt.freight.source_id, 111);
         assert!((claim_passenger(iv) - 3.0).abs() < 1e-6);
@@ -847,7 +853,13 @@ fn measured_sibling_keeps_daylight_shape_when_shared_with_weekly_sibling() {
         .iter()
         .map(|(_, iv)| ((iv.osm_id, iv.segment_idx), iv))
         .collect();
-    let p = by_key[&(1, 1)].resolved_section.unwrap().freight.periods;
+    let p = by_key[&(1, 1)]
+        .resolved_section
+        .as_deref()
+        .copied()
+        .unwrap()
+        .freight
+        .periods;
     // Per track on the 2-track overlap: daylight = 6 + (1/14)*0.4, evening = (1/14)*0.2, night = (1/14)*0.4.
     assert!((p[0] - (6.0 + 0.4 / 14.0)).abs() < 1e-6, "day={}", p[0]);
     assert!((p[1] - (0.2 / 14.0)).abs() < 1e-6, "eve={}", p[1]);
@@ -1236,7 +1248,14 @@ fn period_subtraction_and_unsplit_weekly_preserve_expected_period_shares() {
         &HashSet::from([sq]),
         &existing,
     );
-    let mf = measured[0].1.resolved_section.unwrap().freight.periods;
+    let mf = measured[0]
+        .1
+        .resolved_section
+        .as_deref()
+        .copied()
+        .unwrap()
+        .freight
+        .periods;
     assert!((mf[0] - 3.6).abs() < 1e-6);
     assert!((mf[1] - 1.6).abs() < 1e-6);
     assert!((mf[2] - 6.8).abs() < 1e-6);
@@ -1259,7 +1278,14 @@ fn period_subtraction_and_unsplit_weekly_preserve_expected_period_shares() {
         &HashSet::from([sq]),
         &existing,
     );
-    let wf = weekly[0].1.resolved_section.unwrap().freight.periods;
+    let wf = weekly[0]
+        .1
+        .resolved_section
+        .as_deref()
+        .copied()
+        .unwrap()
+        .freight
+        .periods;
     assert!((wf[0] - 4.0).abs() < 1e-6);
     assert!((wf[1] - 2.0).abs() < 1e-6);
     assert!((wf[2] - 4.0).abs() < 1e-6);
@@ -1300,7 +1326,7 @@ fn ranking_commuter_cap_ambiguous_fallback_canada_isolation_and_newly_stamped_ya
         &squares,
         &gtfs_claims,
     );
-    let rt = commuter[0].1.resolved_section.unwrap();
+    let rt = commuter[0].1.resolved_section.as_deref().copied().unwrap();
     assert_eq!(rt.passenger.source_id, 100);
     assert!((claim_passenger(&commuter[0].1) - 41.0).abs() < 1e-6);
     assert_eq!(rt.freight.periods, [0.0; 3]);
@@ -1347,7 +1373,7 @@ fn ranking_commuter_cap_ambiguous_fallback_canada_isolation_and_newly_stamped_ya
         &high_frt_with(50.0),
     );
     assert_eq!(ranked.len(), 1);
-    let ranked_rt = ranked[0].1.resolved_section.unwrap();
+    let ranked_rt = ranked[0].1.resolved_section.as_deref().copied().unwrap();
     assert_eq!(
         ranked_rt.freight.source_id, 2079,
         "higher-rank freight is preserved"
@@ -1497,6 +1523,7 @@ fn ranking_commuter_cap_ambiguous_fallback_canada_isolation_and_newly_stamped_ya
         &batch,
         &intervals,
         &HashMap::new(),
+        &Default::default(),
         Square { x: sq[0], y: sq[1] },
     )
     .unwrap();
@@ -1549,7 +1576,7 @@ fn lirr_close_twins_and_lehigh_ref_name_match_pair_cleanly() {
     );
     assert_eq!(lirr_claims.len(), 2);
     for (_, iv) in &lirr_claims {
-        let rt = iv.resolved_section.unwrap();
+        let rt = iv.resolved_section.as_deref().copied().unwrap();
         assert_eq!(rt.passenger.source_id, 2079);
         assert!((claim_passenger(iv) - 47.5625).abs() < 1e-6);
         assert_eq!(claim_freight(iv), 0.0);
@@ -1568,15 +1595,8 @@ fn lirr_close_twins_and_lehigh_ref_name_match_pair_cleanly() {
     lehigh.nodes.push(meters_to_latlon(lat, lon, 4.5, 80.0));
     add_edge_named(&mut lehigh, [c0, c1], 150705682, 0, sq, [0.0, 80.0], "LEHL");
     lehigh.edges[0].corridor_name = "Lehigh Line".into();
-    add_edge_named(
-        &mut lehigh,
-        [d0, d1],
-        150705659,
-        0,
-        sq,
-        [0.0, 80.0],
-        "Lehigh Line",
-    );
+    add_edge_named(&mut lehigh, [d0, d1], 150705659, 0, sq, [0.0, 80.0], "");
+    lehigh.edges[1].corridor_name = "Lehigh Line".into();
     lehigh.index();
     let mut lh_claims = Claims::new();
     lh_claims
@@ -2430,7 +2450,17 @@ fn final_review_allocator_and_corridor_regressions() {
     );
     let leg2_tt = obl_claims
         .iter()
-        .find(|(_, iv)| iv.osm_id == 2 && iv.resolved_section.unwrap().passenger.source_id == 2079)
+        .find(|(_, iv)| {
+            iv.osm_id == 2
+                && iv
+                    .resolved_section
+                    .as_deref()
+                    .copied()
+                    .unwrap()
+                    .passenger
+                    .source_id
+                    == 2079
+        })
         .expect("leg 2 timetable interval");
     assert!(
         (leg2_tt.1.to_m - 100.0).abs() < 1e-4,
@@ -2801,7 +2831,7 @@ fn final_review_allocator_and_corridor_regressions() {
         let mut net = Network::default();
         let specs = [
             (ids[0], 0.0, "R1", "Main"),
-            (ids[1], 5.0, "Main", ""),
+            (ids[1], 5.0, "", "Main"),
             (ids[2], 10.0, "R2", "Main"),
         ];
         for (way, x, corr, corr_name) in specs {
@@ -2901,7 +2931,14 @@ fn higher_rank_freight_period_subtraction_and_explicit_passenger_caps() {
         &squares,
         &freight_claim(10.0),
     );
-    let pax_p = hf[0].1.resolved_section.unwrap().passenger.periods;
+    let pax_p = hf[0]
+        .1
+        .resolved_section
+        .as_deref()
+        .copied()
+        .unwrap()
+        .passenger
+        .periods;
     assert!(
         (pax_p[0] - 5.0).abs() < 1e-6 && pax_p[1].abs() < 1e-6 && (pax_p[2] - 5.0).abs() < 1e-6
     );
@@ -2923,7 +2960,7 @@ fn higher_rank_freight_period_subtraction_and_explicit_passenger_caps() {
         &squares,
         &freight_claim(12.0),
     );
-    let rs_exp = hf_exp[0].1.resolved_section.unwrap();
+    let rs_exp = hf_exp[0].1.resolved_section.as_deref().copied().unwrap();
     for (p, &tot) in meas_tot.iter().enumerate() {
         assert!(rs_exp.passenger.periods[p] + rs_exp.freight.periods[p] <= tot + 1e-6);
     }
@@ -2950,6 +2987,8 @@ fn higher_rank_freight_period_subtraction_and_explicit_passenger_caps() {
         hf_dcap[0]
             .1
             .resolved_section
+            .as_deref()
+            .copied()
             .unwrap()
             .passenger
             .periods
@@ -2965,4 +3004,129 @@ fn higher_rank_freight_period_subtraction_and_explicit_passenger_caps() {
         [1.0, 0.0, 0.0],
     );
     assert_eq!(sub_eps, [0.0, 1.0, 0.0]);
+}
+
+/// Three tracks of one line at a counted crossing, the timetable's 95.125 trains shared half and
+/// half on two of them by the partition: each keeps its half and the third, which the partition
+/// left none, carries none, where the section's slots spread the line's sum a third a track.
+#[test]
+fn a_crossing_section_keeps_the_partitions_shares() {
+    let model = test_model();
+    let (lat, lon) = (40.70, -73.80);
+    let sq = [151, 192];
+    let squares = HashSet::from([sq]);
+    let mut net = Network::default();
+    let mut claims = Claims::new();
+    for (way, north_m, share) in [(1, 0.0, 0.5), (2, 4.0, 0.5), (3, 8.0, 0.0)] {
+        let start = net.nodes.len();
+        net.nodes.push(meters_to_latlon(lat, lon, 0.0, north_m));
+        net.nodes.push(meters_to_latlon(lat, lon, 200.0, north_m));
+        add_edge_named(
+            &mut net,
+            [start, start + 1],
+            way,
+            0,
+            sq,
+            [0.0, 200.0],
+            "LIRR",
+        );
+        if share > 0.0 {
+            claims.entry(sq).or_default().push((
+                timetable_iv(way, 0, [0.0, 200.0], 2079, 95.125).shared_passengers(share),
+                0,
+            ));
+        }
+    }
+    net.index();
+    let resolved = match_no_yards(
+        &model,
+        &net,
+        &[crossing_at(
+            "LIRR",
+            meters_to_latlon(lat, lon, 100.0, 0.0),
+            [36.0, 12.0, 14.0],
+            Some(62.0),
+            3,
+        )],
+        111,
+        *b"US",
+        &squares,
+        &claims,
+    );
+    let carried = |way: i64| {
+        resolved
+            .iter()
+            .filter(|(_, interval)| interval.osm_id == way)
+            .map(|(_, interval)| claim_passenger(interval))
+            .sum::<f64>()
+    };
+    assert!((carried(1) - 47.5625).abs() < 1e-6, "{resolved:?}");
+    assert!((carried(2) - 47.5625).abs() < 1e-6, "{resolved:?}");
+    assert_eq!(carried(3), 0.0, "{resolved:?}");
+}
+
+/// Three tracks of one line at a counted crossing, a station pair's 20 freight trains shared 10
+/// and 10 on two of them by the freight partition: each keeps its 10 and the third carries none,
+/// where the section's slots spread the line's 20 a third a track (review of 2026-12-05).
+#[test]
+fn a_crossing_section_keeps_the_partitions_freight_shares() {
+    let model = test_model();
+    let (lat, lon) = (40.70, -73.80);
+    let sq = [151, 192];
+    let squares = HashSet::from([sq]);
+    let mut net = Network::default();
+    let mut claims = Claims::new();
+    for (way, north_m, share) in [(1, 0.0, 0.5), (2, 4.0, 0.5), (3, 8.0, 0.0)] {
+        let start = net.nodes.len();
+        net.nodes.push(meters_to_latlon(lat, lon, 0.0, north_m));
+        net.nodes.push(meters_to_latlon(lat, lon, 200.0, north_m));
+        add_edge_named(
+            &mut net,
+            [start, start + 1],
+            way,
+            0,
+            sq,
+            [0.0, 200.0],
+            "LIRR",
+        );
+        if share > 0.0 {
+            let pair = Interval {
+                passenger: 0.0,
+                freight: 20.0,
+                passenger_status: STATUS_UNKNOWN,
+                freight_status: STATUS_ESTIMATED,
+                ..timetable_iv(way, 0, [0.0, 200.0], 2079, 0.0)
+            };
+            claims
+                .entry(sq)
+                .or_default()
+                .push((pair.shared_freight(share), 0));
+        }
+    }
+    net.index();
+    let resolved = match_no_yards(
+        &model,
+        &net,
+        &[crossing_at(
+            "LIRR",
+            meters_to_latlon(lat, lon, 100.0, 0.0),
+            [36.0, 12.0, 14.0],
+            Some(30.0),
+            3,
+        )],
+        111,
+        *b"US",
+        &squares,
+        &claims,
+    );
+    let carried = |way: i64| {
+        resolved
+            .iter()
+            .filter(|(_, interval)| interval.osm_id == way)
+            .map(|(_, interval)| claim_freight(interval))
+            .sum::<f64>()
+    };
+    assert!((carried(1) - 10.0).abs() < 1e-6, "{resolved:?}");
+    assert!((carried(2) - 10.0).abs() < 1e-6, "{resolved:?}");
+    assert_eq!(carried(3), 0.0, "{resolved:?}");
 }

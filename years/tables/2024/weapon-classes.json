@@ -1,0 +1,12 @@
+{"rows": [
+  {"class": "rifle", "weapon": "Accuracy AW, .308 (RIVM 274)", "single_shot_dba": 139.0, "spectrum_db": [-15.0, -7.3, -0.2, 2.4, 0.0, -4.4, -5.7, -7.0]},
+  {"class": "pistol", "weapon": "Glock 17, 9 mm", "single_shot_dba": 133.6, "spectrum_db": [-25.4, -16.4, -7.5, -1.2, 0.0, -5.8, -9.7, -13.6]},
+  {"class": "shotgun", "weapon": "12 gauge, clay shot", "single_shot_dba": 134.8, "spectrum_db": [-15.6, -7.5, -0.5, 1.4, 0.0, -3.4, -6.1, -8.8]},
+  {"class": "machine_gun", "weapon": "Mitrailleur Punt50 .50 inch, CTG CAL .50 MED RNG, LKD 4BALL-1TR (RIVM 46)", "single_shot_dba": 146.7, "spectrum_db": [-6.0, 1.9, 5.3, 2.6, 0.0, -2.3, -6.7, -11.1]},
+  {"class": "cannon", "weapon": "CV9035NL, 35mm boordkanon, CTG, 35 mm: TPFDS-T, NR 469, STEEL CASE, LINK468 (RIVM 202)", "single_shot_dba": 157.1, "spectrum_db": [4.6, 6.6, 6.8, -0.4, 0.0, -4.4, -7.1, -9.8]},
+  {"class": "mortar", "weapon": "Mortier 120 mm, Lading 10 (RIVM 409)", "single_shot_dba": 162.5, "spectrum_db": [13.2, 9.3, 4.7, 2.2, 0.0, -3.0, -1.7, -0.4]},
+  {"class": "howitzer", "weapon": "Panzerhouwitzer PzH 2000, Lading 5 Wit (RIVM 155)", "single_shot_dba": 163.1, "spectrum_db": [10.2, 7.6, 4.1, 3.4, 0.0, -1.1, -0.7, -0.3]},
+  {"class": "tank_gun", "weapon": "Leopard 2 120 mm, CTG 120 mm  APFSDS F/Gun (RIVM 24)", "single_shot_dba": 170.4, "spectrum_db": [12.5, 11.6, 12.2, 4.6, 0.0, -1.2, -4.8, -8.4]},
+  {"class": "shell_impact", "weapon": "Proj. 155 mm: BG M107 C1 HE 0 deg, 0% (RIVM 9)", "single_shot_dba": 184.6, "spectrum_db": [-12.0, -8.2, -5.0, 0.5, 0.0, -6.6, -10.3, -14.0]},
+  {"class": "demolition", "weapon": "TNT 1 kg (RIVM 396)", "single_shot_dba": 166.8, "spectrum_db": [6.8, 6.2, 4.6, 2.5, 0.0, -2.6, -4.4, -6.2]}
+]}

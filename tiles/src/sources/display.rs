@@ -121,7 +121,7 @@ const RAILWAY: [Field; 19] = [
     field("passenger_missing_calendar_estimate_share", Real),
     field("freight_missing_calendar_estimate_share", Real),
 ];
-const INDUSTRY: [Field; 9] = [
+const INDUSTRY: [Field; 18] = [
     field("name", Text),
     field("source_type", Text),
     field("area_m2", WHOLE_4),
@@ -132,6 +132,32 @@ const INDUSTRY: [Field; 9] = [
     field("rated_power_kw", Real),
     field("sound_power_dba", TENTHS_2),
     field("source_id", Whole(2)),
+    // A military field's shots: how they are heard (as the building layer's events), the weapon
+    // classes its record names (the first the one its level counts, `;` between them), the days a
+    // year it fires, whether its shots a year are a typical range's, its record's publisher and
+    // that publisher's page, where its count comes from, and its area (km2: the largest fields
+    // are beyond `area_m2`).
+    field(
+        "events_per_day",
+        FieldKind::Three {
+            decimals: 2,
+            bytes: 4,
+        },
+    ),
+    field(
+        "duty",
+        FieldKind::Three {
+            decimals: 5,
+            bytes: 4,
+        },
+    ),
+    field("weapons", Text),
+    field("firing_days", WholeOrNull(2)),
+    field("typical_shots", Flag),
+    field("record", Text),
+    field("record_url", Text),
+    field("shots_from", Text),
+    field("field_km2", Real),
 ];
 const BUILDING: [Field; 11] = [
     field("name", Text),

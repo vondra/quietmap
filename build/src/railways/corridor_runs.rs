@@ -30,28 +30,13 @@ pub(super) fn to_local_m(origin: [f64; 2], cos_lat: f64, p: [f64; 2]) -> [f64; 2
     ]
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum TokenRel {
-    Same,
-    Tokenless,
-    Conflict,
-}
+pub(super) use super::parallel_geometry::TokenRel;
 
 pub(super) fn tokens_match(a: &Edge, b: &Edge) -> TokenRel {
-    if a.corridor.is_empty() || b.corridor.is_empty() {
-        return TokenRel::Tokenless;
-    }
-    if a.corridor == b.corridor {
-        return TokenRel::Same;
-    }
-    if (!a.corridor_name.is_empty() && b.corridor_name.is_empty() && a.corridor_name == b.corridor)
-        || (!b.corridor_name.is_empty()
-            && a.corridor_name.is_empty()
-            && b.corridor_name == a.corridor)
-    {
-        return TokenRel::Same;
-    }
-    TokenRel::Conflict
+    super::parallel_geometry::line_relation(
+        (&a.corridor, &a.corridor_name),
+        (&b.corridor, &b.corridor_name),
+    )
 }
 
 fn edge_cells(edge: &Edge, mut visit: impl FnMut((i32, i32))) {

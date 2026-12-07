@@ -11,6 +11,7 @@ import { wholeRoadPerDay } from '../heard'
 import { HoverText } from '../../ui/info-tip'
 import { subtypeLabel } from '../labels'
 import { fieldText, lineRow } from '../shared'
+import { RangeRows } from './RangeRows'
 import {
   datasetLine, railDatasetLines, railTrafficDescription, railTrafficLabel, roadCategoryEstimated,
   ROAD_ESTIMATED_HEAVY, ROAD_ESTIMATED_LIGHT, ROAD_ESTIMATED_MEDIUM, ROAD_ESTIMATED_MOTO, type RailTraffic,
@@ -220,6 +221,7 @@ export function MetadataRows({ c }: { c: Contributor }) {
   return (
     <>
       <Rows m={m} />
+      <RangeRows c={c} />
       {soundPower != null && lineRow(
         <HoverText title="How much noise the source itself makes, all of it (A-weighted sound power)">Sound power</HoverText>,
         `${soundPower.toFixed(1)} dB(A) ${soundPowerWhen(m)}`,

@@ -16,6 +16,8 @@ pub struct Options<'a> {
     pub tram_types: &'a [u16],
     pub excluded_names: &'a [String],
     pub excluded_agency_names: &'a [String],
+    pub excluded_trip_id_fields: &'a [String],
+    pub excluded_stop_id_prefixes: &'a [String],
     pub ignore_feed_window: bool,
     pub fallback_vintage: Option<&'a str>,
     #[cfg(test)]
@@ -34,6 +36,49 @@ pub(super) struct Trip {
 }
 
 pub(super) type OperatorCoverage = BTreeMap<String, Coverage>;
+
+/// The trips every stop of which carries one of `prefixes`: a publisher's coaches marked only by
+/// their stop points (SNCF's 2024 feeds: `StopPoint:OCECar ...`). A train with one such alias among
+/// its stops stays a train.
+fn trips_at_prefixed_stops(
+    directory: &Path,
+    prefixes: &[String],
+) -> Result<HashSet<String>, String> {
+    if prefixes.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut reader = csv::ReaderBuilder::new()
+        .flexible(true)
+        .from_path(directory.join("stop_times.txt"))
+        .map_err(|error| error.to_string())?;
+    let headers = reader.headers().map_err(|error| error.to_string())?.clone();
+    let column = |name| {
+        headers
+            .iter()
+            .position(|value| value.trim_start_matches('\u{feff}').trim() == name)
+            .ok_or_else(|| format!("stop_times lacks {name}"))
+    };
+    let (trip_column, stop_column) = (column("trip_id")?, column("stop_id")?);
+    let mut every_stop_prefixed = HashMap::<String, bool>::new();
+    for row in reader.records() {
+        let row = row.map_err(|error| error.to_string())?;
+        let stop = row.get(stop_column).unwrap_or("").trim();
+        let prefixed = prefixes
+            .iter()
+            .any(|prefix| stop.starts_with(prefix.as_str()));
+        let trip = row.get(trip_column).unwrap_or("").trim();
+        match every_stop_prefixed.get_mut(trip) {
+            Some(all) => *all &= prefixed,
+            None => {
+                every_stop_prefixed.insert(trip.to_string(), prefixed);
+            }
+        }
+    }
+    Ok(every_stop_prefixed
+        .into_iter()
+        .filter_map(|(trip, all)| all.then_some(trip))
+        .collect())
+}
 
 pub fn convert(
     directory: &Path,
@@ -74,15 +119,28 @@ pub fn convert(
     if routes.is_empty() {
         return Ok(Vec::new());
     }
+    let coach_trips = trips_at_prefixed_stops(directory, options.excluded_stop_id_prefixes)?;
     let mut trips = HashMap::new();
     let mut services = HashSet::new();
     read_rows(&directory.join("trips.txt"), |row| {
         let Some((tram, operator)) = routes.get(field(row, "route_id")) else {
             return Ok(());
         };
+        let id = field(row, "trip_id").to_string();
+        // A publisher may file its coaches under its train routes and mark them only in the trip id
+        // (SNCF: the mode field `CTE`); such a trip, and a calendar only it uses, stay out.
+        if coach_trips.contains(&id)
+            || id.split(':').any(|id_field| {
+                options
+                    .excluded_trip_id_fields
+                    .iter()
+                    .any(|excluded| excluded == id_field)
+            })
+        {
+            return Ok(());
+        }
         let service = field(row, "service_id").to_string();
         services.insert(service.clone());
-        let id = field(row, "trip_id").to_string();
         if id.is_empty()
             || trips
                 .insert(

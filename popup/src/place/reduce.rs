@@ -360,7 +360,6 @@ mod tests {
                 },
                 alpha_db_per_km: [0.0; physics::bands::BANDS],
             },
-            unmodelled: Vec::new(),
             receivers: vec![crate::place::PlaceReceiver {
                 position: [0.0, 0.0],
                 altitude_m: 4.0,

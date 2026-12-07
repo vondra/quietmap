@@ -20,6 +20,10 @@ intro: What changed in the map each month, and what comes next.
   an estate does not become a refinery because one stands in it, a firm's office tag does not make its
   works an office, and a demolished plant is silent. Beside the demolished Navajo power station in
   Arizona the level went from 51.3 to 38.8 dB Lden.
+- **Military ranges.** Ranges and training areas sound in the industry layer by their
+  [shots a year](/about/data-preparation#industry): a published count where there is one (Frigård in
+  Norway, 650,000), else a typical range's, fewer for a small site. A range's row tells one shot's
+  level at the place; border and ceasefire zones mapped as danger areas stay silent.
 - **France's noise walls.** The national topographic database, IGN's
   [BD TOPO](https://geoservices.ign.fr/bdtopo), brings 1,815 walls, 530 km, of which OpenStreetMap
   mapped 96 km. Behind the N844's wall at Basse-Goulaine, near Nantes, the level went
@@ -77,8 +81,6 @@ intro: What changed in the map each month, and what comes next.
   its kind mapped: Berlin's 46 ha "playground" reads 2.1 dB quieter.
 - **The map's weather.** The painted map takes the popup's ten weather states: points more than 1 phon
   from the popup fell from 6.6 % to 1.0 % of a world sample.
-- **Military ranges.** Active firing ranges and training areas nearby are named in the popup with
-  their boundary, without a guessed level.
 - **Measurements at their coordinates.** [Validation](/about/validation) opens each microphone at its
   published coordinates, outdoors or on a building. At the 381 of Poland's 393 continuous roadside
   recordings that fall outdoors, half the daytime estimates are within 2.7 dB.

@@ -17,6 +17,7 @@ fn an_empty_railway_selection_has_a_completed_output_directory() {
             None,
             None,
             &Default::default(),
+            &Default::default(),
             &output,
             crate::osm::geometry::Square { x: 0, y: 0 },
         )
@@ -94,6 +95,7 @@ fn matcher_fixture_replay() {
         &selected,
     )
     .unwrap();
+    let passenger_route_ways = super::source_routes::passenger_route_ways(&geography).unwrap();
     for square in squares {
         let key = [square.x as u16, square.y as u16];
         let relative = format!("z9/{}/{}", square.x, square.y);
@@ -114,6 +116,7 @@ fn matcher_fixture_replay() {
                 all_crossings: &matched.crossings,
             }),
             &intervals,
+            &passenger_route_ways,
             &output.join(&relative),
             crate::osm::geometry::Square {
                 x: key[0],

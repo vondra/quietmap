@@ -109,6 +109,10 @@ export interface Contributor {
   /** How it is heard (final update; none for a steady source): its passes per hour by day,
    *  evening and night, and whether at its distance they run together into a steady sound. */
   heard?: { per_hour: { day: number; evening: number; night: number }; steady: boolean }
+  /** A military range's single shot as it arrives here, per octave band 63 Hz to 8 kHz (dB,
+   *  unweighted sound exposure level, the mean of its firing points; null for a band nothing
+   *  arrives in): the shot of the weapon class its level counts. */
+  shot_bands_db?: (number | null)[]
 }
 
 /** One façade receiver of a building, e.g. the wall where an opened row's segments are evaluated. */

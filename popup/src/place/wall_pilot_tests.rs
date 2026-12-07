@@ -34,7 +34,6 @@ fn pilot_decision_is_identical_with_or_without_saved_progress() {
         anchor_lat: tile.centre().to_degrees().0,
         anchor_lon: tile.centre().to_degrees().1,
         weather,
-        unmodelled: Vec::new(),
         receivers: vec![
             PlaceReceiver {
                 position: [0.0, 0.0],

@@ -1,5 +1,7 @@
 //! Deterministic shortest paths and rejection of distinct similarly short railway itineraries.
-use super::network::{Edge, Network, project};
+use super::network::{Edge, Network};
+use super::parallel_geometry::RUNNING_TOGETHER;
+use super::twin_tracks::{EdgeCells, abreast_stretch};
 use std::collections::{HashMap, HashSet};
 
 pub struct Path {
@@ -13,7 +15,7 @@ pub struct Search {
     touched: Vec<usize>,
 }
 
-// Equal distances preserve the reference heap's insertion and child order, which selects the track.
+// Equal distances pop in insertion order; of equally short ways to a node, `Search::relax` keeps one.
 #[derive(Default)]
 struct Queue(Vec<(f64, usize)>);
 impl Queue {
@@ -54,6 +56,35 @@ impl Queue {
 }
 
 impl Search {
+    /// Reaches `other` from `node` over `edge` at `distance` if no shorter way reached it, and of
+    /// equally short ways keeps the one over the edge first in OSM order, so that equal routes are
+    /// taken whatever the order the network was read in (review of 2026-12-04).
+    fn relax(
+        &mut self,
+        network: &Network,
+        node: usize,
+        other: usize,
+        edge: usize,
+        distance: f64,
+        queue: &mut Queue,
+    ) {
+        let known = self.distances[other];
+        let earlier = self.predecessors[other].0;
+        if distance < known {
+            if known.is_infinite() {
+                self.touched.push(other);
+            }
+            self.distances[other] = distance;
+            self.predecessors[other] = (edge, node);
+            queue.push(distance, other);
+        } else if distance == known
+            && earlier != usize::MAX
+            && network.osm_key(edge) < network.osm_key(earlier)
+        {
+            self.predecessors[other] = (edge, node);
+        }
+    }
+
     pub fn new(nodes: usize) -> Self {
         Self {
             distances: vec![f64::INFINITY; nodes],
@@ -117,14 +148,7 @@ impl Search {
                         } else {
                             1.0
                         };
-                if next < self.distances[other] {
-                    if self.distances[other].is_infinite() {
-                        self.touched.push(other);
-                    }
-                    self.distances[other] = next;
-                    self.predecessors[other] = (index, node);
-                    queue.push(next, other);
-                }
+                self.relax(network, node, other, index, next, &mut queue);
             }
         }
         if self.distances[to].is_infinite() {
@@ -145,16 +169,85 @@ impl Search {
         Some(path)
     }
 
-    pub fn ambiguous(
+    /// The shortest path from any of `sources` to any of `targets`, each node with the length it
+    /// adds to a path from or to it: the indices of the source and target taken, and the path.
+    pub fn shortest_among(
         &mut self,
         network: &Network,
-        from: usize,
-        to: usize,
-        best: &Path,
+        sources: &[(usize, f64)],
+        targets: &[(usize, f64)],
         allowed: &impl Fn(&Edge) -> bool,
-    ) -> bool {
-        self.alternative(network, from, to, best, allowed).is_some()
+    ) -> Option<(usize, usize, Path)> {
+        for node in self.touched.drain(..) {
+            self.distances[node] = f64::INFINITY;
+            self.visited[node] = false;
+        }
+        let mut queue = Queue::default();
+        let mut origin = HashMap::new();
+        for (index, &(node, length)) in sources.iter().enumerate() {
+            if length < self.distances[node] {
+                if self.distances[node].is_infinite() {
+                    self.touched.push(node);
+                }
+                self.distances[node] = length;
+                self.predecessors[node] = (usize::MAX, usize::MAX);
+                origin.insert(node, index);
+                queue.push(length, node);
+            }
+        }
+        let mut best: Option<(usize, f64)> = None;
+        while let Some((distance, node)) = queue.pop() {
+            if best.is_some_and(|(_, length)| distance >= length) {
+                break;
+            }
+            if self.visited[node] {
+                continue;
+            }
+            self.visited[node] = true;
+            for (index, &(target, length)) in targets.iter().enumerate() {
+                if target == node && best.is_none_or(|(_, best)| distance + length < best) {
+                    best = Some((index, distance + length));
+                }
+            }
+            for &index in &network.adjacency[node] {
+                let edge = &network.edges[index];
+                if !allowed(edge) {
+                    continue;
+                }
+                let other = if edge.nodes[0] == node {
+                    edge.nodes[1]
+                } else {
+                    edge.nodes[0]
+                };
+                if self.visited[other] {
+                    continue;
+                }
+                self.relax(
+                    network,
+                    node,
+                    other,
+                    index,
+                    edge.length + distance,
+                    &mut queue,
+                );
+            }
+        }
+        let (target, _) = best?;
+        let mut path = Path {
+            length: 0.0,
+            edges: Vec::new(),
+        };
+        let mut node = targets[target].0;
+        while self.predecessors[node].0 != usize::MAX {
+            let (edge, previous) = self.predecessors[node];
+            path.edges.push(edge);
+            path.length += network.edges[edge].length;
+            node = previous;
+        }
+        path.edges.reverse();
+        Some((origin[&node], target, path))
     }
+
     pub fn alternative(
         &mut self,
         network: &Network,
@@ -164,19 +257,23 @@ impl Search {
         allowed: &impl Fn(&Edge) -> bool,
     ) -> Option<Path> {
         let edges: HashSet<_> = best.edges.iter().copied().collect();
-        let alternative = self.shortest(network, from, to, allowed, &edges)?;
-        if edges.is_empty() || alternative.length > 1.2 * best.length {
+        if edges.is_empty() {
             return None;
         }
-        let other: HashSet<_> = alternative.edges.iter().copied().collect();
-        if other.intersection(&edges).count() as f64 / edges.len() as f64 >= 0.5 {
-            return None;
-        }
-        if parallel_twin(network, best, &alternative) {
-            None
-        } else {
-            Some(alternative)
-        }
+        // Any second route that differs is one, however many edges it shares: the route is then
+        // trimmed to where the two run together (`shared_stretches`), not let through whole. One
+        // 20 m beside it for 8 km and 300 m off for 2 km passed a median test (review of
+        // 2026-12-04); two sharing nine of ten edges, their branches 80 m apart, passed a test of
+        // the edges shared, which OSM's vertices alone could flip (review of 2026-12-05). With the
+        // best route's edges at three times their length, a second route sharing its long trunk
+        // and parting on a longer branch lost to the best again (a 9.5 km trunk, branches of 0.5
+        // and 1.6 km: 30 against 30.1), so the branch was kept whole; at ten times it is found
+        // (Sol 9 of the review of 2026-12-05: 355 such legs in France, 1,085 in India).
+        [3.0, 10.0].into_iter().find_map(|penalty| {
+            let alternative = self.penalized(network, from, to, allowed, &edges, penalty)?;
+            let other: HashSet<_> = alternative.edges.iter().copied().collect();
+            (alternative.length <= 1.2 * best.length && other != edges).then_some(alternative)
+        })
     }
 
     pub fn flood(&mut self, network: &Network, from: usize, bound: f64) -> Vec<(usize, f64)> {
@@ -222,75 +319,45 @@ impl Search {
     }
 }
 
-fn parallel_twin(network: &Network, best: &Path, alternative: &Path) -> bool {
-    let best_set: HashSet<_> = best.edges.iter().copied().collect();
-    let mut cells = HashMap::<(i32, i32), Vec<usize>>::new();
+/// Where `alternative` runs together with `best`, on each of `best`'s edges as fractions of it:
+/// all of an edge both take, and the stretches of one along which an edge of the alternative stays
+/// within a line's widest gate (`parallel_geometry::RUNNING_TOGETHER`), measured as the corridor
+/// partition measures a twin (`twin_tracks::abreast_stretch`), whatever the lines. Where two
+/// nearly equal routes part, only these stretches are the train's: an edge that crosses the other
+/// route at more than 20 degrees is not, and a line mapped in short edges is whole.
+pub fn shared_stretches(
+    network: &Network,
+    best: &Path,
+    alternative: &Path,
+) -> HashMap<usize, Vec<[f64; 2]>> {
+    let taken: HashSet<_> = alternative.edges.iter().copied().collect();
+    let cells = EdgeCells::new(network, alternative.edges.iter().copied());
+    let mut shared = HashMap::new();
     for &index in &best.edges {
-        let edge = &network.edges[index];
-        if edge.traversal_only {
+        if taken.contains(&index) {
+            shared.insert(index, vec![[0.0, 1.0]]);
             continue;
         }
-        let [a, b] = edge.points;
-        for y in (a[0].min(b[0]) / 0.001).floor() as i32..=(a[0].max(b[0]) / 0.001).floor() as i32 {
-            for x in
-                (a[1].min(b[1]) / 0.001).floor() as i32..=(a[1].max(b[1]) / 0.001).floor() as i32
-            {
-                cells.entry((y, x)).or_default().push(index);
+        let track = &network.edges[index];
+        let mut stretches: Vec<[f64; 2]> = cells
+            .near(track)
+            .into_iter()
+            .filter_map(|other| {
+                abreast_stretch(track, &network.edges[other], RUNNING_TOGETHER)
+                    .map(|(stretch, _)| stretch)
+            })
+            .collect();
+        stretches.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut merged: Vec<[f64; 2]> = Vec::new();
+        for stretch in stretches {
+            match merged.last_mut() {
+                Some(last) if stretch[0] <= last[1] => last[1] = last[1].max(stretch[1]),
+                _ => merged.push(stretch),
             }
         }
-    }
-    let mut samples = Vec::new();
-    let mut total = 0.0;
-    let mut far = 0.0;
-    for &index in &alternative.edges {
-        let edge = &network.edges[index];
-        if best_set.contains(&index) || edge.traversal_only {
-            continue;
-        }
-        let point = edge.midpoint();
-        let y = (point[0] / 0.001).floor() as i32;
-        let x = (point[1] / 0.001).floor() as i32;
-        let dy = (500.0_f64 / 110.54).ceil() as i32;
-        let dx = (500.0 / (111.32 * (point[0] * std::f64::consts::PI / 180.0).cos().max(0.05)))
-            .ceil()
-            .max(1.0) as i32;
-        let mut distance = 500.0_f64;
-        let mut seen = HashSet::new();
-        for oy in -dy..=dy {
-            for ox in -dx..=dx {
-                if let Some(bucket) = cells.get(&(y + oy, x + ox)) {
-                    for &index in bucket {
-                        if !seen.insert(index) {
-                            continue;
-                        }
-                        let edge = &network.edges[index];
-                        distance = distance.min(project(point, edge.points[0], edge.points[1]).0);
-                    }
-                }
-            }
-        }
-        total += edge.length;
-        if distance >= 500.0 {
-            far += edge.length;
-        }
-        samples.push((distance, edge.length));
-    }
-    if total == 0.0 {
-        return true;
-    }
-    samples.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut cumulative = 0.0;
-    let mut median = None;
-    let mut percentile = samples.last().unwrap().0;
-    for (distance, length) in samples {
-        cumulative += length;
-        if cumulative > total / 2.0 && median.is_none() {
-            median = Some(distance);
-        }
-        if cumulative > total * 0.75 {
-            percentile = distance;
-            break;
+        if !merged.is_empty() {
+            shared.insert(index, merged);
         }
     }
-    median.unwrap() <= 50.0 && percentile <= 120.0 && far / total <= 0.10
+    shared
 }

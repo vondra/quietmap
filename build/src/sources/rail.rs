@@ -307,6 +307,7 @@ mod tests {
                 Arc::new(StringArray::from(vec![None::<&str>, Some("R1"), None])),
             ),
             ("traffic_mode", Arc::new(UInt8Array::from(vec![1, 0, 1]))),
+            ("passenger_matching", Arc::new(UInt8Array::from(vec![0; 3]))),
             (
                 "passenger_status",
                 Arc::new(UInt8Array::from(vec![1, 1, 1])),

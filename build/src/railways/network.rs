@@ -21,8 +21,7 @@ pub struct Edge {
     pub traffic_mode: u8,
     pub country: [u8; 2],
     pub corridor: String,
-    /// Trimmed `name` when `ref` is also present and differs, so a track tagged only with `name`
-    /// still pairs with its `ref`+`name` twin (e.g. `LEHL` / `Lehigh Line`).
+    /// Trimmed `name` (`parallel_geometry::line_tokens`).
     pub corridor_name: String,
     pub traversal_only: bool,
 }
@@ -35,6 +34,15 @@ impl Edge {
             2
         } else {
             0
+        }
+    }
+    /// The running track a stretch of `span` (a fraction of the edge) keeps: none on a link the
+    /// matcher only traverses, which claims no train (`traversal_only`).
+    pub fn running_m(&self, span: f64) -> f64 {
+        if self.traversal_only {
+            0.0
+        } else {
+            span.abs() * self.length
         }
     }
     pub fn midpoint(&self) -> [f64; 2] {
@@ -61,7 +69,12 @@ pub struct Network {
     pub components: Vec<usize>,
     cells: HashMap<(i32, i32), Vec<usize>>,
     pub way_pieces: HashMap<i64, Vec<AcousticPiece>>,
+    /// The edge of each piece the network holds, by way and segment.
+    pub piece_edges: HashMap<(i64, i16), usize>,
     node_cells: HashMap<(i32, i32), Vec<usize>>,
+    /// The edges a yard's polygon takes for its own (`yards`): none takes a share of another
+    /// track's passage (`twin_tracks`).
+    pub yard_edges: std::collections::HashSet<usize>,
 }
 
 #[derive(Clone, Copy, Hash, Eq, PartialEq)]
@@ -102,6 +115,13 @@ fn number<'a, T: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<
 }
 
 impl Network {
+    /// An edge's OSM piece, way, segment and start along the way: the order in which equal
+    /// choices are taken, whatever the order the network was read in.
+    pub fn osm_key(&self, edge: usize) -> (i64, i16, u64) {
+        let edge = &self.edges[edge];
+        (edge.way, edge.segment, edge.extent[0].to_bits())
+    }
+
     pub fn read(directory: &Path, bounds: [f64; 4]) -> Result<Self, String> {
         let mut network = Self::default();
         let mut nodes = HashMap::new();
@@ -214,18 +234,8 @@ impl Network {
                         .filter(|col| !col.is_null(row))
                         .map(|col| col.value(row).trim())
                         .unwrap_or("");
-                    let (corridor, corridor_name) = if !ref_text.is_empty() {
-                        (
-                            ref_text.to_owned(),
-                            if !name_text.is_empty() && name_text != ref_text {
-                                name_text.to_owned()
-                            } else {
-                                String::new()
-                            },
-                        )
-                    } else {
-                        (name_text.to_owned(), String::new())
-                    };
+                    let (corridor, corridor_name) =
+                        super::parallel_geometry::line_tokens(ref_text, name_text);
                     network.edges.push(Edge {
                         nodes,
                         points,
@@ -258,7 +268,9 @@ impl Network {
         self.adjacency = vec![Vec::new(); self.nodes.len()];
         self.cells.clear();
         self.node_cells.clear();
+        self.piece_edges.clear();
         for (index, edge) in self.edges.iter().enumerate() {
+            self.piece_edges.insert((edge.way, edge.segment), index);
             self.adjacency[edge.nodes[0]].push(index);
             if edge.nodes[0] != edge.nodes[1] {
                 self.adjacency[edge.nodes[1]].push(index);
@@ -323,20 +335,28 @@ impl Network {
         nearest
     }
 
+    /// The edges in the cells within `radius` metres of `point`, each once, and near the
+    /// antimeridian those across it: a stop 22 m from its only track across it found none (review
+    /// of 2026-12-05).
     pub fn nearby(&self, point: [f64; 2], radius: f64) -> Vec<usize> {
-        let (y, x) = cell(point);
         let dy = (radius / (0.01 * 110_540.0)).ceil().max(1.0) as i32;
         let dx = (radius / (0.01 * 111_320.0 * point[0].to_radians().cos().max(0.05)))
             .ceil()
             .max(1.0) as i32;
+        let reach = f64::from(dx + 1) * 0.01;
+        let across = (point[1].abs() > 180.0 - reach)
+            .then(|| [point[0], point[1] - 360.0 * point[1].signum()]);
         let mut seen = HashSet::new();
         let mut result = Vec::new();
-        for offset_y in -dy..=dy {
-            for offset_x in -dx..=dx {
-                if let Some(edges) = self.cells.get(&(y + offset_y, x + offset_x)) {
-                    for &edge in edges {
-                        if seen.insert(edge) {
-                            result.push(edge);
+        for centre in std::iter::once(point).chain(across) {
+            let (y, x) = cell(centre);
+            for offset_y in -dy..=dy {
+                for offset_x in -dx..=dx {
+                    if let Some(edges) = self.cells.get(&(y + offset_y, x + offset_x)) {
+                        for &edge in edges {
+                            if seen.insert(edge) {
+                                result.push(edge);
+                            }
                         }
                     }
                 }
@@ -354,18 +374,41 @@ fn cell(point: [f64; 2]) -> (i32, i32) {
 }
 
 // The source matcher projects at the observation latitude; OSM prefix metres use segment latitude.
-pub fn project(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
+/// `point` and `b` in metres on the plane about `a`, and the squared length of `a`..`b`.
+fn plane_about(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> ([f64; 2], [f64; 2], f64) {
     let cosine = (point[0] * std::f64::consts::PI / 180.0).cos();
-    let px = geometry::wrapped_longitude_delta(a[1], point[1]) * 111_320.0 * cosine;
-    let py = (point[0] - a[0]) * 110_540.0;
-    let bx = geometry::wrapped_longitude_delta(a[1], b[1]) * 111_320.0 * cosine;
-    let by = (b[0] - a[0]) * 110_540.0;
-    let squared_length = bx * bx + by * by;
+    let p = [
+        geometry::wrapped_longitude_delta(a[1], point[1]) * 111_320.0 * cosine,
+        (point[0] - a[0]) * 110_540.0,
+    ];
+    let q = [
+        geometry::wrapped_longitude_delta(a[1], b[1]) * 111_320.0 * cosine,
+        (b[0] - a[0]) * 110_540.0,
+    ];
+    (p, q, q[0] * q[0] + q[1] * q[1])
+}
+
+/// Where the foot of `point` on the line through `a` and `b` falls, as a fraction of `a`..`b`,
+/// before `project` clamps it to the segment: within 0..=1 the segment passes the point, its ends
+/// included; 0 for a segment of no length.
+pub fn foot_parameter(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (p, q, squared_length) = plane_about(point, a, b);
+    if squared_length < 1e-6 {
+        return 0.0;
+    }
+    (p[0] * q[0] + p[1] * q[1]) / squared_length
+}
+
+pub fn project(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
+    let (p, q, squared_length) = plane_about(point, a, b);
     if squared_length < 1e-6 {
         return (distance(point, a), 0.0);
     }
-    let fraction = ((px * bx + py * by) / squared_length).clamp(0.0, 1.0);
-    ((px - fraction * bx).hypot(py - fraction * by), fraction)
+    let fraction = foot_parameter(point, a, b).clamp(0.0, 1.0);
+    (
+        (p[0] - fraction * q[0]).hypot(p[1] - fraction * q[1]),
+        fraction,
+    )
 }
 
 pub fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -378,6 +421,27 @@ pub fn distance_to_line(point: [f64; 2], line: &[[f64; 2]]) -> f64 {
     line.windows(2)
         .map(|pair| project(point, pair[0], pair[1]).0)
         .fold(f64::INFINITY, f64::min)
+}
+
+pub fn great_circle(a: [f64; 2], b: [f64; 2]) -> f64 {
+    let radians = std::f64::consts::PI / 180.0;
+    let dlat = (b[0] - a[0]) * radians;
+    let dlon = geometry::wrapped_longitude_delta(a[1], b[1]) * radians;
+    let h = (dlat / 2.0).sin().powi(2)
+        + (a[0] * radians).cos() * (b[0] * radians).cos() * (dlon / 2.0).sin().powi(2);
+    2.0 * 6_371_008.8 * h.sqrt().min(1.0).asin()
+}
+
+/// The longest route a walk may take between the ends of an observed line (two stations, or a
+/// timetable's shape between two stops): 2.5 times the line's great-circle length plus 2 km,
+/// dev1's station-pair bound. A longer route walks the trains over other lines (SNCF's Banyuls to
+/// Cerbère, 5.5 km apart, over 126 km; France round 2026-12-03).
+pub fn detour_bound_m(observed: &[[f64; 2]]) -> f64 {
+    let length: f64 = observed
+        .windows(2)
+        .map(|pair| great_circle(pair[0], pair[1]))
+        .sum();
+    2.5 * length + 2000.0
 }
 
 #[cfg(test)]

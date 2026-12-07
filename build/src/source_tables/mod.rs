@@ -5,6 +5,8 @@ mod models;
 use activities::{ChurchBells, VenueSeating, WorshipCalls};
 mod regional_roads;
 pub use models::{BusModel, MainModel, MajorModel, RegionalMainModels, RoadModels};
+mod ranges;
+pub use ranges::{RangeRecord, Ranges};
 mod table;
 use crate::year::YearInputs;
 pub use regional_roads::{ReferenceCountRow, RegionalRoads, Subdivisions, reference_number};
@@ -26,6 +28,7 @@ pub const MODEL_KINDS: &[crate::year::Kind] = &[
     crate::year::Kind::HeavySpeeds,
     crate::year::Kind::HotelTripRate,
     crate::year::Kind::LegalSpeeds,
+    crate::year::Kind::MilitaryRanges,
     crate::year::Kind::MotorcycleShare,
     crate::year::Kind::RailFleetRegions,
     crate::year::Kind::RegionalVehicleShares,
@@ -41,6 +44,7 @@ pub const MODEL_KINDS: &[crate::year::Kind] = &[
     crate::year::Kind::TrainScales,
     crate::year::Kind::VenueCustoms,
     crate::year::Kind::VenueSeating,
+    crate::year::Kind::WeaponClasses,
     crate::year::Kind::WorshipCalls,
 ];
 
@@ -78,8 +82,14 @@ pub type ClassShares = [[[f64; 2]; 2]; 2];
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrainScales {
+    /// The factors on guessed freight and on the guessed passenger trains of lines no passenger
+    /// route of the map runs on.
     pub scales: [f64; 2],
     pub tier_weights: [f64; 3],
+    /// The factor on the guessed passenger trains of lines a passenger route runs on; a table
+    /// fitted before the route split has none, and its passenger factor applies to every line.
+    #[serde(default)]
+    pub passenger_on_routes: Option<f64>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -129,6 +139,7 @@ pub struct SourceTables {
     pub plants: CountryTable<Plant>,
     pub service_cooling: CountryTable<f64>,
     pub regional_roads: RegionalRoads,
+    pub ranges: Ranges,
 }
 
 impl SourceTables {
@@ -167,6 +178,7 @@ impl SourceTables {
             plants: CountryTable::read(inputs, crate::year::Kind::BuildingPlant)?,
             service_cooling: CountryTable::read(inputs, crate::year::Kind::ServiceCooling)?,
             regional_roads: RegionalRoads::read(inputs)?,
+            ranges: Ranges::read(inputs)?,
         };
         if tables.counted_class_shares.len() != 5 {
             return Err("counted-class-shares needs five road classes".into());

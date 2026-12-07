@@ -1,9 +1,8 @@
 //! Open-air leisure areas (courts, pitches, playgrounds, terraces, car parks) by the settlement
-//! area law over their polygon, and outdoor shooting ranges by shots per year. Levels are annual:
-//! an active sound power minus a stated season and duty cut (dev4 settlement v2; END does not
-//! model sport). Motorsport as dev4 built it is dropped and emits nothing.
+//! area law over their polygon. Levels are annual: an active sound power minus a stated season and
+//! duty cut (dev4 settlement v2; END does not model sport). Motorsport as dev4 built it is dropped
+//! and emits nothing; a shooting range emits by its shots ([`super::shooting`]).
 
-use super::DAY_ONLY_OFFSET_DB;
 use super::settlement::area_law_lw_dba;
 use super::spectrum::SoundPower;
 use crate::bands::BANDS;
@@ -216,106 +215,6 @@ pub fn leisure_sound_power(class: u8, area_m2: f64) -> Option<SoundPower> {
         spectrum_db: profile.spectrum_db,
         evening_offset_db: profile.evening_offset_db,
         night_offset_db: profile.night_offset_db,
-    })
-}
-
-/// A shooting range's loudest discipline; `Silent` for archery, paintball and air guns.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShootingSubtype {
-    Rifle,
-    Pistol,
-    Shotgun,
-    Silent,
-}
-
-fn tokens(value: &str) -> impl Iterator<Item = String> + '_ {
-    value
-        .split(';')
-        .map(|token| token.trim().to_ascii_lowercase().replace(['-', ' '], "_"))
-}
-
-/// The discipline from the `shooting` tag, the `shooting:*` values, then the name: the loudest
-/// firearm named wins (rifle over shotgun over pistol), a quiet discipline alone is silent and
-/// an untyped range fires rifles.
-pub fn shooting_subtype(shooting: Option<&str>, details: &[&str], name: &str) -> ShootingSubtype {
-    let tags: Vec<String> = shooting
-        .into_iter()
-        .chain(details.iter().copied())
-        .flat_map(tokens)
-        .collect();
-    let tagged = |words: &[&str]| tags.iter().any(|tag| words.contains(&tag.as_str()));
-    let named = |words: &[&str]| {
-        let name = name.to_ascii_lowercase();
-        words.iter().any(|word| name.contains(word))
-    };
-    let shotgun = [
-        "shotgun",
-        "clay",
-        "clay_pigeon",
-        "claypigeon",
-        "skeet",
-        "trap",
-    ];
-    let pistol = ["pistol", "handgun", "ipsc"];
-    let quiet = [
-        "archery",
-        "crossbow",
-        "paintball",
-        "airsoft",
-        "laser",
-        "laser_tag",
-        "lasertag",
-        "air_gun",
-        "airgun",
-        "air_rifle",
-        "air_pistol",
-        "blowgun",
-        "indoor",
-        "indoor_range",
-        "virtual",
-    ];
-    if tagged(&["rifle"]) {
-        ShootingSubtype::Rifle
-    } else if tagged(&shotgun) {
-        ShootingSubtype::Shotgun
-    } else if tagged(&pistol) {
-        ShootingSubtype::Pistol
-    } else if tagged(&quiet) {
-        ShootingSubtype::Silent
-    } else if named(&["rifle"]) {
-        ShootingSubtype::Rifle
-    } else if named(&["clay", "skeet", "trap", "shotgun"]) {
-        ShootingSubtype::Shotgun
-    } else if named(&pistol) {
-        ShootingSubtype::Pistol
-    } else if named(&["archery", "crossbow", "paintball", "airsoft", "laser"]) {
-        ShootingSubtype::Silent
-    } else {
-        ShootingSubtype::Rifle
-    }
-}
-
-/// Shots a year of a range without register data (dev4 default, the Zurich register 64-ZH
-/// carries real counts), spread over the 12 h day of 365 days.
-pub const SHOTS_PER_YEAR: f64 = 20_000.0;
-const DAY_SECONDS_PER_YEAR: f64 = 12.0 * 3_600.0 * 365.0;
-
-/// A range's annual day sound power: the single-shot energy level L_E (RIVM Defensie emission
-/// table 2024-10-10, sphere sums of 9 mm Glock 133.6, .308 Accuracy AW 139.0 and 12 ga clay
-/// shot 134.8; 8 kHz continues the 2-4 kHz slope) spread over the day's seconds. Shots are
-/// directional (9 mm +4.8 forward, -7 rear); the model has no direction. `None` when silent.
-pub fn shooting_sound_power(subtype: ShootingSubtype) -> Option<SoundPower> {
-    let (single_shot_level_db, spectrum_db) = match subtype {
-        ShootingSubtype::Rifle => (139.0, [-15.0, -7.3, -0.2, 2.4, 0.0, -4.4, -5.7, -7.0]),
-        ShootingSubtype::Pistol => (133.6, [-25.4, -16.4, -7.5, -1.2, 0.0, -5.8, -9.7, -13.6]),
-        ShootingSubtype::Shotgun => (134.8, [-15.6, -7.5, -0.5, 1.4, 0.0, -3.4, -6.1, -8.8]),
-        ShootingSubtype::Silent => return None,
-    };
-    Some(SoundPower {
-        day_dba: single_shot_level_db + 10.0 * (SHOTS_PER_YEAR / DAY_SECONDS_PER_YEAR).log10(),
-        spectrum_db,
-        evening_offset_db: DAY_ONLY_OFFSET_DB,
-        night_offset_db: DAY_ONLY_OFFSET_DB,
     })
 }
 

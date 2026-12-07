@@ -3,9 +3,12 @@
 // too ("732 veh/h", "0.6 veh/h": one unit down the column), a railway's trains a day ("120
 // trains/day"); the building layer's events how often they sound
 // ("3× a day": church bells, calls to prayer); the aircraft layer its flights a day above 50 dB.
-// Steady sources (buildings, industry, ships) carry no passes and get no words.
+// A military range its shots a year where its publisher tells them ("650k shots/yr"), else that
+// they are a typical range's. Steady sources (buildings, industry, ships) carry no passes and get
+// no words.
 import type { AircraftEvents, Contributor } from '../../types/noise'
-import { fmtCount } from '../../utils/formatters.ts'
+import { fmtCompact, fmtCount } from '../../utils/formatters.ts'
+import { shotsPerYear } from './shots.ts'
 
 const PERIOD_HOURS = { day: 12, evening: 4, night: 8 } as const
 
@@ -18,6 +21,9 @@ export function heardText(sourceType: string, heard: Contributor['heard'], metad
   if (sourceType === 'road') {
     const perHour = roadPerHourByDay(metadata) ?? heard?.per_hour.day
     return perHour == null ? null : `${fmtCount(perHour)} veh/h`
+  }
+  if (typeof metadata?.weapons === 'string' && Array.isArray(metadata.events_per_day)) {
+    return metadata.typical_shots === true ? 'typical range' : `${fmtCompact(shotsPerYear(metadata.events_per_day.map(Number)))} shots/yr`
   }
   if (!heard) return null
   const daily = fmtCount(perDay(heard.per_hour))

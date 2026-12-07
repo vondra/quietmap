@@ -1,0 +1,4 @@
+{"rows": [
+  {"name": "Fixture field", "country": "NO", "outlines": [[[10.0, 60.0], [10.02, 60.0], [10.02, 60.01], [10.0, 60.01]]], "weapons": ["rifle"], "shots_per_year": 650000, "shots_from": "its publisher", "publisher": "Fixture", "url": "https://example.org/field", "licence": "CC0", "published": "shots a year"},
+  {"name": "Fixture notices", "country": "CZ", "place": [14.0, 50.0], "weapons": ["rifle", "howitzer"], "firing_days": 166, "period_shares": [0.92, 0.07, 0.01], "publisher": "Fixture", "url": "https://example.org/notices", "licence": "CC0", "published": "firing days and hours"}
+]}

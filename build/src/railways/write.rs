@@ -1,10 +1,12 @@
 //! Per-square Arrow rewrite: split, allocate over parallel tracks, stamp `rail_traffic_contract=1`.
 
+use super::cross_sections::LineSegment;
 use super::encode::{CONTRACT_KEY, Expanded, encode_children};
 use super::freight_eligibility::{
     HighSpeedSpeedAccumulator, row_takes_guessed_freight, utf8_value,
 };
 use super::merge::class_prior;
+use super::parallel_geometry::LineTags;
 use super::parallel_tracks::allocate_over_parallel_tracks;
 use super::split::{ChildGeom, split_parent};
 use super::square_intervals::Interval;
@@ -16,7 +18,7 @@ use arrow_array::{
     UInt16Array,
 };
 use arrow_select::concat::concat_batches;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -29,6 +31,7 @@ pub fn finalize_square(
     regions: Option<&crate::osm::geography::Regions>,
     neighbor_horns: Option<super::horns::NeighborHorns<'_>>,
     intervals: &HashMap<(i64, i16), Vec<Interval>>,
+    passenger_route_ways: &HashSet<i64>,
     output: &Path,
     square: crate::osm::geometry::Square,
 ) -> Result<usize, String> {
@@ -51,7 +54,14 @@ pub fn finalize_square(
     let merged = concat_batches(&schema, &table.batches).map_err(|e| e.to_string())?;
     let pieces = load_square_pieces(source_dir)?;
     let merged = super::yards::stamp_yard_service(&merged, source_dir, intervals)?;
-    let children = expand_rows(model, &merged, intervals, &pieces, square)?;
+    let children = expand_rows(
+        model,
+        &merged,
+        intervals,
+        &pieces,
+        passenger_route_ways,
+        square,
+    )?;
     let mut batch = encode_children(&merged, &children)?;
     if !crossings.is_empty() {
         batch = super::horns::append(&batch, model, crossings, regions, square, neighbor_horns)?;
@@ -102,6 +112,7 @@ pub(super) fn expand_rows(
     merged: &RecordBatch,
     intervals: &HashMap<(i64, i16), Vec<Interval>>,
     pieces: &HashMap<(i64, i16), super::topology::Piece>,
+    passenger_route_ways: &HashSet<i64>,
     square: Square,
 ) -> Result<Vec<Expanded>, String> {
     let osm_id = col_i64(merged, "osm_id")?;
@@ -121,8 +132,61 @@ pub(super) fn expand_rows(
     let highspeed = col_bool(merged, "highspeed")?;
     let names = col_str(merged, "name")?;
     let refs = col_str(merged, "ref")?;
+    let tokens: Vec<(String, String)> = (0..merged.num_rows())
+        .map(|row| {
+            super::parallel_geometry::line_tokens(utf8_value(refs, row), utf8_value(names, row))
+        })
+        .collect();
+    // Each running piece is cut where the set of its line's tracks abreast changes, so that a
+    // cross-section's tracks count one set (`cross_sections`). The pieces are taken in the order
+    // of their OSM keys, so that of two cuts within the tolerance of each other the one kept does
+    // not depend on the order of the rows (Sol 10 of the review of 2026-12-05), and their rows in
+    // the same order, so that the sections the cuts follow and the sections the rows count are
+    // found in one order: a track two lines reached in one step went to one line in the cuts and
+    // to the other in its row, 120 of 160 (Sol 1 of the final reading of round 7).
+    let mut order: Vec<usize> = (0..merged.num_rows()).collect();
+    order.sort_by_key(|&row| (osm_id.value(row), segment_idx.value(row)));
+    let plane = super::parallel_geometry::square_plane(square);
+    let segments: Vec<Option<LineSegment>> = order
+        .iter()
+        .map(|&row| {
+            let ends = [
+                plane(start_gx.value(row), start_gy.value(row)),
+                plane(end_gx.value(row), end_gy.value(row)),
+            ];
+            let span = (ends[1][0] - ends[0][0]).hypot(ends[1][1] - ends[0][1]);
+            (service.value(row) == 0 && span > 1e-6).then(|| LineSegment {
+                ends,
+                tags: LineTags {
+                    rail_type: rail_type.value(row),
+                    usage: usage.value(row),
+                    corridor: &tokens[row].0,
+                    corridor_name: &tokens[row].1,
+                },
+            })
+        })
+        .collect();
+    let claims: Vec<(Option<&super::topology::Piece>, &[Interval])> = order
+        .iter()
+        .map(|&row| {
+            let key = (osm_id.value(row), segment_idx.value(row));
+            (
+                pieces.get(&key),
+                intervals.get(&key).map(Vec::as_slice).unwrap_or_default(),
+            )
+        })
+        .collect();
+    let claim_ends = super::claim_ends::claim_ends(&segments, &claims);
+    drop(claims);
+    let mut partition_cuts = vec![Vec::new(); merged.num_rows()];
+    for (cuts, &row) in super::cross_sections::partition_cuts(&segments, &claim_ends)
+        .into_iter()
+        .zip(&order)
+    {
+        partition_cuts[row] = cuts;
+    }
     let mut expanded = Vec::new();
-    for row in 0..merged.num_rows() {
+    for &row in &order {
         let id = osm_id.value(row);
         let idx = segment_idx.value(row);
         // Horn periods are appended after finalization and cannot be split as daily traffic.
@@ -171,14 +235,9 @@ pub(super) fn expand_rows(
             },
             pieces.get(&(id, idx)),
             row_intervals,
+            &partition_cuts[row],
         )?;
-        let ref_token = utf8_value(refs, row);
-        let name = utf8_value(names, row);
-        let corridor = if ref_token.trim().is_empty() {
-            name
-        } else {
-            ref_token
-        };
+        let (corridor, corridor_name) = tokens[row].clone();
         let mode = traffic_mode.value(row);
         let prior = class_prior(
             model,
@@ -194,13 +253,15 @@ pub(super) fn expand_rows(
                 child,
                 prior,
                 osm_id: id,
-                corridor: corridor.trim().to_owned(),
+                corridor: corridor.clone(),
+                corridor_name: corridor_name.clone(),
                 rail_type: rail_type.value(row),
                 usage: usage.value(row),
                 service: service.value(row),
                 traffic_mode: mode,
                 takes_guessed_freight: true,
                 country_iso: country,
+                on_passenger_route: passenger_route_ways.contains(&id),
             });
         }
     }
@@ -232,6 +293,10 @@ pub(super) fn expand_rows(
         .0;
     }
     allocate_over_parallel_tracks(model, &mut expanded, square);
+    // The rows leave in the order of the merged rows, so that a square whose rows the rules leave
+    // alone keeps its bytes and is neither sourced nor painted again: 97 % of the 2024 world's
+    // squares hold rows out of the order of their OSM keys.
+    expanded.sort_by_key(|row| row.parent);
     Ok(expanded)
 }
 

@@ -2,11 +2,13 @@
 use super::{
     corridor::{Section, SectionLeg},
     corridor_runs::Run,
+    encode::MATCHING_SHARED_BY_TRACKS,
     merge::{CategoryFlow, RowTraffic, STATUS_ESTIMATED, STATUS_UNKNOWN, row_evidence},
     model::RailModel,
     network::Network,
     parallel_tracks::{
-        carries_freight, carries_passengers, scope_value, scope_winner, subtract_passenger_periods,
+        carries_freight, carries_passengers, remainder, scope_value, scope_winner,
+        subtract_passenger_periods,
     },
     square_intervals::Interval,
 };
@@ -163,6 +165,28 @@ fn probe_leg_evidence(
     };
     let (dom, for_) = row_evidence(model, ivs, q_lo, q_hi, edge.rail_type, edge.country);
     (dom, for_, edge_idx)
+}
+
+/// A leg's own share of a timetable the corridor partition shared among the line's tracks
+/// (`twin_tracks`): its domestic or neighbour's flow of that source, none if the partition left
+/// the leg none.
+fn own_shared_flow(
+    domestic: &RowTraffic,
+    foreign: &RowTraffic,
+    source_id: u16,
+    get: fn(&RowTraffic) -> CategoryFlow,
+) -> CategoryFlow {
+    [get(domestic), get(foreign)]
+        .into_iter()
+        .find(|flow| flow.status != STATUS_UNKNOWN && flow.source_id == source_id)
+        .unwrap_or(CategoryFlow {
+            periods: [0.0; 3],
+            missing_calendar_estimate: [0.0; 3],
+            status: STATUS_ESTIMATED,
+            source_id,
+            matching: MATCHING_SHARED_BY_TRACKS,
+            stop: 0,
+        })
 }
 
 fn scale_leg_flow(
@@ -354,11 +378,11 @@ fn resolve_window_line_traffic(
         let passenger = if let Some(raw_pax) = win_tt {
             raw_pax
         } else if totals.has_explicit_pax {
-            let rem = (totals.total_daily - raw_frt.periods.iter().sum::<f64>()).max(0.0);
+            let rem = remainder(totals.total_daily, raw_frt.periods.iter().sum::<f64>());
             let pax_line = totals.known_pax_floor.clamp(0.0, rem);
             let periods = if totals.has_measured {
                 let rem_cap =
-                    [0, 1, 2].map(|p| (totals.total_periods[p] - raw_frt.periods[p]).max(0.0));
+                    [0, 1, 2].map(|p| remainder(totals.total_periods[p], raw_frt.periods[p]));
                 allocate_passenger_in_periods(rem_cap, pax_line, totals.pax_shares)
             } else {
                 totals.pax_shares.map(|s| pax_line * s)
@@ -366,7 +390,7 @@ fn resolve_window_line_traffic(
             est(periods)
         } else {
             let mut rem = if pax_eligible {
-                (totals.total_daily - raw_frt.periods.iter().sum::<f64>()).max(0.0)
+                remainder(totals.total_daily, raw_frt.periods.iter().sum::<f64>())
             } else {
                 0.0
             };
@@ -389,7 +413,7 @@ fn resolve_window_line_traffic(
             .iter()
             .sum::<f64>()
             .max(totals.known_pax_floor);
-        let target_frt = (totals.total_daily - effective_pax).max(0.0);
+        let target_frt = remainder(totals.total_daily, effective_pax);
         return RowTraffic {
             passenger: raw_pax,
             freight: est(split_sub(raw_pax.periods, target_frt, totals.frt_shares)),
@@ -419,9 +443,9 @@ fn resolve_window_line_traffic(
         totals.pax_shares.map(|s| pax_line * s)
     };
     let frt_periods = if totals.has_measured {
-        [0, 1, 2].map(|p| (totals.total_periods[p] - pax_periods[p]).max(0.0))
+        [0, 1, 2].map(|p| remainder(totals.total_periods[p], pax_periods[p]))
     } else {
-        let target_frt = (totals.total_daily - pax_line).max(0.0);
+        let target_frt = remainder(totals.total_daily, pax_line);
         totals.frt_shares.map(|s| target_frt * s)
     };
     RowTraffic {
@@ -554,22 +578,44 @@ pub(super) fn resolve_section(
             if s_b - s_a <= 1e-4 {
                 continue;
             }
+            // A count the partition shared among the line's tracks, a timetable's passengers or a
+            // station pair's freight, is each track's own: the section's slots do not spread the
+            // window's line count of it again, onto a track it left none (reviews of 2026-12-04
+            // and 2026-12-05: 20 freight trains, 10 and 10 on two tracks, became 6.7 on three);
+            // the crossing's count still sets the other category beside it.
+            let leg_flow = |winner: Option<CategoryFlow>,
+                            line: CategoryFlow,
+                            get: fn(&RowTraffic) -> CategoryFlow,
+                            eligible: bool,
+                            eligible_phys: f64| {
+                match winner.filter(|flow| flow.matching & MATCHING_SHARED_BY_TRACKS != 0) {
+                    Some(flow) => {
+                        own_shared_flow(&domestic[leg_idx], &foreign[leg_idx], flow.source_id, get)
+                    }
+                    None => scale_leg_flow(
+                        line,
+                        source_id,
+                        eligible,
+                        eligible_phys,
+                        leg.slot_weight,
+                        phys_tracks,
+                    ),
+                }
+            };
             let resolved = RowTraffic {
-                passenger: scale_leg_flow(
+                passenger: leg_flow(
+                    win_tt,
                     line_flow.passenger,
-                    source_id,
+                    |t| t.passenger,
                     can_pax[leg_idx],
                     pax_phys,
-                    leg.slot_weight,
-                    phys_tracks,
                 ),
-                freight: scale_leg_flow(
+                freight: leg_flow(
+                    high_frt,
                     line_flow.freight,
-                    source_id,
+                    |t| t.freight,
                     can_frt[leg_idx],
                     frt_phys,
-                    leg.slot_weight,
-                    phys_tracks,
                 ),
             };
             let run = &runs[leg.run_id];
@@ -626,10 +672,55 @@ pub(super) fn resolve_section(
                     freight_status: STATUS_UNKNOWN,
                     matching: 2,
                     stop: 0,
-                    resolved_section: Some(rt),
+                    resolved_section: Some(Box::new(rt)),
                 },
             ));
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A crossing whose total is its timetabled passenger trains, summed another way: the freight
+    /// left is a floating residue (0.1 + 0.2 - 0.3), which is no train, where it was emitted and
+    /// fell under the sources' floor (review of 2026-12-05). Both ways the freight is the rest:
+    /// beside a winning timetable, and beside a counted passenger figure in measured periods.
+    #[test]
+    fn a_freight_rest_that_is_a_floating_residue_is_no_train() {
+        let total = 0.1 + 0.2;
+        let totals = |has_measured| LineTotals {
+            total_periods: [total, 0.0, 0.0],
+            total_daily: total,
+            has_measured,
+            known_pax_floor: 0.0,
+            has_explicit_pax: false,
+            pax_shares: [1.0, 0.0, 0.0],
+            frt_shares: [0.7, 0.2, 0.1],
+        };
+        let timetable = CategoryFlow {
+            periods: [0.3, 0.0, 0.0],
+            missing_calendar_estimate: [0.0; 3],
+            status: STATUS_ESTIMATED,
+            source_id: 2079,
+            matching: 2,
+            stop: 0,
+        };
+        let beside_timetable =
+            resolve_window_line_traffic(&[], &totals(false), 0.0, true, 111, Some(timetable), None);
+        assert_eq!(beside_timetable.freight.periods, [0.0; 3]);
+        let counted = AggregatedFlow {
+            measured_periods: [total, 0.0, 0.0],
+            unsplit_daily: 0.0,
+            total,
+            measured_passenger: Some(0.3),
+            passenger_cap: None,
+            obs_tracks: 1,
+        };
+        let beside_count =
+            resolve_window_line_traffic(&[counted], &totals(true), 0.0, true, 111, None, None);
+        assert_eq!(beside_count.freight.periods, [0.0; 3]);
+    }
 }

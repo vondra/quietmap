@@ -45,6 +45,8 @@ const SUBTYPE_LABELS: Record<string, Record<string, string>> = {
     wind_turbine: 'Wind turbine',
     solar_farm: 'Solar farm',
     substation: 'Substation',
+    military_range: 'Military range',
+    military_training_area: 'Military training area',
   },
   ship: {
     // Keys ARE the backend names (emission/ships.rs::ShipClass::name).

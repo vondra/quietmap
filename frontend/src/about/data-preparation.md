@@ -378,7 +378,11 @@ left to the class estimate, that the March versions time whole and whose taking 
 track as the map draws it. The 82 are the squares where, by an estimate on the prepared counts,
 France's March versions change a French line by half a decibel or more, and where no line loses its
 timetable as the map draws it. The other French tracks keep the September timetables' busiest
-Wednesday, or the class estimate where no timetable reaches them. The other timetables of the 2026
+Wednesday, or the class estimate where no timetable reaches them. SNCF files coach trips among its
+trains (5,594 of the 49,772 trips of its national timetable of 1 March 2026, most under train
+routes): the March versions leave them out, as the 2024 map leaves out the 8,090 coach trips of its
+June 2024 timetable, while the September timetables' busiest Wednesday still counts them as trains
+where it stands. The other timetables of the 2026
 map give the trains of their busiest Wednesday
 (Wednesday 8 April 2026 for Czechia's national timetable), so DELFI, Denmark and Luxembourg all
 supply scheduled counts on the 2026 map.
@@ -446,8 +450,29 @@ implement the same year-selected movement format for timetables and other rail o
 
 Passenger and freight evidence are selected separately. Domestic national sources take priority
 over general feeds; cross-border services do not replace another country's national counts.
-Counts are assigned to their original track intervals, then shared across parallel tracks once
-for the line. The annual sum retains repeated passages and changes of direction. Trams, light
+A train is routed from stop to stop. At a stop it may use the nearest track and that track's line
+beside it: a track with the same line number, or the same name where either has no number, within
+50 m and 20 degrees of its heading; one with neither within 15 m and 10 degrees; no other line's,
+and none mapped for freight only unless it is the nearest. Between stops it takes the
+shortest way, kept to its trip's drawn path where the timetable draws one. Where the timetable draws
+no path and a second way at most a fifth longer parts from the first, the train counts only where
+the two run side by side, within 50 m and 20 degrees whichever line each is on: there either makes
+nearly the same noise. Where what it counts is longer than two and a
+half times the distance between the stops (along the drawn path, where there is one) plus 2 km, the
+cheapest route between other tracks of its line at its stops that fits is taken, else the
+cheapest from any passenger track passing each stop (where another line's track lies nearest the
+stop, as on a station's other level); if none fits, the train stays off the map there rather than
+counting on a long way round. At each point of its way a
+passage is shared equally among its line's tracks there, the track it runs on and those beside it
+within the same distances (a passing loop from switch to switch, a hairpin's two arms as two
+tracks), so a double-track line carries
+half its trains on each track and a line's tracks carry exactly the trains that passed; no later
+step spreads them again. A track mapped for freight only, or taken by a yard's outline, takes no
+share of another track's passage; a passage over a track mapped for freight only goes to its line's
+tracks beside it, and stays on it only where it runs alone.
+Station-to-station counts are routed and shared the same way, their freight trains among the
+tracks that take freight, and a counted crossing keeps each track's share. The annual sum retains repeated passages and
+changes of direction. Trams, light
 rail and metros are not routed: each track within 500 m of a station takes the station's
 departures in both directions (a station is a stop's topmost parent in the timetable, else the
 stops of its name within 150 m), and the line carries each station once, shared by its tracks; a
@@ -476,12 +501,17 @@ the one its trains run on is counted as that track's (St. Louis files MetroLink 
   <abbr title="Trans-European Transport Network, the EU's main transport corridors">TEN-T</abbr>
   maps, a line takes the tier of its own country's TEN-T line, and freight is weighted 4 on a core
   corridor, 2 on another TEN-T line and 0.5 off them within the country's total. Default passenger
-  trains are lowered, never raised, toward the passenger train-kilometres the timetables leave,
-  fully once that remainder exceeds the timetables' own error, in proportion below it; on the 2026
-  network the timetables of the median country they cover run within 8 % of its national total
-  (11 % on the 2024 network across the 14 countries where timetables cover at least three quarters
-  of mapped passenger train-kilometres).
-  Where the timetables alone reach the national total, the defaults stand. The 2026 factors
+  trains are lowered, never raised, to the passenger train-kilometres the timetables leave of the
+  national total; on the 2026 network the timetables of the median country they cover run within
+  8 % of its national total (11 % on the 2024 network across the 14 countries where timetables
+  cover at least three quarters of mapped passenger train-kilometres). Where the timetables run at
+  least three quarters of a country's passenger train-kilometres, a line that a passenger train
+  route mapped in OpenStreetMap runs on takes that remainder first, up to its default, and may also
+  take the national figure's own error past the total: the median change of the country's Eurostat
+  passenger train-kilometres from one year to the next over its last four reported years outside
+  2020 to 2022, times one plus the figure's age in years. The lines no such route runs on take what
+  is left, never less than none; elsewhere every line without a timetable takes the same factor.
+  The 2026 factors
   were fitted before this, on the earlier prepared network, to 1.2 times the passenger
   train-kilometres and without Switzerland. In the EU, Switzerland, Norway and Great Britain
   37.6 % of freight runs between 22 and 06 h, as counted at the German monitors (36.8 % between 23
@@ -509,10 +539,13 @@ Where no count or national estimate exists, tracks start from the world defaults
 2026 map, six countries have main-line freight defaults of their own (Germany 24.5 trains a day,
 Switzerland 31.4), while on the 2024 map every country starts from the world 20. The country
 factors above then scale them: on the 2026 map, a French main line carries 23 passenger trains a
-day (28 on the 2024 map), and a German one 7 to 54 freight trains by its TEN-T tier (7 to 55 on the
-2024 map). Main, branch
+day; on the 2024 map, where France's timetables pass its national total, a French main line
+without a timetable keeps its 80 default passenger trains if a mapped passenger route runs on it,
+and carries none otherwise. A German main line carries 7 to 54 freight
+trains by its TEN-T tier (7 to 55 on the 2024 map). Main, branch
 and industrial use must be mapped; other lines take the unclassified row. Parallel tracks share
-their line's count.
+their line's count: at each point it is divided among the line's tracks abreast there, within the
+distances a train's route uses, so together they carry it once.
 
 | Railway | Passenger | Freight |
 |---|---:|---:|
@@ -717,17 +750,27 @@ read that same facility input.
 - **Solar farms and substations.** Solar farms hum from their inverters by day (88 dB(A) a MW at
   full output; 0.55 MW a hectare where untagged), substations from their transformers around the
   clock (<abbr title="the International Electrotechnical Commission's standard for transformer noise">IEC 551</abbr>).
-- **Military firing ranges and training areas.** Active open-air polygons tagged
-  `military=range`, `military=training_area` or `military=danger_area` in OpenStreetMap (excluding
-  barracks, bases, offices, disused or historic sites, roofed buildings, offshore sea-chart zones,
-  and non-firing hazard overlays such as unexploded ordnance, minefields or nuclear exclusion zones)
-  are carried through the facility input into `source-outlines.sqlite` and `unmodelled-sites` with
-  zero emission. Weapon mix, annual round counts and firing positions are not published globally,
-  and large-calibre blasts are assessed with C-weighted peak metrics rather than A-weighted annual
-  Lden, so no level is invented for them and the popup does not list them. Bare
-  `landuse=military` polygons without a range, training or danger tag — including large estates
-  mapped only as military land — stay unflagged so quiet barracks and depots are not mislabelled.
-
+- **Military ranges and training areas.** Active open-air polygons tagged `military=range` or
+  `military=training_area` in OpenStreetMap (excluding barracks, bases, offices, disused or historic
+  sites, roofed buildings and offshore sea-chart zones) and the official boundaries of 33 Norwegian
+  fields ([Forsvarsbygg](https://kartkatalog.geonorge.no/metadata/21d93ab2-868f-4ef9-986b-bf362746f4bd))
+  emit their shots a year: each shot the energy of its weapon class in
+  [RIVM](https://www.rivm.nl/documenten/emissiegegevens-wapens-defensie-10102024)'s table (a rifle
+  139 dB(A)), spread over the field's outline and the hours it fires in. A field is every part of
+  one mapped site and emits once: a range mapped inside a larger field or inside an official
+  boundary is a part of it.
+  Two fields have a count. Frigård's permit application gives 650,000 shots a year; Vatne's noise
+  zones, the only ones drawn in Lden alone, put it at 3.0 million. Every other field takes the
+  typical range these two make: 1.4 million rifle shots a year by day on 0.5 km², the same count
+  for a larger field and fewer in proportion for a smaller one (a lane of 0.01 km² about 28,000).
+  Its row says "typical range". Two Norwegian ranges are all it rests on, their counts 7 dB apart;
+  real ranges differ by more than we can state. Jince's row adds the 166 firing days and the hours
+  of its regiment's notices to a typical count.
+  Rounds of artillery, mortars and blasts are published nowhere, so they are not in the level;
+  where a record names them, the row estimates one round's level at the place.
+  A `military=danger_area` emits nothing and has no row: the ones with the most homes nearby are
+  Gaza's ceasefire lines and the Korean demilitarised zone. Bare `landuse=military` polygons stay
+  silent too, so barracks and depots are not ranges.
 </details>
 
 ## Buildings and places
@@ -741,7 +784,7 @@ exist, then mapped heights and floor counts, then the typical height for the foo
 from official inventories and OpenStreetMap. The country pages name the surveys and inventories.
 
 Not modelled: roads and railways in tunnels, rail yards, heritage lines, curve squeal, motorsport,
-military firing and blast noise (active ranges are named in the popup without a level), deliveries,
+artillery, mortars and blasts (their rounds a year are not published), deliveries,
 building sites, garden machinery, music and festivals.
 
 <details>
@@ -777,7 +820,7 @@ building sites, garden machinery, music and festivals.
   stadiums on match days. A pitch counts at most 10 ha, a court, playground, pool or terrace at
   most the 99th percentile of its kind mapped in 2026 (for every year: a playground 6,280 m², a
   terrace 760 m²): a 46 ha dog run mapped as a playground is a large playground. Each is heard while in use, not as a steady hum at its mean. Civilian outdoor
-  shooting ranges fire 20,000 shots a year by day; military ranges are not given a guessed shot count.
+  shooting ranges fire 20,000 shots a year by day; military ranges are [industry](#industry).
 - **Car parks** follow the [Bavarian parking study](https://www.lfu.bayern.de/publikationen/get_pdf.htm?art_nr=lfu_lae_00045&pdf_nr=0)
   (LfU 2007): 63 dB(A) for one movement an hour, 0.4 movements a space an hour from 06 to 22 h and
   0.05 at night at most; where the buildings are mapped, a car park carries no more cars than
@@ -925,10 +968,7 @@ Beside the squares lie the year's flight tracks, 28 GB in 256 files, read only t
 flight, and its weather table, 16.6 MB for every half degree: a 30-year climatology, the same in
 every year. Industrial site boundaries are kept in `source-outlines.sqlite`, indexed by the same
 source id as their sound. Opening a site's row reads its whole input boundary; sources without a
-mapped boundary keep their computed points. Active military firing ranges and training areas are
-indexed beside it in `unmodelled-sites` (about 3.3 MB worldwide), keyed by the same source id so
-opening a row in the popup loads its boundary from `source-outlines.sqlite`. Neither file enters
-the noise calculation.
+mapped boundary keep their computed points. The file does not enter the noise calculation.
 
 </details>
 

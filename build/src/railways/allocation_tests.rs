@@ -135,12 +135,14 @@ fn service_tracks_keep_the_same_calendar_estimate_as_running_tracks() {
         prior: RowTraffic::default(),
         osm_id: 1,
         corridor: "line".into(),
+        corridor_name: String::new(),
         rail_type: 0,
         usage: 0,
         service: 1,
         traffic_mode: 0,
         takes_guessed_freight: true,
         country_iso: *b"CZ",
+        on_passenger_route: false,
     }];
     allocate_over_parallel_tracks(
         &model,
@@ -200,8 +202,12 @@ fn only_a_complete_calendar_can_replace_the_class_prior_with_annual_silence() {
     assert_eq!(mixed.missing_calendar_estimate, [0.0, 5.0]);
 }
 
+/// A line's own timetable stands however few of its tracks carry it, below the class prior as
+/// above it: 60 a day on one track of two against a prior of 80 is 30 a track (the Paris to
+/// Marseille line read its prior so). A neighbour's timetable, which knows only its cross-border
+/// trains, still has to exceed the prior.
 #[test]
-fn incomplete_track_evidence_competes_with_the_prior_after_calendar_estimation() {
+fn a_timetable_walked_on_one_parallel_track_is_its_lines_count() {
     let model = model();
     for foreign_scope in [false, true] {
         for complete in [false, true] {
@@ -231,15 +237,24 @@ fn incomplete_track_evidence_competes_with_the_prior_after_calendar_estimation()
                 false,
                 |_| true,
             );
+            let prior_wins = foreign_scope && complete;
             assert_eq!(
                 result.periods,
-                [if complete { 40.0 } else { 60.0 }, 0.0, 0.0]
+                [
+                    match (prior_wins, complete) {
+                        (true, _) => 40.0,
+                        (false, true) => 30.0,
+                        (false, false) => 60.0,
+                    },
+                    0.0,
+                    0.0
+                ]
             );
             assert_eq!(
                 result.missing_calendar_estimate,
                 [if complete { 0.0 } else { 30.0 }, 0.0, 0.0]
             );
-            assert_eq!(result.source_id, if complete { 0 } else { 1 });
+            assert_eq!(result.source_id, u16::from(!prior_wins));
         }
     }
 }
@@ -454,7 +469,7 @@ fn guessed_freight_divides_only_among_eligible_parallel_tracks() {
         assert_eq!((share.status, share.source_id), (2, 0));
     }
 
-    // 5. Unequal priors (usage=0 ineligible 20 vs usage=3 eligible 10) with partial domestic
+    // 5. Unequal priors (usage=0 ineligible 20 vs usage=3 eligible 10) with a neighbour's
     //    evidence on track 0 only: prior competition uses eligible track 1's 10, so 12 beats 10.
     let partial_12 = RowTraffic {
         freight: CategoryFlow {
@@ -467,8 +482,8 @@ fn guessed_freight_divides_only_among_eligible_parallel_tracks() {
     };
     let unequal_evidence = TrackEvidence {
         model: &model,
-        domestic: &[partial_12, RowTraffic::default()],
-        foreign: &empty,
+        domestic: &empty,
+        foreign: &[partial_12, RowTraffic::default()],
         priors: &[freight_prior(20.0), freight_prior(10.0)],
     };
     let won = track_share(
@@ -494,8 +509,8 @@ fn guessed_freight_divides_only_among_eligible_parallel_tracks() {
     };
     let fallback_evidence = TrackEvidence {
         model: &model,
-        domestic: &[partial_6, RowTraffic::default()],
-        foreign: &empty,
+        domestic: &empty,
+        foreign: &[partial_6, RowTraffic::default()],
         priors: &[freight_prior(20.0), freight_prior(10.0)],
     };
     let fallback = track_share(
@@ -575,6 +590,7 @@ fn expand_rows_propagates_high_speed_line_speed_into_parallel_freight_allocation
         &batch,
         &HashMap::new(),
         &HashMap::new(),
+        &Default::default(),
         square,
     )
     .unwrap();
@@ -593,6 +609,81 @@ fn expand_rows_propagates_high_speed_line_speed_into_parallel_freight_allocation
     assert_eq!(expanded[0].child.traffic.freight.periods, [0.0, 0.0, 0.0]);
     assert_eq!(expanded[1].child.traffic.freight.periods, [20.0, 0.0, 0.0]);
     assert_eq!(expanded[2].child.traffic.freight.periods, [0.0, 0.0, 0.0]);
+}
+
+/// A passenger route mapped on one track of a line runs on the line: the track 6 m beside the
+/// routed way takes its mark in `passenger_matching`, a piece of the same line far from it does not.
+#[test]
+fn a_passenger_route_on_one_track_marks_its_parallel_track() {
+    use crate::railways::encode::{MATCHING_PASSENGER_ROUTE, encode_children};
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::UInt8Type;
+    use arrow_array::{
+        ArrayRef, BooleanArray, Float32Array, Int16Array, Int32Array, Int64Array, RecordBatch,
+        StringArray, UInt8Array, UInt16Array,
+    };
+    use std::collections::{HashMap, HashSet};
+    use std::sync::Arc;
+
+    let grid = |lon, lat| crate::osm::geometry::lonlat_to_grid(lon, lat);
+    let ends = [
+        [grid(0.1, -0.1), grid(0.102, -0.1)],
+        [grid(0.1, -0.100055), grid(0.102, -0.100055)],
+        [grid(0.2, -0.2), grid(0.205, -0.2)],
+    ];
+    let coordinate = |end: usize, axis: usize| {
+        Arc::new(Int32Array::from_iter_values(ends.iter().map(|row| {
+            let (x, y) = row[end];
+            [x, y][axis]
+        }))) as ArrayRef
+    };
+    let u8s = || Arc::new(UInt8Array::from(vec![0; 3])) as ArrayRef;
+    let batch = RecordBatch::try_from_iter([
+        (
+            "osm_id",
+            Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef,
+        ),
+        ("segment_idx", Arc::new(Int16Array::from(vec![0; 3]))),
+        ("start_gx", coordinate(0, 0)),
+        ("start_gy", coordinate(0, 1)),
+        ("end_gx", coordinate(1, 0)),
+        ("end_gy", coordinate(1, 1)),
+        (
+            "length_m",
+            Arc::new(Float32Array::from(vec![220.0, 220.0, 550.0])),
+        ),
+        ("rail_type", u8s()),
+        ("usage", u8s()),
+        ("service", u8s()),
+        ("traffic_mode", u8s()),
+        ("maxspeed", Arc::new(UInt16Array::from(vec![160; 3]))),
+        ("highspeed", Arc::new(BooleanArray::from(vec![false; 3]))),
+        (
+            "country_iso",
+            Arc::new(UInt16Array::from(vec![u16::from_le_bytes(*b"DE"); 3])),
+        ),
+        ("ref", Arc::new(StringArray::from(vec!["4250"; 3]))),
+        ("name", Arc::new(StringArray::from(vec![""; 3]))),
+    ])
+    .unwrap();
+    let expanded = crate::railways::write::expand_rows(
+        &model_with_whole_line_sources(),
+        &batch,
+        &HashMap::new(),
+        &HashMap::new(),
+        &HashSet::from([1]),
+        crate::osm::geometry::Square { x: 256, y: 256 },
+    )
+    .unwrap();
+    let encoded = encode_children(&batch, &expanded).unwrap();
+    let marked: Vec<bool> = encoded
+        .column_by_name("passenger_matching")
+        .unwrap()
+        .as_primitive::<UInt8Type>()
+        .iter()
+        .map(|matching| matching.unwrap() & MATCHING_PASSENGER_ROUTE != 0)
+        .collect();
+    assert_eq!(marked, [true, true, false]);
 }
 
 /// When `split_parent` splits a curved high-speed piece at an evidence boundary, `write::expand_rows`
@@ -715,8 +806,15 @@ fn expand_rows_uses_split_curved_child_chords_for_line_speed() {
     };
     let intervals = HashMap::from([((4i64, 0i16), vec![cut_claim])]);
 
-    let expanded =
-        crate::railways::write::expand_rows(&model, &batch, &intervals, &pieces, square).unwrap();
+    let expanded = crate::railways::write::expand_rows(
+        &model,
+        &batch,
+        &intervals,
+        &pieces,
+        &Default::default(),
+        square,
+    )
+    .unwrap();
     // Row 3 split into 2 children -> 5 expanded rows total.
     assert_eq!(expanded.len(), 5);
     assert!(!expanded[0].takes_guessed_freight);
