@@ -57,8 +57,9 @@ fn tile_of_an_earlier_builder() -> Vec<u8> {
 
 /// A field's points come after everything its tile held, which reads as before: pieces, their
 /// attributes and displays, the deck. The square's other tiles are copied; a square without a file
-/// gets one for its field; a square without a field gets none; the tree read is never the one
-/// written; and a tree that already holds the field is refused, or the field would sound twice.
+/// gets one for its field; a square without a field gets none. The tree read is a complete one
+/// and never the one written, and a tree that already holds the field is refused, or the field
+/// would sound twice.
 #[test]
 fn a_fields_points_follow_what_its_tile_held_and_are_added_once() {
     let typical = ranges(json!([]));
@@ -86,6 +87,11 @@ fn a_fields_points_follow_what_its_tile_held_and_are_added_once() {
     }
 
     let squares = [with_base, without_base, silent];
+    let refused = build(&fields, &squares, (&base, &out)).unwrap_err();
+    assert!(refused.contains("not a complete release"), "{refused}");
+    assert!(!out.exists());
+    let manifest = br#"{"year":"2000","as_of":"2001-01-01"}"#;
+    tiles::mark_year_complete(&base, manifest, "a tree from before the fields").unwrap();
     assert!(build(&fields, &squares, (&base, &base.join("../base"))).is_err());
     assert_eq!(
         read_tile(&base, field_tile, Kind::Sources),
@@ -124,6 +130,7 @@ fn a_fields_points_follow_what_its_tile_held_and_are_added_once() {
     }
 
     let again = directory.path().join("again");
+    tiles::mark_year_complete(&out, manifest, "the tree with the fields").unwrap();
     let refused = build(&fields, &squares, (&out, &again)).unwrap_err();
     assert!(
         refused.contains("already holds pieces of the field"),

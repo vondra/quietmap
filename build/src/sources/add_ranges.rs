@@ -15,13 +15,15 @@ use tiles::Kind;
 use tiles::geo::TileId;
 use tiles::square::{SquareWriter, read_held};
 
-/// Writes under `out` the sources of every square of `squares` a field emits in, from `base`'s,
-/// which stays as it is. Returns the tiles that took a field's points and the squares written.
+/// Writes under `out` the sources of every square of `squares` a field emits in, from those of
+/// the complete year tree `base`, which stays as it is. Returns the tiles that took a field's points and the squares written.
 pub fn build(
     fields: &Fields,
     squares: &[Square],
     (base, out): (&Path, &Path),
 ) -> Result<(usize, usize), String> {
+    // A base that is no tree would be read as one without sources: the fields' points alone.
+    tiles::check_year_complete(base)?;
     if let (Ok(base), Ok(out)) = (base.canonicalize(), out.canonicalize())
         && base == out
     {
