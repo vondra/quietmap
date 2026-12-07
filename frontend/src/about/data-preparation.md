@@ -246,9 +246,12 @@ junctions and the place's yearly air temperature.
   table VM-4). Day, evening and night shares are measured in the United States, Japan, Germany, the
   Netherlands, Great Britain, Spain and Thailand, elsewhere taken from the region's median or a
   default.
-- **Electric cars and motorcycles.** Battery-electric cars, at their country's 2024 share
+- **Electric cars, trolleybuses and motorcycles.** Battery-electric cars, at their country's 2024
+  share
   ([<abbr title="International Energy Agency">IEA</abbr>](https://www.iea.org/data-and-statistics/data-tools/global-ev-data-explorer)),
-  make rolling noise only. Motorcycles run 3.8 dB louder than cars, 2.9 dB pulling away (ASJ
+  make rolling noise only, and on the 2024 map so do the trolleybuses among a street's buses: by
+  CNOSSOS-EU's coefficients a trolleybus at 50 km/h emits 4.6 dB less than a diesel two-axle bus and
+  4.0 dB less than an articulated one. Motorcycles run 3.8 dB louder than cars, 2.9 dB pulling away (ASJ
   RTN-Model 2018), at shares from counts and national fleets (WHO 2023).
 - **Speed.** An unsigned road takes its country's legal limit for its class, else 100 km/h on a
   motorway and 70 on a trunk road; on primary, secondary, tertiary and unclassified roads the
@@ -269,8 +272,10 @@ junctions and the place's yearly air temperature.
   most twice, for its two directions, however many of its variants are mapped. One line direction
   carries 30 buses a day where 100,000 trips a day begin or end within 2 km; a street's buses grow
   with the 0.67 power of its line directions and the 0.47 power of those trips up to 600,000, and
-  never fall below 12.5 % of that. A trolleybus line counts as 2.75 bus lines. Where the buildings
-  are not mapped, the trips' part is 0.43 outside built-up areas and 1.40 inside. A line that tags
+  never fall below 12.5 % of that. A trolleybus line counts as 2.75 bus lines (6 on the 2024 map,
+  whose timetables run 52 km of trolleybus rows); on the 2024 map the buses that weight runs are
+  trolleybuses, and a line that tags its interval counts as buses. Where the buildings are not
+  mapped, the trips' part is 0.43 outside built-up areas and 1.40 inside. A line that tags
   its interval runs its shortest one for 18 hours in each direction, a coach line 4 times a day.
   The law is fitted on the
   <abbr title="General Transit Feed Specification, the format of public timetables">GTFS</abbr>
