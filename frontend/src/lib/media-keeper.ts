@@ -14,7 +14,7 @@
 // server gives is kept with the take, through a reload.
 import { claimAnonymousTakes, deleteMedia, deviceId, listMedia, newMediaId, tookWithoutAccount, uploadMedia, type MediaItem, type Upload } from './media.ts'
 import { forgetPendingUpload, storePendingUpload, storedPendingUploads } from './pending-uploads.ts'
-import { jpegOf } from './photo.ts'
+import { photoOf } from './photo.ts'
 import { samePlace } from './place-rules.ts'
 import { standingDuringATake } from './record-here.ts'
 import type { Recorder, RecordingPhase, Take, startRecording } from './recorder.ts'
@@ -253,11 +253,11 @@ export function createMediaKeeper(start: typeof startRecording) {
     async addPhoto(file: File) {
       if (!shown.account || !shown.place) return
       const at = { account: shown.account, place: shown.place }
-      const photo = await jpegOf(file)
+      const photo = await photoOf(file)
       if (!photo) return show({ problem: 'This browser cannot read that photo. Try a JPEG.' })
       queueUpload(at, {
         kind: 'photo', takenAt: file.lastModified || Date.now(), body: photo.blob, durationS: null,
-        details: { userAgent: navigator.userAgent, width: photo.width, height: photo.height, file: { type: file.type, bytes: file.size } },
+        details: { userAgent: navigator.userAgent, width: photo.width, height: photo.height, asTaken: photo.asTaken, file: { type: file.type, bytes: file.size } },
       })
     },
 

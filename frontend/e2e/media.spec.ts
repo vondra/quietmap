@@ -7,8 +7,9 @@
 // carry no sound; one the server did not keep waits in the browser, through a reload, plays from the
 // page, and is sent again under the same id, by itself or at a tap, then listed, and a tap plays it from
 // the server; one whose line dropped goes on from where it stopped, after a reload too, and soon again
-// while parts get through. A photo is
-// drawn again as a JPEG at most 2048 pixels a side without the camera's EXIF and kept. Signed out, on an
+// while parts get through. A phone's
+// JPEG is kept as it was taken, its EXIF with it; another image, or one over 16 MB, is drawn again as a JPEG
+// at most 2048 pixels a side without metadata. Signed out, on an
 // iPhone's and a Pixel's screen, the place has the microphone and no camera, and a take goes without an
 // account, carrying nothing written, claimed once signed in on the phone, its refusals said plainly. On
 // a desktop without touch the place has no such buttons.
@@ -241,16 +242,15 @@ test("a person's no to the browser's prompt for the microphone is told at once, 
   expect(await page.evaluate(() => (window as unknown as { microphoneAsks: number }).microphoneAsks)).toBe(1)
 })
 
-test('a photo is drawn again as a JPEG without the EXIF that held its position, and kept at the place', async ({ page }) => {
+test("a phone's JPEG is kept at the place as it was taken, the EXIF that holds its position with it", async ({ page }) => {
   const { sent } = await signedInMap(page)
   const row = await openPoint(page)
   await row.getByTestId('photo-input').setInputFiles({ name: 'place.jpg', mimeType: 'image/jpeg', buffer: PHOTO })
   await expect(page.getByTestId('place-media').getByTestId('media-item')).toHaveCount(1)
   const [photo] = sent
   expect(photo.type).toBe('image/jpeg')
-  expect(photo.body.subarray(0, 2).toString('hex')).toBe('ffd8')
-  expect(photo.body.indexOf('Exif')).toBe(-1)
-  expect(photo.about.details).toMatchObject({ width: 16, height: 12 })
+  expect(photo.body.equals(PHOTO)).toBe(true)
+  expect(photo.about.details).toMatchObject({ width: 16, height: 12, asTaken: true })
 })
 
 test('a microphone that gives no sound, a Bluetooth headset\'s, ends the take with what to do, and nothing is sent', async ({ page }) => {
@@ -311,28 +311,55 @@ test('a take\'s time is its first sound\'s, not the tap before a minute of the p
   expect(sent[0].about.takenAt).toBeLessThanOrEqual(stopped - 900)
 })
 
-test('a 12-megapixel phone photo is sent at most 2048 pixels a side', async ({ page }) => {
+/** An image of `width` by `height` pixels as `type`, made in the page: shades that a JPEG keeps small. */
+const shadesImage = async (page: Page, type: string, width: number, height: number) => Buffer.from(await page.evaluate(async ({ type, width, height }) => {
+  const canvas = Object.assign(document.createElement('canvas'), { width, height })
+  const context = canvas.getContext('2d')!
+  const shades = context.createLinearGradient(0, 0, width, height)
+  shades.addColorStop(0, '#2f6b3a')
+  shades.addColorStop(1, '#a7c4e0')
+  context.fillStyle = shades
+  context.fillRect(0, 0, width, height)
+  const image = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), type, 0.9))
+  return Array.from(new Uint8Array(await image.arrayBuffer()))
+}, { type, width, height }))
+
+/** The size in pixels a JPEG's own frame header (SOF0) says: its width, then its height. */
+const frameOf = (jpeg: Buffer) => {
+  const frame = jpeg.indexOf(Buffer.from([0xff, 0xc0]))
+  return [jpeg.readUInt16BE(frame + 7), jpeg.readUInt16BE(frame + 5)]
+}
+
+test('a 12-megapixel phone photo goes whole, as it was taken', async ({ page }) => {
   const { sent } = await signedInMap(page)
   const row = await openPoint(page)
-  // A phone camera's 4032 by 3024 pixels, made in the page: shades that a JPEG keeps small.
-  const camera = Buffer.from(await page.evaluate(async () => {
-    const canvas = Object.assign(document.createElement('canvas'), { width: 4032, height: 3024 })
-    const context = canvas.getContext('2d')!
-    const shades = context.createLinearGradient(0, 0, 4032, 3024)
-    shades.addColorStop(0, '#2f6b3a')
-    shades.addColorStop(1, '#a7c4e0')
-    context.fillStyle = shades
-    context.fillRect(0, 0, 4032, 3024)
-    const jpeg = await new Promise<Blob>(resolve => canvas.toBlob(blob => resolve(blob!), 'image/jpeg', 0.9))
-    return Array.from(new Uint8Array(await jpeg.arrayBuffer()))
-  }))
+  // A phone camera's 4032 by 3024 pixels.
+  const camera = await shadesImage(page, 'image/jpeg', 4032, 3024)
   await row.getByTestId('photo-input').setInputFiles({ name: 'IMG_0001.jpg', mimeType: 'image/jpeg', buffer: camera })
   await expect(page.getByTestId('place-media').getByTestId('media-item')).toHaveCount(1)
   const [photo] = sent
-  // The JPEG's own frame header (SOF0): its height, then its width.
-  const frame = photo.body.indexOf(Buffer.from([0xff, 0xc0]))
-  expect([photo.body.readUInt16BE(frame + 7), photo.body.readUInt16BE(frame + 5)]).toEqual([2048, 1536])
-  expect(photo.about.details).toMatchObject({ width: 2048, height: 1536, file: { bytes: camera.length } })
+  expect(photo.body.equals(camera)).toBe(true)
+  expect(photo.about.details).toMatchObject({ width: 4032, height: 3024, asTaken: true, file: { bytes: camera.length } })
+})
+
+test('a photo that is no JPEG, or one over 16 MB, is drawn again at most 2048 pixels a side without metadata', async ({ page }) => {
+  const { sent } = await signedInMap(page)
+  const row = await openPoint(page)
+  // A wide screenshot, and the photo with its EXIF followed by 17 MB of a maker's data: past the most a
+  // photo goes as taken.
+  const screenshot = await shadesImage(page, 'image/png', 3000, 300)
+  const large = Buffer.concat([PHOTO, Buffer.alloc(17 * 1024 ** 2)])
+  for (const [name, mimeType, buffer] of [['screen.png', 'image/png', screenshot], ['IMG_0002.jpg', 'image/jpeg', large]] as const) {
+    await row.getByTestId('photo-input').setInputFiles({ name, mimeType, buffer })
+  }
+  await expect(page.getByTestId('place-media').getByTestId('media-item')).toHaveCount(2)
+  for (const [file, size] of [[screenshot, [2048, 205]], [large, [16, 12]]] as const) {
+    const photo = sent.find(photo => (photo.about.details.file as { bytes: number }).bytes === file.length)!
+    expect(photo.type).toBe('image/jpeg')
+    expect(frameOf(photo.body)).toEqual(size)
+    expect(photo.body.indexOf('Exif')).toBe(-1)
+    expect(photo.about.details).toMatchObject({ width: size[0], height: size[1], asTaken: false, file: { bytes: file.length } })
+  }
 })
 
 for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) test.describe(`${name}, signed out`, () => {

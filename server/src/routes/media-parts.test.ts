@@ -50,7 +50,7 @@ test('a recording sent in parts is kept as one sent whole, and goes on from wher
   assert.deepEqual((await sendPart(owner, 1, recording, 10_000, recording.length)).json(), kept.json())
 })
 
-test("a take travels as the page's FLAC and is kept as its WAV to the bit, with or without an account; a photo in parts without its EXIF", async (t) => {
+test("a take travels as the page's FLAC and is kept as its WAV to the bit, with or without an account; a photo in parts as it came", async (t) => {
   const { app, store, signIn, sendInParts, anonymous } = await server(t)
   const owner = signIn('owner@example.org')
   const { flac, wav: recording } = await flacAndWav(noise(48_000 * 3 + 5, 40))
@@ -66,7 +66,7 @@ test("a take travels as the page's FLAC and is kept as its WAV to the bit, with 
 
   const photo = await sendInParts(owner, 3, PHOTO, 5_000, { 'content-type': 'image/jpeg' })
   assert.deepEqual([photo.statusCode, photo.json().kind], [200, 'photo'])
-  assert.equal((await app.inject({ url: `/api/media/${id(3)}`, headers: { cookie: owner.cookie } })).rawPayload.indexOf('Exif'), -1)
+  assert.deepEqual((await app.inject({ url: `/api/media/${id(3)}`, headers: { cookie: owner.cookie } })).rawPayload, PHOTO)
 })
 
 test("a FLAC that is not the page's, holds more than it said or lasts too long without an account is refused, and its upload ended", async (t) => {

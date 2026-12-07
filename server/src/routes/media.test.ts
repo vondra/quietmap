@@ -3,7 +3,7 @@
 // file; a retry of the same bytes answered with the item kept, other bytes under its id refused;
 // another account's items out of reach; an upload refused before its body is read when signed out,
 // from another site or for another account; a wrong body, type, point, time or id refused, a
-// half-minute recording at 48 kHz taken; a photo kept without its EXIF; an account's 200 items and
+// half-minute recording at 48 kHz taken; a photo kept as it came, its EXIF with it; an account's 200 items and
 // the disk's free space; everything deleted with the account. A take without an account kept with no
 // owner, its file where it was written, shown to nobody, and owned by an account signed in on its
 // device, one take under its id whichever way it came; refused unless the page's WAV of at most ten
@@ -130,7 +130,7 @@ test('a wrong body, type, point, time, details or id is refused', async (t) => {
   assert.equal((await upload(owner, 1, wav(30, 0.25, 48_000))).statusCode, 200)
 })
 
-test('a photo is kept without its EXIF, a longitude from a repeated world wrapped', async (t) => {
+test('a photo is kept as it came, its EXIF with it, a longitude from a repeated world wrapped', async (t) => {
   const { app, signIn, upload } = await server(t)
   const owner = signIn('owner@example.org')
   const saved = await upload(owner, 2, PHOTO, 'image/jpeg', about({ lng: PLACE.lng + 360 }))
@@ -139,8 +139,7 @@ test('a photo is kept without its EXIF, a longitude from a repeated world wrappe
   assert.equal(saved.json().durationS, null)
   const read = await app.inject({ url: `/api/media/${id(2)}`, headers: { cookie: owner.cookie } })
   assert.equal(read.headers['content-type'], 'image/jpeg')
-  for (const gone of ['Exif', 'PhoneMaker', 'a comment']) assert.equal(read.rawPayload.indexOf(gone), -1, gone)
-  assert.equal(read.rawPayload.subarray(-2).toString('hex'), 'ffd9')
+  assert.deepEqual(read.rawPayload, PHOTO)
   // A type with a parameter is its type.
   assert.equal((await upload(owner, 3, PHOTO, 'image/jpeg; name=photo.jpg')).json().kind, 'photo')
 })

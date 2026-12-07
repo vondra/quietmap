@@ -1,7 +1,8 @@
 // What an upload is, read from its bytes: a recording must be the WAV the map keeps
 // (frontend/src/lib/wav.ts: 16-bit PCM, one channel, 8 to 96 kHz, its header's sizes true, at most
 // its most samples), which a take that travelled as the recorder's FLAC is rebuilt to (./flac.ts); a
-// photo a JPEG, kept without its metadata; anything else is refused.
+// photo a whole JPEG, kept as it came, the camera's metadata with it (frontend/src/lib/photo.ts); anything
+// else is refused.
 import type { MediaItem } from '../../../frontend/src/lib/media.ts'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 
@@ -36,24 +37,14 @@ export function soundOf(file: Buffer): { durationS: number } | string {
   return { durationS: dataBytes / 2 / sampleRate }
 }
 
-/** A segment the photo keeps: the image's own (tables, frame, scans) and, of the application
- *  segments, JFIF (APP0), the colour profile (APP2 ICC_PROFILE) and Adobe's colour transform
- *  (APP14). EXIF and XMP (APP1: the camera, the time, the position), IPTC (APP13), the rest and
- *  comments go. */
-function kept(marker: number, segment: Buffer): boolean {
-  if (marker === 0xfe) return false
-  if (marker < 0xe0 || marker > 0xef) return true
-  return marker === 0xe0 || marker === 0xee || (marker === 0xe2 && ascii(segment, 4, 12) === 'ICC_PROFILE\0')
-}
-
 /** A frame header (SOF0-15), which says the image's size and coding; 0xC4, 0xC8 and 0xCC are tables. */
 const isFrame = (marker: number) => marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc
 
-/** A JPEG without its metadata, nor anything after its end, or what is wrong with it. */
+/** The JPEG `file` as it came, its metadata and anything after its image (a phone's second image, a
+ *  maker's trailer) with it, once its segments, a frame and a scan lead to its end; or what is wrong. */
 export function photoOf(file: Buffer): Buffer | string {
   const wrong = 'a photo must be a JPEG'
   if (file.length < 4 || file[0] !== 0xff || file[1] !== 0xd8) return wrong
-  const parts = [file.subarray(0, 2)]
   let framed = false
   let scanned = false
   for (let at = 2; at + 2 <= file.length;) {
@@ -63,7 +54,7 @@ export function photoOf(file: Buffer): Buffer | string {
       at++
       continue
     }
-    if (marker === 0xd9) return scanned ? Buffer.concat([...parts, file.subarray(at, at + 2)]) : wrong
+    if (marker === 0xd9) return scanned ? file : wrong
     // The markers without a length belong inside a scan's coded data only.
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8) || at + 4 > file.length) return wrong
     let end = at + 2 + file.readUInt16BE(at + 2)
@@ -75,14 +66,13 @@ export function photoOf(file: Buffer): Buffer | string {
       while (end + 1 < file.length && !(file[end] === 0xff && file[end + 1] !== 0 && (file[end + 1] < 0xd0 || file[end + 1] > 0xd7))) end++
       scanned = true
     }
-    if (kept(marker, file.subarray(at, end))) parts.push(file.subarray(at, end))
     at = end
   }
   return wrong
 }
 
 /** What the map keeps of a WAV or a JPEG's whole `body`, of the type `mime`: a recording with its
- *  length (s), a photo without its metadata; or what is wrong with it. */
+ *  length (s), a photo as it came; or what is wrong with it. */
 export function keptOf(mime: string, body: Buffer): { kind: MediaKind, file: Buffer, durationS: number | null } | string {
   if (mime === MEDIA_KINDS.photo.mime) {
     const file = photoOf(body)

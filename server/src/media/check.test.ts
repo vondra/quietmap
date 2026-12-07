@@ -1,6 +1,6 @@
 // What an upload is: the recorder's WAV taken with its length; a stereo, float or 8-bit WAV, one
-// whose header lies about its size, or anything else refused; a JPEG kept without its EXIF (the
-// position in it), comments or what follows its end, every other segment as it was; no other image.
+// whose header lies about its size, or anything else refused; a whole JPEG kept as it came, its EXIF
+// (the position in it), comments and what follows its image with it; no other image.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
@@ -32,13 +32,10 @@ test("the recorder's WAV is taken with its length; any other WAV is refused", ()
 // with the maker and a GPS position (51°30'26" N, 0°7'39" W), a comment.
 const PHOTO = readFileSync(new URL('./photo-with-gps.jpg', import.meta.url))
 
-test('a JPEG is kept without its EXIF, comments and trailer, the image itself byte for byte', () => {
-  const tables = PHOTO.indexOf(Buffer.from([0xff, 0xdb]))
-  const kept = photoOf(Buffer.concat([PHOTO, Buffer.from('SEFH a phone maker trailer')]))
-  assert.ok(Buffer.isBuffer(kept))
-  // SOI and JFIF, then everything from the first quantization table to the end of the image.
-  assert.deepEqual(kept, Buffer.concat([PHOTO.subarray(0, 20), PHOTO.subarray(tables)]))
-  for (const gone of ['Exif', 'PhoneMaker', 'a comment', 'SEFH']) assert.equal(kept.indexOf(gone), -1, gone)
+test('a JPEG is kept as it came: its EXIF, comments and what follows its image, byte for byte', () => {
+  const taken = Buffer.concat([PHOTO, Buffer.from('SEFH a phone maker trailer')])
+  assert.deepEqual(photoOf(taken), taken)
+  for (const kept of ['Exif', 'PhoneMaker', 'a comment', 'SEFH']) assert.notEqual(taken.indexOf(kept), -1, kept)
 })
 
 test('anything but a whole JPEG is refused', () => {
