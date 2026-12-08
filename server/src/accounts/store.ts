@@ -65,6 +65,12 @@ export const UPLOAD_NOT_CONTINUED_MS = DAY_MS
 /** Uploads stop while the disk keeping them has less free: the heatmap and the builds share it. */
 const DISK_FREE_MIN_BYTES = 100 * 1024 ** 3
 
+/** The bytes free to this process on the disk holding `directory`. */
+function freeBytesOnDisk(directory: string): number {
+  const disk = statfsSync(directory)
+  return disk.bavail * disk.bsize
+}
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS login_links (token_sha256 TEXT PRIMARY KEY, email TEXT NOT NULL,
@@ -171,14 +177,17 @@ export class AccountStore {
   readonly #anonymous: string
   readonly #uploads: string
   readonly #diskFreeMinBytes: number
+  readonly #freeBytesOf: (directory: string) => number
   readonly #anonymousKeptBytesMax: number
   readonly #codeKey: Buffer
   #swept = 0
 
-  constructor(path: string, { diskFreeMinBytes = DISK_FREE_MIN_BYTES, anonymousKeptBytesMax = ANONYMOUS_KEPT_BYTES_MAX } = {}) {
+  /** `freeBytesOf` reads a disk's free bytes (a test fixes it: the disk it shares changes meanwhile). */
+  constructor(path: string, { diskFreeMinBytes = DISK_FREE_MIN_BYTES, anonymousKeptBytesMax = ANONYMOUS_KEPT_BYTES_MAX, freeBytesOf = freeBytesOnDisk } = {}) {
     this.#media = `${path}-media`
     this.#anonymous = `${path}-anonymous`
     this.#diskFreeMinBytes = diskFreeMinBytes
+    this.#freeBytesOf = freeBytesOf
     this.#anonymousKeptBytesMax = anonymousKeptBytesMax
     mkdirSync(this.#media, { recursive: true, mode: 0o700 })
     mkdirSync(this.#anonymous, { recursive: true, mode: 0o700 })
@@ -517,9 +526,8 @@ export class AccountStore {
   /** The disk's room for `bytes` more above its floor, beside the body and the kept bytes of every
    *  upload begun but `exceptUpload`, which come by and by: what is free is theirs first. */
   #diskHasRoom(directory: string, bytes: number, exceptUpload = ''): boolean {
-    const disk = statfsSync(directory)
     const held = this.#db.prepare('SELECT coalesce(sum(body_bytes + kept_bytes), 0) AS bytes FROM uploads WHERE id != ?').get(exceptUpload) as { bytes: number }
-    return disk.bavail * disk.bsize - held.bytes - bytes >= this.#diskFreeMinBytes
+    return this.#freeBytesOf(directory) - held.bytes - bytes >= this.#diskFreeMinBytes
   }
 
   /** Keeps `file`, already checked, as the account's item, with `details` (JSON): the item kept under

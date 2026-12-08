@@ -9,10 +9,9 @@
 // time; one id one upload of one owner and one length; an upload no part of which came for a day
 // dropped, an account's deleted with it.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, statfsSync, utimesSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, utimesSync } from 'node:fs'
 import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -20,7 +19,7 @@ import test from 'node:test'
 import { UPLOAD_PART_BYTES_MAX } from '../../../frontend/src/lib/upload-in-parts.ts'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 import { ANONYMOUS_TAKES_A_DEVICE_A_DAY, MEDIA_ITEMS_MAX, UPLOAD_NOT_CONTINUED_MS } from '../accounts/store.ts'
-import { DEVICE, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, flacAndWav, id, noise, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
+import { DEVICE, DISK_FREE_BYTES, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, flacAndWav, id, noise, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 
 const device = (name = DEVICE) => ({ origin: ORIGIN, 'x-quietmap-device': name })
 
@@ -174,14 +173,13 @@ test("an upload in parts holds its room from its first part: an account's items,
   // The disk has room for the body and what is kept of it at once, or the upload does not begin: here
   // a floor a WAV and a half under what is free.
   const long = wav(400, 0.25, 48_000)
-  const disk = statfsSync(tmpdir())
-  const low = await server(t, { diskFreeMinBytes: disk.bavail * disk.bsize - 1.5 * long.length })
+  const low = await server(t, { diskFreeMinBytes: DISK_FREE_BYTES - 1.5 * long.length })
   assert.equal((await low.sendPart(low.signIn('owner@example.org'), 1, long, 0, 0)).statusCode, 507)
   assert.equal((await low.sendPart(device(), 2, long, 0, 0)).statusCode, 507)
   assert.equal((await low.sendPart(device(), 3, recording, 0, 0)).statusCode, 204)
-  // What is free is first the uploads' begun, whose bytes come by and by: a floor three WAVs under it
-  // has room for one upload's body and WAV, not for a second's too.
-  const held = await server(t, { diskFreeMinBytes: disk.bavail * disk.bsize - 3 * long.length })
+  // What is free is first the uploads' begun, whose bytes come by and by: a floor two WAVs and a half
+  // under it has room for one upload's body and WAV, not for a second's, nor for a WAV sent whole.
+  const held = await server(t, { diskFreeMinBytes: DISK_FREE_BYTES - 2.5 * long.length })
   assert.equal((await held.sendPart(device(), 1, long, 0, 0)).statusCode, 204)
   assert.equal((await held.sendPart(held.signIn('owner@example.org'), 2, long, 0, 0)).statusCode, 507)
   assert.equal((await held.sendAnonymous(3, long, { device: id(9) })).statusCode, 507)

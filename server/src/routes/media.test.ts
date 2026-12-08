@@ -12,7 +12,7 @@
 // claim does not shrink; a claim's checks before any body; a take nobody claims kept, a ceiling, and
 // files without rows swept.
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, statfsSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
@@ -23,7 +23,7 @@ import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 import { ANONYMOUS_BYTES_A_DAY, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
-import { DEVICE, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, id, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
+import { DEVICE, DISK_FREE_BYTES, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, freeBytesOfTestDisk, id, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 
 test('a recording uploaded under its id is listed at its place, read whole and in ranges, and deleted with its file', async (t) => {
   const { app, signIn, upload, media } = await server(t)
@@ -365,9 +365,9 @@ test("a take's room on the disk is judged once, before its file is written", asy
   const recording = wav(400, 0.25, 48_000)
   const directory = await mkdtemp(join(tmpdir(), 'qm-media-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  const disk = statfsSync(directory)
   // Room for the take once, not twice: a floor half a take under what is free.
-  const store = new AccountStore(join(directory, 'accounts.sqlite'), { diskFreeMinBytes: disk.bavail * disk.bsize - 1.5 * recording.length })
+  const store = new AccountStore(join(directory, 'accounts.sqlite'),
+    { diskFreeMinBytes: DISK_FREE_BYTES - 1.5 * recording.length, freeBytesOf: freeBytesOfTestDisk(directory) })
   t.after(() => store.close())
   const take = store.addAnonymousTake(DEVICE, { id: id(1), ...PLACE, takenAt: TAKEN_AT, durationS: 400 }, recording, Date.now())
   assert.equal(typeof take, 'object', String(take))

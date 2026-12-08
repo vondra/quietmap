@@ -1,6 +1,6 @@
 // The media routes on a fresh SQLite file and media directory for their tests, with a signed-in
 // visitor's and a page without an account's requests, whole and in parts.
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,12 +44,23 @@ export const about = (fields: object = {}) =>
 export const pointAndTime = (fields: object = {}) => encodeURIComponent(JSON.stringify({ ...PLACE, takenAt: TAKEN_AT, ...fields }))
 export const DEVICE = 'd'.repeat(32)
 
-/** The routes on a fresh database, the disk deemed to have room unless `diskFreeMinBytes` says, each
- *  client's requests limited as the map's when `limited`. */
+/** The free bytes of a test's own disk before it writes: the disk the tests share changes meanwhile. */
+export const DISK_FREE_BYTES = 1024 ** 4
+
+/** A disk of the test's own for the store's free bytes: `DISK_FREE_BYTES` less what the test wrote under
+ *  `directory`, so that a file written before its room is judged still counts. */
+export function freeBytesOfTestDisk(directory: string): () => number {
+  return () => DISK_FREE_BYTES - readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .reduce((bytes, entry) => bytes + statSync(join(entry.parentPath, entry.name)).size, 0)
+}
+
+/** The routes on a fresh database, the disk deemed to have room unless `diskFreeMinBytes` says (against
+ *  the test's own disk), each client's requests limited as the map's when `limited`. */
 export async function server(t: test.TestContext, { diskFreeMinBytes = 0, limited = false, anonymousKeptBytesMax = undefined as number | undefined } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'qm-media-'))
   const database = join(directory, 'accounts.sqlite')
-  const store = new AccountStore(database, { diskFreeMinBytes, anonymousKeptBytesMax })
+  const store = new AccountStore(database, { diskFreeMinBytes, anonymousKeptBytesMax, freeBytesOf: freeBytesOfTestDisk(directory) })
   const app = Fastify()
   await app.register(compress)
   if (limited) await app.register(rateLimit, { global: false })
