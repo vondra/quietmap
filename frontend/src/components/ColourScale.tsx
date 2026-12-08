@@ -35,15 +35,16 @@ export default function ColourScale({ metric }: { metric: Metric }) {
   const gradient = `linear-gradient(to right, ${stops.map((stop, at) => `${cssColour(stop.rgb)} ${(at + 0.5) / stops.length * 100}%`).join(', ')})`
   return createPortal(
     <a href={`/about/the-noise-map#${SECTION[metric]}`} title={COLOURS_HOLD} data-testid="colour-scale"
-      className="flex h-6 overflow-hidden rounded text-xs leading-6 shadow-[0_0_0_2px_rgba(0,0,0,.1)]">
+      className="flex h-6 max-w-[calc(100vw-20px)] overflow-hidden rounded text-xs leading-6 shadow-[0_0_0_2px_rgba(0,0,0,.1)]">
       <span className="sr-only">
         {`Colour scale in ${UNIT[metric]}: ${first.name} (quiet) under ${first.level}, ${stops.slice(1).map(stop => `${stop.name} ${stop.level}`).join(', ')} and more`}
       </span>
-      <span aria-hidden className={`px-1.5 font-medium ${textOn(first.rgb)}`} style={{ background: cssColour(first.rgb) }}>quiet</span>
-      <span aria-hidden className="flex font-semibold tabular-nums" style={{ backgroundImage: gradient }}>
-        {stops.map(stop => <span key={stop.level} className={`w-6 text-center ${textOn(stop.rgb)}`}>{stop.level}</span>)}
+      {/* On a screen narrower than the strip (a phone's text enlarged) the levels' cells give way. */}
+      <span aria-hidden className={`shrink-0 px-1.5 font-medium ${textOn(first.rgb)}`} style={{ background: cssColour(first.rgb) }}>quiet</span>
+      <span aria-hidden className="flex min-w-0 font-semibold tabular-nums" style={{ backgroundImage: gradient }}>
+        {stops.map(stop => <span key={stop.level} className={`w-6 min-w-0 shrink text-center ${textOn(stop.rgb)}`}>{stop.level}</span>)}
       </span>
-      <span aria-hidden className={`px-1.5 font-medium ${textOn(last.rgb)}`} style={{ background: cssColour(last.rgb) }}>{UNIT[metric]}</span>
+      <span aria-hidden className={`shrink-0 px-1.5 font-medium ${textOn(last.rgb)}`} style={{ background: cssColour(last.rgb) }}>{UNIT[metric]}</span>
     </a>,
     element,
   )

@@ -7,7 +7,8 @@ intro: What the colours mean, and how close the painted map comes to the popup.
 
 The colours show how loud each place sounds, as the popup there would answer. Kenwood's lawn on
 Hampstead Heath in London is yellow; Soho Square is red. For the exact answer at a
-place and what makes it, open the popup there.
+place and what makes it, open the popup there. They hold the noise of roads, railways, aircraft,
+industry, buildings and ships; music, events, building sites and deliveries are not on the map.
 
 ## Colours
 

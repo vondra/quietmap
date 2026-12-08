@@ -196,7 +196,8 @@ export default function MapView({
       <NavigationControl position="bottom-left" showCompass={false} />
       <MapCredits folds={bm === 'standard'} />
       <AboutControl />
-      <ColourScale metric={metric} />
+      {/* The scale names the heatmap's colours: none without a heatmap. */}
+      {heatmapSource && <ColourScale metric={metric} />}
       {/* Precise location is user-triggered (Google pattern): the initial view
           only approximates from browser language (utils/initial-view.ts); GPS
           fires on this button's click, when the permission prompt is expected. */}

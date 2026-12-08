@@ -88,10 +88,31 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     await expect(page.getByTestId('detail-popup').filter({ visible: true })).toBeVisible()
     await expectScale(page, 'lden')
     await expectClear(page)
-    await page.screenshot({ path: test.info().outputPath('scale-with-place.png') })
 
     await page.getByTestId('colour-scale').click()
     await expect(page).toHaveURL(/\/about\/the-noise-map#lden$/)
     await expect(page.getByRole('heading', { name: 'Lden', exact: true })).toBeInViewport()
+  })
+})
+
+test.describe('a phone held across', () => {
+  test.use({ ...PHONE, viewport: { width: 667, height: 280 } })
+
+  test('the layers\' sheet never lifts the scale into the search field', async ({ page }) => {
+    await installHermeticMap(page, POINT)
+    await page.goto(mapUrl(POINT))
+    await page.getByRole('button', { name: 'Toggle layers panel', exact: true }).filter({ visible: true }).click()
+    await expect(page.getByTestId('layers-scroll')).toBeVisible()
+    const scale = (await page.getByTestId('colour-scale').boundingBox())!
+    const search = (await page.locator('.map-top-bar').boundingBox())!
+    expect(scale.y, `the scale ${JSON.stringify(scale)} under the search ${JSON.stringify(search)}`)
+      .toBeGreaterThanOrEqual(search.y + search.height)
+  })
+
+  test('without a noise layer on, the map shows no scale', async ({ page }) => {
+    await installHermeticMap(page, POINT)
+    await page.goto(mapUrl(POINT, ''))
+    await expect(page.locator('.maplibregl-canvas')).toBeVisible()
+    await expect(page.getByTestId('colour-scale')).toHaveCount(0)
   })
 })

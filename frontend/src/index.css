@@ -141,11 +141,12 @@ html, body {
     color: #404040 !important;
   }
   /* The colour scale at the left, the row's 10 px gap over the control row (16 px from the bottom, 44 px
-     high) or over an open sheet, and over the credit either way. */
+     high) or over an open sheet, and over the credit either way; never up into the search field (12 to
+     56 px from the top, the scale 24 px high): on a short screen a tall sheet covers it instead. */
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl.colour-scale {
     position: fixed;
     left: 10px;
-    bottom: calc(max(16px + 44px, var(--sheet-height, 0px)) + var(--map-footer-height) + 10px);
+    bottom: min(calc(max(16px + 44px, var(--sheet-height, 0px)) + var(--map-footer-height) + 10px), calc(100dvh - 88px));
   }
 }
 
