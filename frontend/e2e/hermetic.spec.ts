@@ -4,6 +4,7 @@
 import { expect, test } from '@playwright/test'
 import { combineLayerCells } from '../src/lib/hm3-combine'
 import { HM3_BYTE_SONE } from '../src/lib/hm3-decoder'
+import { MAP_MAX_ZOOM } from '../src/utils/basemaps'
 import { fmtSone } from '../src/utils/formatters'
 import { computedPiece, FIXTURE_FLIGHTS, pieceRun, popupUpdate, roadContributor, withAircraft } from './answers'
 import {
@@ -492,7 +493,7 @@ test.describe('animated', () => {
 
   test('desktop: a named place of the history flies in to the search\'s zoom and opens at the point it was named at', async ({ page }) => {
     await installHermeticMap(page, POINT)
-    await page.goto(mapUrl(POINT, 'road', 17))
+    await page.goto(mapUrl(POINT, 'road', 16))
     const { x, y } = await canvasCenter(page)
     // Its entry first opened 15 m east, its name given at the house; then the map far out (owner
     // 2026-10-30: the history reopened it 20 m across the street, and at the zoom far out).
@@ -512,11 +513,11 @@ test.describe('animated', () => {
     await expect.poll(() => popupRequests(page)).toEqual([house])
     await expect(page).toHaveURL(url => Number(new URLSearchParams(url.hash.slice(1)).get('z')) === 14)
     // From a link past the map's last zoom, it flies to that last zoom, and opens.
-    await page.goto(`/?e2e=close${mapUrl({ ...POINT, lat: POINT.lat + 0.1 }, 'road', 17).slice(1)}`)
+    await page.goto(`/?e2e=close${mapUrl({ ...POINT, lat: POINT.lat + 0.1 }, 'road', MAP_MAX_ZOOM + 1).slice(1)}`)
     await page.getByRole('combobox').click()
     await page.getByRole('option').getByRole('button', { name: /^Before the house/ }).click()
     await expect.poll(() => popupRequests(page)).toEqual([house])
-    await expect(page).toHaveURL(url => Number(new URLSearchParams(url.hash.slice(1)).get('z')) === 16)
+    await expect(page).toHaveURL(url => Number(new URLSearchParams(url.hash.slice(1)).get('z')) === MAP_MAX_ZOOM)
   })
 })
 

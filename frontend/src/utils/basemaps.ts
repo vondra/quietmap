@@ -1,9 +1,13 @@
-// The three basemaps (standard, terrain, satellite) and their MapLibre styles.
+// The three basemaps (standard, terrain, satellite), their MapLibre styles and the map's deepest zoom.
 import { LIGHT, layers, type Flavor } from '@protomaps/basemaps'
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from 'maplibre-gl'
 
 export type BasemapId = 'standard' | 'terrain' | 'satellite'
 export const DEFAULT_BASEMAP: BasemapId = 'standard'
+
+/** The deepest zoom the map and its links open: the standard map labels house numbers from 18, and
+ *  Esri's imagery, asked a level deeper than the map's zoom, has its last real tiles at 19. */
+export const MAP_MAX_ZOOM = 18
 
 export interface BasemapDef {
   id: BasemapId
@@ -83,6 +87,8 @@ const TERRAIN: SourceSpecification = {
     'https://c.tile.opentopomap.org/{z}/{x}/{y}.png',
   ],
   tileSize: 256,
+  // Its zoom 18 is an image reading "max zoom layer = 17" (8 December 2026); the map enlarges 17's.
+  maxzoom: 17,
   attribution: `${OSM_CREDIT}, SRTM | Map style: &copy; <a href="https://opentopomap.org/">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>)`,
 }
 
@@ -92,6 +98,8 @@ const ESRI_IMAGERY: SourceSpecification = {
     'https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
   ],
   tileSize: 256,
+  // Its zoom 19 is real in cities, its 20 a grey "Map data not yet available" (8 December 2026).
+  maxzoom: 19,
   // The service's own credit (its `copyrightText`, October 2026), after the "Powered by Esri" Esri asks for.
   attribution: 'Powered by <a href="https://www.esri.com/">Esri</a> | Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community',
 }

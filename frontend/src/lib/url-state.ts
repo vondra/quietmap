@@ -1,5 +1,5 @@
 // Public map state encoded in the address; account data and time-limited offers never enter it.
-import { DEFAULT_BASEMAP, type BasemapId } from '../utils/basemaps'
+import { DEFAULT_BASEMAP, MAP_MAX_ZOOM, type BasemapId } from '../utils/basemaps'
 export { samePoint as sameDetailPosition } from './coordinates'
 import { resolveInitialView } from '../utils/initial-view'
 import { HEATMAP_LAYERS } from './tile-urls'
@@ -114,7 +114,7 @@ export function parseHash(hash = window.location.hash): UrlState {
   return {
     lat: number(p.get('lat'), view.lat, -85.051129, 85.051129),
     lng: number(p.get('lng'), view.lng, -100000, 100000),
-    zoom: Math.max(0, Math.min(16, number(p.get('z'), view.zoom, -Infinity, Infinity))),
+    zoom: Math.max(0, Math.min(MAP_MAX_ZOOM, number(p.get('z'), view.zoom, -Infinity, Infinity))),
     bearing: number(p.get('b'), 0, -180, 180), pitch: number(p.get('p'), 0, 0, 60),
     padding: { top: number(padding[0], 0, 0, 1), right: number(padding[1], 0, 0, 1), bottom: number(padding[2], 0, 0, 1), left: number(padding[3], 0, 0, 1) },
     metric, quietClusters: p.get('qc') === '1', surroundings: p.get('sur') === '1',

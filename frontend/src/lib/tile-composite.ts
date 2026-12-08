@@ -12,7 +12,7 @@ import { lngLatToTileFloat, tileXToLng, tileYToLat } from './tile-math'
 import { buildKey, tileUrl, type TileBuilds } from './tile-urls'
 
 // One base tile of margin around the viewport so a small pan at deep zoom stays
-// covered without an immediate rebuild (a base tile is magnified 2-8x here).
+// covered without an immediate rebuild (a base tile is magnified twice and more here).
 const COMPOSITE_MARGIN = 1
 // Safety cap — never stitch a pathologically large composite (only trips if the
 // over-zoom threshold is lowered toward normal zoom).

@@ -22,7 +22,7 @@ import type { Stay, StaySearch } from '../lib/stays'
 import type { DataLayerId } from '../lib/data-layers'
 import MapStateSync from './MapStateSync'
 import PublicOverlayOrder from './PublicOverlayOrder'
-import { DEFAULT_BASEMAP, basemapStyle, type BasemapId } from '../utils/basemaps'
+import { DEFAULT_BASEMAP, MAP_MAX_ZOOM, basemapStyle, type BasemapId } from '../utils/basemaps'
 import { QUIET_THRESHOLD_DEFAULT } from '../lib/url-state'
 import type { SelectedLocation } from './FlyToLocation'
 import { pixelPadding, type MapCamera } from '../lib/url-state'
@@ -183,7 +183,7 @@ export default function MapView({
         console.error(event.error)
       }}
       fadeDuration={0}
-      maxZoom={16}
+      maxZoom={MAP_MAX_ZOOM}
       attributionControl={false}
       // Defaults (deceleration 2500, maxSpeed 1400) give ~1.25 s inertia on a medium
       // flick — too sluggish. 4000 / 1100 lands around ~780 ms, between the default
