@@ -1,6 +1,7 @@
 /** Streams one click's answer from `/api/popup`: every line replaces the previous answer. */
 import type { PopupError, PopupUpdate } from '../types/noise.ts'
 import { MAP_YEAR } from './map-year.ts'
+import type { DetailPosition } from './url-state.ts'
 
 export interface PopupStreamCallbacks {
   /** Each streamed update, the whole answer so far; `partial` stays true until the last one. */
@@ -32,17 +33,19 @@ function isPopupError(line: PopupUpdate | PopupError): line is PopupError {
  * Requests the answer at `position` and reports every streamed line. The stream must end with a
  * final (non-partial) update; an error line, a broken connection or a stream that stops early is
  * an error, never a quieter answer. Aborting `signal` (a new click, closing the popup) ends the
- * request silently, and the server stops the computation. `source`, an opened row's parts, adds
- * their pieces and how they arrive to the final update; `piece`, the index of one of them in the
- * loudest-first list, that piece with every ray's own profile.
+ * request silently, and the server stops the computation. An address (a house-number result) opens
+ * the building beside it. `source`, an opened row's parts, adds their pieces and how they arrive to
+ * the final update; `piece`, the index of one of them in the loudest-first list, that piece with
+ * every ray's own profile.
  */
 export async function streamPopup(
-  position: { lat: number; lng: number },
+  position: DetailPosition,
   signal: AbortSignal,
   callbacks: PopupStreamCallbacks,
   { source, piece }: { source?: string[]; piece?: number } = {},
 ): Promise<void> {
   const params = new URLSearchParams({ lat: String(position.lat), lon: String(position.lng), year: MAP_YEAR })
+  if (position.address) params.set('address', '1')
   if (source) params.set('source', source.join(','))
   if (piece != null) params.set('piece', String(piece))
   let last: PopupUpdate | null = null

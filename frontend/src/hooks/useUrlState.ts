@@ -17,7 +17,9 @@ export function useUrlState() {
     const read = () => {
       const next = parseHash()
       if (buildHash(next) === buildHash(latest.current)) return
-      if (sameDetailPosition(next.detailPosition, latest.current.detailPosition)) next.detailPosition = latest.current.detailPosition
+      // The same place keeps its object, and so its answer; an address mark added or dropped asks anew.
+      if (sameDetailPosition(next.detailPosition, latest.current.detailPosition)
+        && next.detailPosition?.address === latest.current.detailPosition?.address) next.detailPosition = latest.current.detailPosition
       if (next.reach && latest.current.reach && sameDetailPosition(next.reach, latest.current.reach)) {
         next.reach = { ...next.reach, lat: latest.current.reach.lat, lng: latest.current.reach.lng }
       }

@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePopupState } from '../../../hooks/usePopupState'
 import { streamPopup } from '../../../lib/popup-stream'
+import type { DetailPosition } from '../../../lib/url-state'
 import type { Contributor, PieceArrival, PopupPiece, SegmentFan } from '../../../types/noise'
 import { fmtDbValue, fmtInt, fmtPercent, wholePercents } from '../../../utils/formatters'
 import { HoverText } from '../../ui/info-tip'
@@ -19,8 +20,8 @@ import { SegmentDetail } from './SegmentDetail'
 
 /** The answered click a row's segments are computed for, and the map they are drawn on. */
 export interface SegmentsClick {
-  /** The clicked point, the answer's `center`: the same click is computed again with the row. */
-  at: [number, number]
+  /** The place answered, as the popup was asked for it: it is computed again with the row. */
+  at: DetailPosition
   /** Where every level is computed: the clicked point, or a building's façade. */
   receiver: [number, number]
   /** Draws a row's segments on the map; null takes that row's away. */
@@ -106,11 +107,11 @@ export function SegmentsSection({ c, click }: { c: Contributor, click: SegmentsC
   const [openedRay, setOpenedRay] = usePopupState<number | null>(`ray:${c.id}`, null)
   const [hoveredRay, setHoveredRay] = useState<number | null>(null)
   const parts = (c.parts?.map(part => part.id) ?? [c.id]).join(',')
-  const [lat, lng] = click.at
+  const { lat, lng, address } = click.at
   useEffect(() => {
     if (attempt === 0) return
     const controller = new AbortController()
-    void streamPopup({ lat, lng }, controller.signal, {
+    void streamPopup({ lat, lng, address }, controller.signal, {
       onUpdate: update => {
         if (!update.partial) setSegments({ pieces: update.pieces ?? [], arrival: update.arrival ?? { pieces: 0, edges: [] } })
       },
@@ -121,7 +122,7 @@ export function SegmentsSection({ c, click }: { c: Contributor, click: SegmentsC
       },
     }, { source: parts.split(',') })
     return () => controller.abort()
-  }, [attempt, lat, lng, parts])
+  }, [attempt, lat, lng, address, parts])
 
   const { onFan } = click
   const [receiverLat, receiverLng] = segments?.arrival.facade?.receiver

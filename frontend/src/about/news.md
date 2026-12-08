@@ -13,6 +13,9 @@ intro: What changed in the map each month, and what comes next.
 
 ## December 2026
 
+- **An address opens its building.** A searched house number opens the building whose outline passes
+  within 1 m of it, seen from closer, and the map outlines the building every answer is for. Of 553
+  house numbers sampled in 22 cities, 136 opened no building; now 88 do not.
 - **The whole map painted again.** Every square of the world was painted again by 3 December, so the
   Lden map covers the whole world and the flights sound as they pass everywhere.
 - **Zoom 18 and a colour scale.** The map zooms in to 18, four times closer than before, where the

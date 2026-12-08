@@ -247,6 +247,7 @@ test('desktop: the detailed calculation tells the façade receivers, the percent
     id: '011400ad000668eb',
     height_m: 29,
     facade_receivers: 12,
+    outline: [],
     storeys: 8,
   }
   const weather = {
@@ -297,13 +298,13 @@ test('desktop: an opened row computes its segments, how they arrive and their ra
   const { x, y } = await canvasCenter(page)
   await page.mouse.click(x, y)
   await expect.poll(() => popupRequests(page)).toHaveLength(1)
+  const [click] = await popupRequests(page)
   await sendPopupLine(page, popupUpdate(1, false, POINT.lat, POINT.lng, FIXTURE_DB))
   await endPopup(page)
   const popup = page.locator('[data-testid="detail-popup"]:visible')
   await popup.getByRole('button', { name: /^Fixture street/ }).click()
   await popup.getByRole('button', { name: /^Segments/ }).click()
-  await expect.poll(async () => (await popupRequests(page))[1])
-    .toEqual({ lat: POINT.lat, lng: POINT.lng, source: '00000000000000aa' })
+  await expect.poll(async () => (await popupRequests(page))[1]).toEqual({ ...click, source: '00000000000000aa' })
   const segments = popup.getByTestId('segments')
   await expect(segments).toContainText('computing…')
   const street = roadContributor(FIXTURE_DB)
@@ -327,8 +328,7 @@ test('desktop: an opened row computes its segments, how they arrive and their ra
   await expect(listed).toHaveText([/●\s*E\s*12 m\s*61\.2/, /●\s*E\s*40 m\s*55\.4/])
   await listed.nth(1).click()
   // Opened, a segment is computed again on its own, every ray with the terrain under it.
-  await expect.poll(async () => (await popupRequests(page))[2])
-    .toEqual({ lat: POINT.lat, lng: POINT.lng, source: '00000000000000aa', piece: 1 })
+  await expect.poll(async () => (await popupRequests(page))[2]).toEqual({ ...click, source: '00000000000000aa', piece: 1 })
   const segment = segments.getByTestId('segment')
   await expect(segment).toContainText(/Length\s*45 m/)
   await expect(segment).toContainText('Sound path, dB Lden')

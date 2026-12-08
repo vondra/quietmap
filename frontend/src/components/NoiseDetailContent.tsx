@@ -7,6 +7,7 @@ import { restSources, shownRows, type HiddenRow } from './noise/rest'
 import { Chevron } from './noise/shared'
 import { AircraftLayerRow, ContributorRow, RestRow, rowRank } from './noise/source/ContributorRow'
 import type { Metric } from '../lib/hm3-decoder'
+import type { DetailPosition } from '../lib/url-state'
 import type { PopupUpdate, SegmentFan } from '../types/noise'
 
 // Lazy: the calculation is a separate chunk, loaded when a visitor opens it.
@@ -20,6 +21,8 @@ export interface NoiseDetailContentProps {
   /** The quantity it leads with and ranks the sources by: loudness (sone) or Lden (dB). */
   metric: Metric
   data: PopupUpdate
+  /** The place `data` answers, as the popup was asked for it. */
+  place: DetailPosition
   /** Shows a loudest flight's track (by `topFlightKey`) or a contributor's pieces (by
    * `source:<id>`) on the map; null shows none. */
   onHighlight: (key: string | null) => void
@@ -42,7 +45,7 @@ const LDEN_SHARE_TOOLTIP = LDEN_TOOLTIP + '\nEach row: its share of the sound en
 const SURROUNDINGS_TOOLTIP = 'Outdoor noise within 200 m of the point or building boundary,\n'
   + 'buildings masked out, weighted linearly toward the nearest rings.'
 
-export default function NoiseDetailContent({ metric, data, onHighlight, calculationOpen = false, onCalculationToggle, onFan }: NoiseDetailContentProps) {
+export default function NoiseDetailContent({ metric, data, place, onHighlight, calculationOpen = false, onCalculationToggle, onFan }: NoiseDetailContentProps) {
   const revealCalculation = useRef(false)
   const [centerLat, centerLng] = data.center
   const answered = data.total_lden != null && !data.partial
@@ -90,9 +93,9 @@ export default function NoiseDetailContent({ metric, data, onHighlight, calculat
   const restPercent = percents.length
     ? folded.reduce((sum, e) => sum + (percentOf(e) ?? 0), percents[entries.length])
     : undefined
-  // An opened row's segments are the same click computed again: only once it is answered.
+  // An opened row's segments are the same place computed again: only once it is answered.
   const click = answered && onFan
-    ? { at: data.center, receiver: data.center, onFan }
+    ? { at: place, receiver: data.center, onFan }
     : undefined
   const listRow = (e: ListEntry) => e.contributor
     ? (

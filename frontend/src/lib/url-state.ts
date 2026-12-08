@@ -14,6 +14,9 @@ export const QUIET_THRESHOLDS: Record<Metric, readonly number[]> = {
 }
 export const QUIET_THRESHOLD_DEFAULT: Record<Metric, number> = { nden: 1, lden: 35 }
 export interface Position { lat: number; lng: number }
+/** The open place: a point, marked `address` when it is a house-number search result, which opens the
+ *  building beside it too. The link keeps the mark (`d=lat,lng,address`): a reload asks the same. */
+export interface DetailPosition extends Position { address?: true }
 export interface CameraPadding { top: number; right: number; bottom: number; left: number }
 // Padding is a fraction of canvas height/width, so the perspective survives other screen sizes.
 export interface MapCamera extends Position { zoom: number; bearing: number; pitch: number; padding: CameraPadding }
@@ -30,7 +33,7 @@ export interface UrlState extends MapCamera {
   quietThreshold: number
   /** The heatmap shows each place's surroundings instead of its own level. */
   surroundings: boolean
-  detailPosition: Position | null
+  detailPosition: DetailPosition | null
   basemap: BasemapId
   heatmapLayers: Record<string, boolean>
   dataLayers: DataLayerId[]
@@ -56,6 +59,7 @@ function coordinateText(value: number): string {
   return Number(sixDecimals) === value ? sixDecimals : String(value)
 }
 const positionText = (p: Position) => `${coordinateText(p.lat)},${coordinateText(p.lng)}`
+const ADDRESS_MARK = ',address'
 function number(raw: string | null | undefined, fallback: number, min: number, max: number): number {
   const n = raw == null || raw.trim() === '' ? NaN : Number(raw)
   return Number.isFinite(n) && n >= min && n <= max ? n : fallback
@@ -65,6 +69,11 @@ export function position(raw: string | null): Position | null {
   if (parts?.length !== 2) return null
   const lat = number(parts[0], NaN, -85.051129, 85.051129), lng = number(parts[1], NaN, -Infinity, Infinity)
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng: lng >= -180 && lng <= 180 ? lng : ((lng + 180) % 360 + 360) % 360 - 180 } : null
+}
+function parseDetailPosition(raw: string | null): DetailPosition | null {
+  const address = raw != null && raw.endsWith(ADDRESS_MARK)
+  const at = position(address ? raw.slice(0, -ADDRESS_MARK.length) : raw)
+  return at && address ? { ...at, address: true } : at
 }
 function date(raw: string | null, fallback: string): string {
   return raw && /^\d{4}-\d\d-\d\d$/.test(raw) && Number.isFinite(Date.parse(raw))
@@ -94,7 +103,7 @@ export function parseHash(hash = window.location.hash): UrlState {
   const metric: Metric = p.get('m') === 'lden' ? 'lden' : 'nden'
   const threshold = number(p.get('qt'), QUIET_THRESHOLD_DEFAULT[metric], Number.MIN_VALUE, 1000)
   const distance = (t: number) => Math.abs(metric === 'lden' ? t - threshold : Math.log2(t / threshold))
-  const detailPosition = position(p.get('d')), dataLayers = parseDataLayers(p.get('data'))
+  const detailPosition = parseDetailPosition(p.get('d')), dataLayers = parseDataLayers(p.get('data'))
   const defaults = defaultStaySearch()
   const checkin = date(p.get('in'), defaults.checkin), checkout = date(p.get('out'), defaults.checkout)
   const staySearch: StaySearch = {
@@ -146,7 +155,7 @@ export function buildHash(s: UrlState): string {
   if (s.quietClusters) add('qc', 1)
   if (s.surroundings) add('sur', 1)
   if (s.quietThreshold !== QUIET_THRESHOLD_DEFAULT[s.metric]) add('qt', s.quietThreshold)
-  if (s.detailPosition) parts.push(`d=${positionText(s.detailPosition)}`)
+  if (s.detailPosition) parts.push(`d=${positionText(s.detailPosition)}${s.detailPosition.address ? ADDRESS_MARK : ''}`)
   if (s.basemap !== DEFAULT_BASEMAP) add('bm', s.basemap)
   if (!HEATMAP_LAYERS.every(id => s.heatmapLayers[id])) parts.push(`ro=${HEATMAP_LAYERS.filter(id => s.heatmapLayers[id]).join(',')}`)
   if (s.dataLayers.length) parts.push(`data=${s.dataLayers.join(',')}`)

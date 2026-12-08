@@ -190,12 +190,15 @@ low.
 
 The point is 4 m above the ground, as the END prescribes. Inside a building the popup answers with
 the wall-length-weighted average over every exposed façade of that building, so every click inside
-the same building gives the same answer. A home's own modelled heat pump and air-conditioning
-emission leaves its own façade's level, so a click on a house answers with the noise reaching it
-from outside; neighbours' homes, shops and restaurants, terraces, church bells and industrial sites
-stay. When one map record groups separate buildings, each has its own façades, including its
-courtyard walls, and keeps any other building's emission. A building with no exposed façade gets no
-building level. No indoor attenuation is applied.
+the same building gives the same answer. The map outlines the building the popup answers for. A house
+number found by the search opens the building whose outline passes within 1 m of it, the nearest when
+two do, as addresses are often mapped on the outline or just off the wall; where the number's own
+building is missing from the map, the outline shows that a neighbour's answered. A home's own
+modelled heat pump and air-conditioning emission leaves its own façade's level, so a click on a
+house answers with the noise reaching it from outside; neighbours' homes, shops and restaurants,
+terraces, church bells and industrial sites stay. When one map record groups separate buildings,
+each has its own façades, including its courtyard walls, and keeps any other building's emission. A
+building with no exposed façade gets no building level. No indoor attenuation is applied.
 
 ### The most exposed façade
 
@@ -486,7 +489,8 @@ legal noise map or a property certificate.
 - `evaluate.rs`: one source at the receiver, its rays through `physics/src/ray.rs`, `line.rs`,
   `cnossos/` and `foliage.rs`, and its sound path.
 - `building.rs`: a point inside a building, anchored to its physical exterior with its exposed
-  façade receivers and own-plant exclusions.
+  façade receivers and own-plant exclusions; `obstacles/address.rs`: the building a house number
+  opens from outside it.
 - `surroundings.rs`, `tiles/src/hm3.rs`, `tiles/src/pmtiles.rs`: 200 m outdoor ring-weighted
   surroundings read from the served HM3/HMD tile archives; `surroundings/click.rs` around a click or
   its building, `surroundings/tile.rs` at every pixel of a tile of the surroundings map.

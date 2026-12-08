@@ -1,9 +1,10 @@
-// Select a point or stay on the map and keep its marker visible beside the result.
+// Select a point or stay on the map and keep its marker visible beside the result, with the outline of
+// the building the result is for.
 import { useEffect, useRef, useState } from 'react'
 import { useMap, Source, Layer } from 'react-map-gl/maplibre'
-import type { Map as MaplibreMap, MapMouseEvent } from 'maplibre-gl'
+import type { FilterSpecification, Map as MaplibreMap, MapMouseEvent } from 'maplibre-gl'
 import { DESKTOP_QUERY } from '../hooks/useIsDesktop'
-import { sameDetailPosition } from '../lib/url-state'
+import { sameDetailPosition, type DetailPosition } from '../lib/url-state'
 import { sheetTop } from './MobileDetailSheet'
 import { stayAt } from './StayLayer'
 import type { Stay } from '../lib/stays'
@@ -38,14 +39,21 @@ function keepInSight(map: MaplibreMap, at: { lat: number; lng: number }, revealO
 
 export interface DetailPopupProps {
   isCurrentDetailPosition: (position: { lat: number; lng: number }) => boolean
-  detailPosition: { lat: number; lng: number } | null
-  triggerPosition: { lat: number; lng: number } | null
-  onDetailPositionChange?: (pos: { lat: number; lng: number } | null) => void
+  detailPosition: DetailPosition | null
+  /** The outline of the building the open place answers for: its rings of [lat, lon]. */
+  buildingOutline: [number, number][][] | null
+  triggerPosition: DetailPosition | null
+  onDetailPositionChange?: (pos: DetailPosition | null) => void
   /** A click on a place to stay opens the place (at its point) instead. */
   onStaySelect?: (stay: Stay) => void
 }
 
-export default function DetailPopup({ isCurrentDetailPosition, detailPosition, triggerPosition, onDetailPositionChange, onStaySelect }: DetailPopupProps) {
+// The marker is the place's point; the building's rings are its outline (a circle layer would put a
+// marker on every vertex).
+const POINT: FilterSpecification = ['==', ['geometry-type'], 'Point']
+const OUTLINE: FilterSpecification = ['==', ['geometry-type'], 'Polygon']
+
+export default function DetailPopup({ isCurrentDetailPosition, detailPosition, buildingOutline, triggerPosition, onDetailPositionChange, onStaySelect }: DetailPopupProps) {
   const { current: map } = useMap()
   const [visibilityCheck, requestVisibilityCheck] = useState(0)
   const localSelection = useRef<{ lat: number; lng: number } | null>(null)
@@ -118,9 +126,17 @@ export default function DetailPopup({ isCurrentDetailPosition, detailPosition, t
     <>
       {detailPosition && (
         <Source id="clicked-point" type="geojson" data={{
-          type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [detailPosition.lng, detailPosition.lat] }
+          type: 'FeatureCollection', features: [
+            { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [detailPosition.lng, detailPosition.lat] } },
+            ...(buildingOutline?.length ? [{ type: 'Feature' as const, properties: {}, geometry: {
+              type: 'Polygon' as const, coordinates: buildingOutline.map(ring => ring.map(([lat, lon]) => [lon, lat])),
+            } }] : []),
+          ],
         }}>
-          <Layer id="clicked-point-marker" type="circle" paint={{
+          {/* In the marker's colours: the building an address opened, or the one a click stands in. */}
+          <Layer id="clicked-point-building-casing" type="line" filter={OUTLINE} paint={{ 'line-color': '#ffffff', 'line-width': 3.5 }} />
+          <Layer id="clicked-point-building" type="line" filter={OUTLINE} paint={{ 'line-color': '#3b82f6', 'line-width': 1.5 }} />
+          <Layer id="clicked-point-marker" type="circle" filter={POINT} paint={{
             'circle-radius': 6, 'circle-color': '#3b82f6', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
           }} />
         </Source>

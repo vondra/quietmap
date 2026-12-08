@@ -8,6 +8,7 @@ import DetailSkeleton from './DetailSkeleton'
 import StayHeader from './StayHeader'
 import type { PopupUpdate, SegmentFan } from '../types/noise'
 import type { Stay } from '../lib/stays'
+import type { DetailPosition } from '../lib/url-state'
 import { resolveSheetTouchEnd } from '../lib/sheet-drag'
 import { sheetHeightRef } from '../lib/sheet-height'
 import { ICON_BUTTON } from './ui/button'
@@ -34,7 +35,7 @@ interface MobileDetailSheetProps {
   data: PopupUpdate | null
   // Same contract as DetailCard: the sheet springs open on click (position) with a skeleton and
   // redraws on every streamed update.
-  position?: { lat: number; lng: number } | null
+  position?: DetailPosition | null
   error?: string | null
   onClose: () => void
   onHighlight: (key: string | null) => void
@@ -150,6 +151,7 @@ export default function MobileDetailSheet({ metric, expanded, onExpandedChange: 
                 <NoiseDetailContent
                   metric={metric}
                   data={data}
+                  place={position}
                   onHighlight={onHighlight}
                   calculationOpen={calculationOpen}
                   onCalculationToggle={onCalculationToggle}

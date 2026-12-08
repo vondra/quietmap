@@ -7,6 +7,7 @@
 // with its ground and walls (owner 2026-10-10: the horizons under every ray).
 import { useEffect, useState } from 'react'
 import { streamPopup } from '../../../lib/popup-stream'
+import type { DetailPosition } from '../../../lib/url-state'
 import type { PopupPiece, RayProfile, RayTerms } from '../../../types/noise'
 import { fmtDbValue, fmtInt } from '../../../utils/formatters'
 import { HoverText } from '../../ui/info-tip'
@@ -138,7 +139,8 @@ export function SegmentDetail({ piece, index, at, parts, openedRay, onRayToggle,
   piece: PopupPiece
   /** Its place in the row's loudest-first list, which its own run is asked by. */
   index: number
-  at: [number, number]
+  /** The place answered, as the popup was asked for it. */
+  at: DetailPosition
   /** The row's parts' ids, joined by commas. */
   parts: string
   openedRay: number | null
@@ -149,10 +151,10 @@ export function SegmentDetail({ piece, index, at, parts, openedRay, onRayToggle,
   // null after a failure.
   const [detailed, setDetailed] = useState<PopupPiece | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
-  const [lat, lng] = at
+  const { lat, lng, address } = at
   useEffect(() => {
     const controller = new AbortController()
-    void streamPopup({ lat, lng }, controller.signal, {
+    void streamPopup({ lat, lng, address }, controller.signal, {
       onUpdate: update => { if (!update.partial) setDetailed(update.pieces?.[0] ?? null) },
       onError: message => {
         setError(message)
@@ -160,7 +162,7 @@ export function SegmentDetail({ piece, index, at, parts, openedRay, onRayToggle,
       },
     }, { source: parts.split(','), piece: index })
     return () => controller.abort()
-  }, [lat, lng, parts, index])
+  }, [lat, lng, address, parts, index])
 
   const line = piece.ends.length > 1
   return (

@@ -19,6 +19,7 @@ const SIX_SENSES_BUILDING = {
   id: '011100be0002ec23',
   height_m: 22,
   facade_receivers: 54,
+  outline: [],
 }
 
 const SIX_SENSES_SURROUNDINGS = {
@@ -86,6 +87,7 @@ test('desktop: building façade mean, 200 m surroundings, metric switch, loudest
       id: '011100be0002ffff',
       height_m: 14,
       facade_receivers: 0,
+      outline: [],
     }),
     surroundings: SIX_SENSES_SURROUNDINGS,
   })
@@ -173,7 +175,7 @@ for (const device of ['desktop', 'phone'] as const) {
 
     test('the level opens to the most and least exposed façades, never shown in the first view', async ({ page }, info) => {
       const { popup, level } = await answerBuilding(page, {
-        id: '00fd00b300053ace', height_m: 17, facade_receivers: 25,
+        id: '00fd00b300053ace', height_m: 17, facade_receivers: 25, outline: [],
         most_exposed: exposedFacade(68.7, 39, 14), least_exposed: exposedFacade(47.5, 238, 22),
       })
       await expect(popup).not.toContainText('exposed')
@@ -192,7 +194,7 @@ for (const device of ['desktop', 'phone'] as const) {
     })
 
     test('an answer without the façade extremes opens to no façade line', async ({ page }) => {
-      const { level } = await answerBuilding(page, { id: '00fd00b300053ace', height_m: 17, facade_receivers: 25 })
+      const { level } = await answerBuilding(page, { id: '00fd00b300053ace', height_m: 17, facade_receivers: 25, outline: [] })
       await openDetail(level)
       const tooltip = page.getByRole('tooltip')
       await expect(tooltip).toContainText('How loud the place sounds')

@@ -155,9 +155,9 @@ async function installPopupSeam(page: Page): Promise<void> {
   })
 }
 
-/** The points the page requested from `/api/popup`, in order, with the row whose segments and the
- *  segment whose rays were asked for. */
-export async function popupRequests(page: Page): Promise<{ lat: number; lng: number; source?: string; piece?: number }[]> {
+/** The points the page requested from `/api/popup`, in order, marked when asked as an address, with
+ *  the row whose segments and the segment whose rays were asked for. */
+export async function popupRequests(page: Page): Promise<{ lat: number; lng: number; address?: true; source?: string; piece?: number }[]> {
   const urls = await page.evaluate(() => (window as unknown as { __popup: PopupSeam }).__popup.requests)
   return urls.map(url => {
     const params = new URL(url, 'http://localhost').searchParams
@@ -165,6 +165,7 @@ export async function popupRequests(page: Page): Promise<{ lat: number; lng: num
     return {
       lat: Number(params.get('lat')),
       lng: Number(params.get('lon')),
+      ...(params.get('address') === '1' ? { address: true as const } : {}),
       ...(source ? { source } : {}),
       ...(piece ? { piece: Number(piece) } : {}),
     }

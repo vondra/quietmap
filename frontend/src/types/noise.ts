@@ -131,13 +131,15 @@ export interface ExposedFacade extends FacadeReceiver {
   total: PeriodLevels
 }
 
-/** A click inside a building answers as the wall-length-weighted mean of every exposed façade
- *  receiver. */
+/** A click inside a building (an address also beside it) answers as the wall-length-weighted mean of
+ *  every exposed façade receiver. */
 export interface BuildingAnswer {
   id: string
   height_m: number
   /** Exposed façade receivers averaged (0 when the building has no exposed façade). */
   facade_receivers: number
+  /** Its outline, the map draws it: each ring [lat, lon] and closed, the exterior first. */
+  outline: [number, number][][]
   /** The receivers of the highest and the lowest Lden (the final update's, when the building has
    *  an exposed façade): the END assesses a dwelling at its most exposed façade. */
   most_exposed?: ExposedFacade

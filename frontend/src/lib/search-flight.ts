@@ -3,6 +3,9 @@
 
 /** A search's result is shown at this zoom; a place of the history at least at it. */
 export const SEARCH_FLIGHT_ZOOM = 14
+/** A house-number result is shown closer, its building and the outline drawn around it in sight (the
+ *  map's own limit may stop it short). */
+export const ADDRESS_FLIGHT_ZOOM = 17
 
 // ~0.1 m: flyTo lands on the target within float error; an interrupted flight
 // (a hash jump, a drag) is metres or more away. Longitudes compare modulo 360: a flight takes the

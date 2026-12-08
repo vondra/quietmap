@@ -11,6 +11,7 @@ import StayHeader from './StayHeader'
 import { ICON_BUTTON } from './ui/button'
 import type { PopupUpdate, SegmentFan } from '../types/noise'
 import type { Stay } from '../lib/stays'
+import type { DetailPosition } from '../lib/url-state'
 
 // Lazy: the popup body is a separate chunk, off first paint. App pre-warms it on click (its
 // detailPosition effect) so it downloads while the first answer is computed.
@@ -22,7 +23,7 @@ interface DetailCardProps {
   noiseData: PopupUpdate | null
   // The position arrives at click time, before the first streamed update: the card opens at
   // once with a skeleton and the coordinate.
-  position?: { lat: number; lng: number } | null
+  position?: DetailPosition | null
   error?: string | null
   onNoiseClose: () => void
   onHighlight: (key: string | null) => void
@@ -64,6 +65,7 @@ export default function DetailCard({ metric, noiseData, position, error, onNoise
             <NoiseDetailContent
               metric={metric}
               data={noiseData}
+              place={position}
               onHighlight={onHighlight}
               calculationOpen={calculationOpen}
               onCalculationToggle={onCalculationToggle}

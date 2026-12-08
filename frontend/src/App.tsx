@@ -15,7 +15,7 @@ import { QUIET_THRESHOLD_DEFAULT, sameDetailPosition } from './lib/url-state'
 import { streamPopup } from './lib/popup-stream'
 import type { Metric } from './lib/hm3-decoder'
 import type { SelectedLocation } from './components/FlyToLocation'
-import { SEARCH_FLIGHT_ZOOM } from './lib/search-flight'
+import { ADDRESS_FLIGHT_ZOOM, SEARCH_FLIGHT_ZOOM } from './lib/search-flight'
 import type { PopupUpdate, SegmentFan } from './types/noise'
 import { contributorHighlight, highlightGeoJson, topFlightKey } from './components/noise/top-flights'
 import { type BasemapId } from './utils/basemaps'
@@ -38,7 +38,7 @@ import { firstCheckin, type Stay, type StaySearch } from './lib/stays'
 import { PopupStateContext } from './hooks/usePopupState'
 import { useReachableArea } from './hooks/useReachableArea'
 import { useSelectedStay } from './hooks/useSelectedStay'
-import type { MapCamera, Position, ReachOptions, ReachRequest } from './lib/url-state'
+import type { DetailPosition, MapCamera, Position, ReachOptions, ReachRequest } from './lib/url-state'
 
 export default function App() {
   const { state, updateUrl } = useUrlState()
@@ -238,7 +238,7 @@ export default function App() {
   useEffect(() => {
     setFan(null)
   }, [detailPosition])
-  const handleDetailPositionChange = useCallback((pos: { lat: number; lng: number } | null) => {
+  const handleDetailPositionChange = useCallback((pos: DetailPosition | null) => {
     activeDetailPosition.current = pos
     setStaySeed(null)
     updateUrl(s => ({ detailPosition: pos, stayId: null, popup: {}, scroll: { ...s.scroll, detail: 0 }, controls: pos ? (s.detailPosition ? s.controls : null) : window.matchMedia(DESKTOP_QUERY).matches ? 'layers' : null,
@@ -310,7 +310,9 @@ export default function App() {
         metric={metric}
         onSelect={(at, name) => {
           searchedName.current = name ? { at, name } : null
-          setSelectedLocation({ lat: at.lat, lon: at.lng, zoom: SEARCH_FLIGHT_ZOOM })
+          setSelectedLocation({ lat: at.lat, lon: at.lng, ...(at.address
+            ? { zoom: ADDRESS_FLIGHT_ZOOM, address: true }
+            : { zoom: SEARCH_FLIGHT_ZOOM }) })
         }}
         getMapView={getMapView}
         history={recentPlaces}
@@ -406,6 +408,7 @@ export default function App() {
         onViewChange={handleViewChange}
         onDetailPositionChange={handleDetailPositionChange}
         detailPosition={detailPosition}
+        buildingOutline={noiseDetailData?.building?.outline ?? null}
         highlight={highlight}
         segmentFan={fan}
         isochron={isochron.area}

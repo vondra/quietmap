@@ -26,7 +26,7 @@ import PublicOverlayOrder from './PublicOverlayOrder'
 import { DEFAULT_BASEMAP, MAP_MAX_ZOOM, basemapStyle, type BasemapId } from '../utils/basemaps'
 import { QUIET_THRESHOLD_DEFAULT } from '../lib/url-state'
 import type { SelectedLocation } from './FlyToLocation'
-import { pixelPadding, type MapCamera } from '../lib/url-state'
+import { pixelPadding, type DetailPosition, type MapCamera } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
 import type { SegmentFan } from '../types/noise'
 import { POSITION_OPTIONS, cancelOpeningWhereStanding, openWhereStandingOnce } from '../lib/record-here'
@@ -61,8 +61,10 @@ interface MapViewProps {
   view: MapCamera
   basemap?: BasemapId
   onViewChange: (view: MapCamera) => void
-  onDetailPositionChange?: (pos: { lat: number; lng: number } | null) => void
-  detailPosition?: { lat: number; lng: number } | null
+  onDetailPositionChange?: (pos: DetailPosition | null) => void
+  detailPosition?: DetailPosition | null
+  /** The outline of the building the open place answers for: its rings of [lat, lon]. */
+  buildingOutline?: [number, number][][] | null
   /** What the popup highlights: a loudest flight's track or a contributor. */
   highlight?: GeoJSON.FeatureCollection | null
   /** An opened row's segments and the rays of the one selected. */
@@ -92,7 +94,7 @@ interface MapViewProps {
 
 export default function MapView({
   isCurrentDetailPosition, selectedLocation, view,
-  basemap, onViewChange, onDetailPositionChange, detailPosition, highlight, segmentFan, isochron, fitIsochron,
+  basemap, onViewChange, onDetailPositionChange, detailPosition, buildingOutline, highlight, segmentFan, isochron, fitIsochron,
   metric = 'nden', quietClustersEnabled, quietThreshold, surroundings, heatmapLayers, dataLayers, stays,
   registerGeolocateTrigger, onGeolocateActiveChange, onGeolocateReadyChange,
 }: MapViewProps) {
@@ -102,10 +104,10 @@ export default function MapView({
   // A shared quiet-area cutoff needs the same finer grid on every screen.
   const tileZoomOffset = denseScreen || activeQuietThreshold !== null ? 1 : 0
   const [mapUnavailable, setMapUnavailable] = useState(false)
-  const [flyToPos, setFlyToPos] = useState<{ lat: number; lng: number } | null>(null)
+  const [flyToPos, setFlyToPos] = useState<DetailPosition | null>(null)
   const mapStyle = useMemo(() => basemapStyle(bm, window.location.origin), [bm])
 
-  const handleArrived = useCallback((pos: { lat: number; lng: number }) => {
+  const handleArrived = useCallback((pos: DetailPosition) => {
     setFlyToPos(pos)
   }, [])
 
@@ -237,6 +239,7 @@ export default function MapView({
       <DetailPopup
         isCurrentDetailPosition={isCurrentDetailPosition}
         detailPosition={detailPosition ?? null}
+        buildingOutline={buildingOutline ?? null}
         triggerPosition={flyToPos}
         onDetailPositionChange={onDetailPositionChange}
         onStaySelect={stays?.onSelect}

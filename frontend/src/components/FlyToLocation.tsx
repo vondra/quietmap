@@ -4,18 +4,21 @@ import { useEffect } from 'react'
 import { useMap } from 'react-map-gl/maplibre'
 import { LngLat } from 'maplibre-gl'
 import { searchFlightArrived } from '../lib/search-flight'
+import type { DetailPosition } from '../lib/url-state'
 
 export interface SelectedLocation {
   lat: number
   lon: number
   zoom: number
+  /** A house-number result: the place opens the building beside it. */
+  address?: true
   /** Whether the place is still wanted at the flight's arrival: one closed meanwhile opens nothing. */
   stillWanted?: () => boolean
 }
 
 interface FlyToLocationProps {
   location: SelectedLocation | null
-  onArrived?: (pos: { lat: number; lng: number }) => void
+  onArrived?: (pos: DetailPosition) => void
 }
 
 export default function FlyToLocation({ location, onArrived }: FlyToLocationProps) {
@@ -44,7 +47,7 @@ export default function FlyToLocation({ location, onArrived }: FlyToLocationProp
       const landing = map.getMap().transform.applyConstrain(point, zoom)
       if (searchFlightArrived({ lat: c.lat, lng: c.lng, zoom: map.getZoom() },
         { lat: landing.center.lat, lon: landing.center.lng, zoom: landing.zoom }) && location.stillWanted?.() !== false) {
-        onArrived?.({ lat: location.lat, lng: location.lon })
+        onArrived?.({ lat: location.lat, lng: location.lon, ...(location.address && { address: true }) })
       }
     }
     const onMoveEnd = () => {

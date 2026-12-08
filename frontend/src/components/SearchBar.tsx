@@ -12,6 +12,7 @@ import PlaceRow from './PlaceRow'
 import { FLOATING } from './ui/button'
 import { historyPoint, levelsAt, placeLabel, titleAt, type PlaceTitle, type RecentPlace } from '../lib/place-rules'
 import { coordinateSuggestions, MAX_LATITUDE, samePoint, type SearchResult } from '../lib/coordinates'
+import type { DetailPosition } from '../lib/url-state'
 
 type Point = { lat: number; lng: number }
 
@@ -23,7 +24,8 @@ const LIST_MAX_PX = 336
 const SEARCH_DEBOUNCE_MS = 250
 
 interface SearchBarProps {
-  onSelect: (at: Point, name: string | null) => void
+  /** A result chosen: its point, marked when it is a house-number result, and its name. */
+  onSelect: (at: DetailPosition, name: string | null) => void
   /** The map's view when the visitor types (read then, not at the last render). */
   getMapView?: () => { lat: number; lng: number; zoom: number }
   /** The places opened, in the history's order, and the names the visitor gave places. */
@@ -137,7 +139,7 @@ export default function SearchBar({ onSelect, getMapView, history, titles, metri
       const result = shownResults[k - places.length]
       // A coordinate gets its name from the same reverse lookup as a map click.
       const name = coordinates ? null : [result.display_name, result.secondary].filter(Boolean).join(', ')
-      onSelect({ lat: result.lat, lng: result.lon }, name)
+      onSelect({ lat: result.lat, lng: result.lon, ...(result.address && { address: true }) }, name)
     }
     done()
   }
