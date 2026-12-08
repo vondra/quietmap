@@ -176,13 +176,15 @@ export default function App() {
     sone: noiseDetailData.loudness?.nden_sone ?? null, lden: noiseDetailData.total_lden,
   } : null, [detailPosition, noiseDetailData, detailPlaceName])
   // Sign-in can transfer this exact destination to another history row. A refresh of the same row cannot retry a failed save.
+  // The history keeps a point's levels: an address's answer is its building's, which its row, reopened at
+  // the point, does not ask again, so it is shown and not kept, and a point's kept levels are not shown for it.
   useEffect(() => {
-    if (completeAnswer && openRowLat != null && openRowLng != null) answered(completeAnswer)
+    if (completeAnswer && !completeAnswer.address && openRowLat != null && openRowLng != null) answered(completeAnswer)
   }, [completeAnswer, openRowLat, openRowLng, answered])
   // The open place's own name, given or taken back under the search field, and its entry of the history,
   // which knows its name before the geocoder answers (a search's result, a place opened before).
   const detailTitle = detailPosition ? titleAt(placeTitles, detailPosition, recentPlaces)?.title ?? null : null
-  const openLevels = completeAnswer ?? (detailPosition && levelsAt(openEntry, detailPosition))
+  const openLevels = completeAnswer ?? (detailPosition && !detailPosition.address ? levelsAt(openEntry, detailPosition) : null)
   // Every opened point joins the history, including pasted addresses and browser Back.
   useEffect(() => {
     const searched = searchedName.current

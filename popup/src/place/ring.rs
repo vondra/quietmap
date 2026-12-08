@@ -10,9 +10,9 @@ use crate::aircraft::{FlightPasses, RingTile, reads_fine_boxes};
 use crate::answer::Options;
 use crate::candidates::GROUND_REACH_M;
 use crate::obstacles::Scene;
-use crate::place::Place;
 use crate::place::select::PlaceLayer;
 use crate::place::setup::{ResolvedRing1, compute_surroundings};
+use crate::place::{Place, building_anchor};
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
 use crate::selection::LayerSelection;
@@ -170,11 +170,15 @@ pub(crate) fn build_place(
     io: (usize, u64, f64, Instant),
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<Option<Place>, String> {
-    if let Some((anchor, exterior_seed)) = setup.anchor_info {
-        let click_in_anchor = setup.frame.to_metres(click_origin);
-        let footprint = obstacles
-            .building_of_place(click_in_anchor, options.address)?
-            .ok_or("building disappeared after exterior re-anchoring")?;
+    if let Some((anchor, exterior_seed, footprint_id)) = setup.anchor_info {
+        // The exterior chosen in the click's frame, found again by its record and seed: the choice
+        // made again in the anchor's frame could fall a hair the other way (an address 1 m off a wall).
+        let footprint = (obstacles
+            .building_parts(footprint_id)
+            .into_vec()
+            .into_iter())
+        .find(|part| building_anchor(&setup.frame, part) == Some((anchor, exterior_seed)))
+        .ok_or("building disappeared after exterior re-anchoring")?;
         let building_place = Place::building(
             anchor,
             exterior_seed,

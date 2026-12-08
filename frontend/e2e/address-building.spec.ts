@@ -2,7 +2,6 @@
 // asks the popup as an address, outlines the building answered, and the link and an opened row keep the
 // mark; a free click beside the building stays an outdoor point, and its answer outlines nothing.
 import { expect, test, type Page } from '@playwright/test'
-import { ADDRESS_FLIGHT_ZOOM, SEARCH_FLIGHT_ZOOM } from '../src/lib/search-flight'
 import { popupUpdate } from './answers'
 import { PHONE, POINT, endPopup, installHermeticMap, mapUrl, popupRequests, sendPopupLine } from './support'
 
@@ -67,10 +66,8 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     await page.getByRole('combobox').fill('Fixture Street 230')
     await page.getByRole('option').click()
     await expect.poll(() => popupRequests(page)).toEqual([{ ...AT, address: true }])
-    // At the house, closer than any other result: 17, or the map's own limit when that is lower.
-    await expect.poll(() => Number(camera(page).get('z'))).toBeGreaterThan(SEARCH_FLIGHT_ZOOM)
-    const zoom = Number(camera(page).get('z'))
-    expect(zoom === ADDRESS_FLIGHT_ZOOM || await page.locator('.maplibregl-ctrl-zoom-in').isDisabled()).toBe(true)
+    // At the house, closer than a named place's 14: at 17.
+    await expect.poll(() => Number(camera(page).get('z'))).toBe(17)
     expect([Number(camera(page).get('lat')), Number(camera(page).get('lng'))].map((value, axis) =>
       Math.abs(value - [AT.lat, AT.lng][axis]) < 1e-6)).toEqual([true, true])
     expect(camera(page).get('d')).toBe(`${AT.lat},${AT.lng},address`)
@@ -81,16 +78,20 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     const popup = page.getByTestId('detail-popup').filter({ visible: true })
     await expect(popup.getByTestId('noise-badge')).toBeVisible()
     await expect.poll(() => markedPixels(page)).toBeGreaterThan(markerOnly + 100)
-    await page.screenshot({ path: test.info().outputPath('address-building.png') })
 
     // An opened row's segments are the same place computed again: as the address.
     await popup.getByRole('button', { name: /Fixture street/ }).click()
     await popup.getByRole('button', { name: /^Segments/ }).click()
     await expect.poll(async () => (await popupRequests(page)).at(-1)).toEqual({ ...AT, address: true, source: '00000000000000aa' })
 
-    // The link opens the same place, its opened row too: the address again.
+    // The history keeps points: the building's levels its address opened are not kept as its point's.
+    expect(await page.evaluate(() => (JSON.parse(localStorage.getItem('quietmap.recent-places') ?? '[]') as { levels: unknown }[])
+      .map(row => row.levels))).toEqual([null])
+
+    // The link opens the same place, its opened row too, as close: the address again.
     await page.reload()
     await expect.poll(() => popupRequests(page)).toEqual([{ ...AT, address: true }])
+    expect(Number(camera(page).get('z'))).toBe(17)
     await sendPopupLine(page, popupUpdate(1, false, AT.lat, AT.lng, 66.1, BUILDING))
     await endPopup(page, 0)
     await expect.poll(() => popupRequests(page)).toEqual([{ ...AT, address: true }, { ...AT, address: true, source: '00000000000000aa' }])

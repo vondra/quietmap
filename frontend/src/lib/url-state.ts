@@ -70,7 +70,8 @@ export function position(raw: string | null): Position | null {
   const lat = number(parts[0], NaN, -85.051129, 85.051129), lng = number(parts[1], NaN, -Infinity, Infinity)
   return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng: lng >= -180 && lng <= 180 ? lng : ((lng + 180) % 360 + 360) % 360 - 180 } : null
 }
-function parseDetailPosition(raw: string | null): DetailPosition | null {
+/** The open place a link names (`d`): a point, `,address` marking a house-number result. */
+export function parseDetailPosition(raw: string | null): DetailPosition | null {
   const address = raw != null && raw.endsWith(ADDRESS_MARK)
   const at = position(address ? raw.slice(0, -ADDRESS_MARK.length) : raw)
   return at && address ? { ...at, address: true } : at

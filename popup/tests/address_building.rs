@@ -114,3 +114,39 @@ fn an_address_on_or_within_a_metre_of_an_outline_opens_the_nearest_building() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_courtyard_none_of_its_records_exteriors_holds_opens_no_far_building() {
+    let (root, release) = temp_release("address-courtyard");
+    // A record's courtyard ring 0.3 m east of an address, its only exterior 20 m away, so that no
+    // exterior of the record holds the courtyard; the house's wall 0.8 m west of the address.
+    const FAR: u64 = 0x0044_5566_7788_0003;
+    let courtyard = Outline {
+        footprint_id: FAR,
+        kind: OutlineKind::Hole,
+        envelope: EnvelopeClass::Residential,
+        height_m: 30.0,
+        vertices: ring_box(11.1, -2.0, 13.0, 2.0),
+    };
+    write_tiles(
+        &release.year_root,
+        Kind::Obstacles,
+        &[(
+            TILE,
+            encode_obstacles(&[
+                building(HOUSE, 9.0, ring_box(-10.0, -5.0, 10.0, 5.0)),
+                building(FAR, 30.0, ring_box(30.0, -5.0, 50.0, 5.0)),
+                courtyard,
+            ]),
+        )],
+    )
+    .unwrap();
+    let frame = LocalFrame::at(TILE.centre());
+    let [east_wall, _] = frame.to_metres(TILE.to_mercator([step(10.0), 0]));
+    let address = [east_wall + 0.8, 0.0];
+    assert_eq!(
+        building_id(&final_answer(&release, address, true)),
+        json!(format!("{HOUSE:016x}"))
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}

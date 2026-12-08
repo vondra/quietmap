@@ -32,7 +32,8 @@ use tiles::terrain::Terrain;
 
 /// Resolved click frame, ring-1 files, obstacle scene, weather and I/O counters.
 pub(crate) struct ResolvedRing1<'a> {
-    pub anchor_info: Option<(Mercator, u64)>,
+    /// The building's exterior anchor, its seed and its record ([`Scene::building_of_place`]'s choice).
+    pub anchor_info: Option<(Mercator, u64, u64)>,
     pub frame: LocalFrame,
     pub centre: TileId,
     pub weather: PlaceWeather,
@@ -236,7 +237,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
     let (most_ground_rings, most_aircraft_rings) = ring_capacity(&frame, centre);
 
     Ok(ClickSetup::Resolved(Box::new(ResolvedRing1 {
-        anchor_info: Some((anchor, exterior_seed)),
+        anchor_info: Some((anchor, exterior_seed, footprint.id)),
         frame,
         centre,
         weather,

@@ -2,7 +2,7 @@
 // map added to a phone's home screen opens (public/manifest.webmanifest), and the phone's position from
 // which it and the locate button open that place. A query, not a fragment: opened while the map is open,
 // it loads the page again, where a fragment would only move the open page's address.
-import { position, type Position } from './url-state.ts'
+import { parseDetailPosition, type Position } from './url-state.ts'
 import { SAME_PLACE_M } from './place-rules.ts'
 
 /** How long the phone is given, from its first answer, to find its position to within SAME_PLACE_M: a
@@ -20,7 +20,7 @@ const OPENED_TO_RECORD_HERE = (() => {
   query.delete('record')
   const rest = query.toString()
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
-  return position(new URLSearchParams(window.location.hash.slice(1)).get('d')) === null
+  return parseDetailPosition(new URLSearchParams(window.location.hash.slice(1)).get('d')) === null
 })()
 
 const OPEN_THE_PLACE = 'Open your place on the map and record with its microphone.'
