@@ -159,12 +159,25 @@ fn aircraft_events(cell: &tiles::aircraft_events::EventCell) -> Value {
     })
 }
 
+/// A receiver's [lat, lon] to 1e-7 degrees, a centimetre: it stands 0.1 m in front of its wall.
+const RECEIVER_PER_DEGREE: f64 = 1e7;
+/// An outline's to 1e-6 degrees, a decimetre: its vertices lie on the obstacles' 0.2 to 0.3 m step
+/// lattice, and a decimetre is less than a pixel at any zoom the map shows. The Louvre's 2,308
+/// vertices, the most of 5.65 million buildings in Paris, London, New York and Tel Aviv, then add
+/// 48 kB to an update.
+const OUTLINE_PER_DEGREE: f64 = 1e6;
+
+/// A point of the click's frame (metres) as [lat, lon], rounded to `1 / per_degree` degrees.
+fn lat_lon(frame: &LocalFrame, metres: [f64; 2], per_degree: f64) -> [f64; 2] {
+    let (lat, lon) = frame.to_mercator(metres).to_degrees();
+    [lat, lon].map(|degrees| (degrees * per_degree).round() / per_degree)
+}
+
 /// A façade receiver: [lat, lon] 0.1 m in front of its wall, the wall's outward bearing and the
 /// receiver's index among the building's exposed ones.
 fn facade_receiver(frame: &LocalFrame, facade: &Facade) -> Value {
-    let (lat, lon) = frame.to_mercator(facade.position).to_degrees();
     json!({
-        "receiver": [(lat * 1e7).round() / 1e7, (lon * 1e7).round() / 1e7],
+        "receiver": lat_lon(frame, facade.position, RECEIVER_PER_DEGREE),
         "bearing_deg": facade.outward_bearing_deg.round(),
         "index": facade.index,
     })
@@ -452,11 +465,20 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         "partial": update.partial,
         "center": [update.lat, update.lon],
         "elevation_m": ((update.receiver_altitude_m - crate::answer::RECEIVER_HEIGHT_M) * 10.0).round() / 10.0,
-        "building": update.building.map(|click| {
+        "building": update.building.map(|(click, footprint)| {
+            // Its outline, as the map draws it: each ring closed, the exterior first.
+            let outline: Vec<Vec<[f64; 2]>> = (footprint.rings.iter())
+                .map(|ring| {
+                    (ring.points.iter())
+                        .map(|&point| lat_lon(&update.frame, point, OUTLINE_PER_DEGREE))
+                        .collect()
+                })
+                .collect();
             let mut building = json!({
                 "id": format!("{:016x}", click.footprint_id),
                 "height_m": (click.height_m * 10.0).round() / 10.0,
                 "facade_receivers": click.receivers,
+                "outline": outline,
             });
             if let Some(exposure) = &update.facade_exposure {
                 building["most_exposed"] = exposed_facade(&update.frame, &exposure.most);

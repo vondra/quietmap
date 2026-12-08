@@ -153,6 +153,7 @@ impl Painted {
             source: Vec::new(),
             piece: None,
             surroundings: Some(self.archives.clone()),
+            address: false,
         };
         let mut last = None;
         answer(&self.release, lat, lon, &options, &mut |update| {

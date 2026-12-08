@@ -6,6 +6,7 @@ use crate::answer::RECEIVER_HEIGHT_M;
 use crate::building::{BuildingClick, FacadeExposure};
 use crate::candidates::DisplayRef;
 use crate::listing::EvaluatedPiece;
+use crate::obstacles::Footprint;
 use crate::scene::Ground;
 use crate::selection::LayerSelection;
 use physics::bands::lden_energy;
@@ -114,8 +115,9 @@ pub struct Update<'u> {
     /// The place's weather (the final update's): favourable propagation by period and direction,
     /// and the air's absorption.
     pub weather: Option<physics::weather::PlaceWeather>,
-    /// The building the click stands in.
-    pub building: Option<BuildingClick>,
+    /// The building the place answers for, and its footprint in `frame` (the outline the map
+    /// draws).
+    pub building: Option<(BuildingClick, &'u Footprint)>,
     /// Its most and least exposed façade receivers (the final update's).
     pub facade_exposure: Option<FacadeExposure>,
     /// Outdoor surroundings mean out to 200 m (final update, when heatmap archives are supplied).
@@ -217,7 +219,7 @@ pub fn empty_answer(
     lon: f64,
     frame: LocalFrame,
     ground: &Ground,
-    click: BuildingClick,
+    building: (BuildingClick, &Footprint),
     selections: &[LayerSelection],
     surroundings: Option<crate::surroundings::Surroundings>,
     (reads, bytes, read_seconds, started): (usize, u64, f64, std::time::Instant),
@@ -239,7 +241,7 @@ pub fn empty_answer(
         receiver_altitude_m: ground.at([0.0, 0.0])?.height_m + RECEIVER_HEIGHT_M,
         reflection_db: 0.0,
         weather: None,
-        building: Some(click),
+        building: Some(building),
         facade_exposure: None,
         surroundings,
         layers: layer_answers(selections),

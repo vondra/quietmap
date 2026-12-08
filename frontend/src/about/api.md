@@ -20,6 +20,7 @@ curl -fsS "https://quietmap.org/api/popup?lat=41.898793&lon=12.481629" | tail -n
 | `lat` | yes | Latitude in decimal degrees, within ±85.05 |
 | `lon` | yes | Longitude in decimal degrees (wrapped into −180..180) |
 | `year` | no | Configured map year (default: current map year) |
+| `address` | no | `1` for a house number's point: outdoors, it opens the building whose outline passes within 1 m |
 | `source` | no | 1 to 32 comma-separated 16-hex contributor ids for segment rays |
 | `piece` | no | Segment rank `0` to `23` (only with `source`) for ray terrain profiles |
 
@@ -27,13 +28,13 @@ An invalid parameter returns HTTP `400` with `{"error": "..."}`. If a calculatio
 
 ### Building and point answers
 
-When `(lat, lon)` falls outdoors, the answer is computed at that point, 4 m above ground. When it falls inside a building footprint, the answer is the wall-length-weighted mean of every exposed façade receiver — anchored to the building's physical exterior, so any coordinate inside the same building produces the same level and surroundings.
+When `(lat, lon)` falls outdoors, the answer is computed at that point, 4 m above ground. When it falls inside a building footprint, the answer is the wall-length-weighted mean of every exposed façade receiver — anchored to the building's physical exterior, so any coordinate inside the same building produces the same level and surroundings. With `address=1` a point outdoors within 1 m of a building's outline answers for that building, the nearest one when two are that close: house numbers are often mapped on the outline or just off the wall.
 
 | Field | Unit / type | Meaning |
 |---|---|---|
 | `partial` | boolean | `true` on intermediate ring updates, `false` on the final answer |
 | `center` | `[lat, lon]` | Requested coordinate |
-| `building` | object or `null` | `{ id, height_m, facade_receivers }` inside a building, and on the final update `most_exposed` and `least_exposed` when it has an exposed façade; `null` outdoors |
+| `building` | object or `null` | `{ id, height_m, facade_receivers, outline }` inside a building (`outline`: its rings of `[lat, lon]`, closed, the exterior first), and on the final update `most_exposed` and `least_exposed` when it has an exposed façade; `null` outdoors |
 | `total_lden` | dB or `null` | Overall day-evening-night level (rounded to 0.1 dB; `null` when silent or unassessed) |
 | `total` | `{ ld, le, ln, lden }` | Period levels (day 07–19, evening 19–23, night 23–07, Lden) |
 | `loudness` | `{ nden_sone, mean_sone }` | Final update: ISO 532-1 loudness in sone (`nden_sone` and per-period `mean_sone`) |

@@ -179,6 +179,15 @@ test('an opened row asks the popup for its parts\' sound path, and an opened pie
     ['--year', '2026', '--lat', '1', '--lon', '14', '--source', '9e478fec839d6d5f', '--piece', '23'])
 })
 
+test('a house-number result asks the popup for the building beside it, its opened rows too', async (t) => {
+  const popup = await listen(t)
+  const [first] = await lines(await popup('lat=1&lon=14&address=1'))
+  assert.deepEqual((first.value.argv as string[]).slice(2), ['--year', '2026', '--lat', '1', '--lon', '14', '--address', '1'])
+  const [row] = await lines(await popup('lat=1&lon=14&address=1&source=9e478fec839d6d5f'))
+  assert.deepEqual((row.value.argv as string[]).slice(2),
+    ['--year', '2026', '--lat', '1', '--lon', '14', '--address', '1', '--source', '9e478fec839d6d5f'])
+})
+
 test('an invalid point or year, or a HEAD request, is refused before anything runs', async (t) => {
   const app = await buildApp(config())
   t.after(() => app.close())
@@ -194,6 +203,8 @@ test('an invalid point or year, or a HEAD request, is refused before anything ru
     ['lat=50&lon=Infinity', /^lon must be/],
     ['lat=50&lon=14&year=1999', /^year must be one of 2026, 2025$/],
     ['lat=50&lon=14&year=', /^year must be one of/],
+    ['lat=50&lon=14&address=0', /^address must be 1$/],
+    ['lat=50&lon=14&address=', /^address must be 1$/],
     ['lat=50&lon=14&source=all', /^source must be/],
     ['lat=50&lon=14&source=9E478FEC839D6D5F', /^source must be/],
     ['lat=50&lon=14&source=', /^source must be/],

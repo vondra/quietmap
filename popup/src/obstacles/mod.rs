@@ -7,6 +7,7 @@
 //! stores them, cell `k` spans `[256 k, 256 (k + 1))` on each axis, and the metre frame is affine
 //! in them (the frame scales Mercator), so metres follow from the frame's two scales.
 
+mod address;
 mod containment;
 mod crossings;
 mod facades;

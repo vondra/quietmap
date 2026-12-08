@@ -234,7 +234,7 @@ impl FootprintRing {
 
 /// Deterministic tie-breaker for two parts of the same record: smaller outer area first, then
 /// lexicographic outer ring vertices so tile load order never changes part ownership.
-fn cmp_part_canonical(a: &Footprint, b: &Footprint) -> std::cmp::Ordering {
+pub(super) fn cmp_part_canonical(a: &Footprint, b: &Footprint) -> std::cmp::Ordering {
     a.rings[0]
         .twice_area()
         .total_cmp(&b.rings[0].twice_area())
@@ -253,22 +253,24 @@ fn cmp_part_canonical(a: &Footprint, b: &Footprint) -> std::cmp::Ordering {
 }
 
 /// Minimum squared Euclidean distance (m²) from `point` to any edge of `ring`.
-fn ring_distance_sq(ring: &FootprintRing, point: [f64; 2]) -> f64 {
+pub(super) fn ring_distance_sq(ring: &FootprintRing, point: [f64; 2]) -> f64 {
     ring.points
         .windows(2)
-        .map(|edge| {
-            let (a, b) = (edge[0], edge[1]);
-            let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-            let len_sq = dx * dx + dy * dy;
-            let t = if len_sq > 0.0 {
-                (((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / len_sq).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let (ex, ey) = (a[0] + t * dx - point[0], a[1] + t * dy - point[1]);
-            ex * ex + ey * ey
-        })
+        .map(|edge| segment_distance_sq(edge[0], edge[1], point))
         .fold(f64::INFINITY, f64::min)
+}
+
+/// Squared Euclidean distance (m²) from `point` to the segment from `a` to `b`.
+pub(super) fn segment_distance_sq(a: [f64; 2], b: [f64; 2], point: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len_sq = dx * dx + dy * dy;
+    let t = if len_sq > 0.0 {
+        (((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / len_sq).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (ex, ey) = (a[0] + t * dx - point[0], a[1] + t * dy - point[1]);
+    ex * ex + ey * ey
 }
 
 /// Canonical Mercator anchor and reproducible sampling seed for a physical exterior, derived

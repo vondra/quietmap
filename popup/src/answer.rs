@@ -25,6 +25,9 @@ pub struct Options {
     pub piece: Option<usize>,
     /// Resolved heatmap PMTiles archives for computing the 200 m outdoor surroundings mean.
     pub surroundings: Option<SurroundingsArchives>,
+    /// The point is a house-number search result: standing outdoors, it opens the building
+    /// beside it ([`crate::obstacles::Scene::building_of_place`]).
+    pub address: bool,
 }
 
 /// Distance from `receiver` (click metres) to the edge of the block of rings up to `ring`.

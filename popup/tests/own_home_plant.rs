@@ -86,6 +86,7 @@ fn click_at(release: &Release, east_m: f64, north_m: f64) -> ClickResult {
             source: Vec::new(),
             piece: None,
             surroundings: None,
+            address: false,
         },
         &mut |update| {
             let energy_of = |layer: Layer| {
@@ -101,7 +102,7 @@ fn click_at(release: &Release, east_m: f64, north_m: f64) -> ClickResult {
                 }
             }
             result = Some(ClickResult {
-                receivers: update.building.map(|b| b.receivers),
+                receivers: update.building.map(|(b, _)| b.receivers),
                 building_energy: energy_of(Layer::Building),
                 road_energy: energy_of(Layer::Road),
                 industry_energy: energy_of(Layer::Industry),

@@ -145,6 +145,7 @@ fn aircraft_answer(release: &Release) -> (f64, usize, f64, usize) {
             source: Vec::new(),
             piece: None,
             surroundings: None,
+            address: false,
         },
         &mut |update| {
             let layer = update
@@ -366,6 +367,7 @@ fn every_flight_ring_uses_the_complete_terrain_horizon() {
             source: Vec::new(),
             piece: None,
             surroundings: None,
+            address: false,
         },
         &mut |update| {
             let heard = update

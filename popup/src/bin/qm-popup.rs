@@ -1,7 +1,8 @@
-//! `qm-popup --prepared DIR --year YYYY --lat LAT --lon LON [--exact 1] [--source KEY,...
-//! [--piece K]] [--surroundings-nden PATH [--surroundings-lden PATH] [--surroundings-zoom Z]]`:
-//! answers one click and prints each streamed update as a line of JSON (the benchmark's and the
-//! server's reference); `--source` adds the sound path of the sources with those group ids (16 hex
+//! `qm-popup --prepared DIR --year YYYY --lat LAT --lon LON [--exact 1] [--address 1] [--source
+//! KEY,... [--piece K]] [--surroundings-nden PATH [--surroundings-lden PATH] [--surroundings-zoom
+//! Z]]`: answers one click and prints each streamed update as a line of JSON (the benchmark's and
+//! the server's reference); `--address 1` answers a house-number search result, which opens the
+//! building beside it; `--source` adds the sound path of the sources with those group ids (16 hex
 //! digits, an opened row's parts) to the final update, `--piece` only its Kth loudest piece with
 //! the ground and walls under each of its rays.
 //!
@@ -96,6 +97,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
             .map(|rank| rank.parse().map_err(|_| "--piece is not a rank"))
             .transpose()?,
         surroundings,
+        address: value(arguments, "address") == Some("1"),
     };
     let (lat, lon) = (number("lat")?, number("lon")?);
     let mut stdout = std::io::stdout().lock();

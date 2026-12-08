@@ -87,6 +87,7 @@ pub fn run_final_json(
             source,
             piece: None,
             surroundings,
+            address: false,
         },
         &mut |update| {
             last = Some(serde_json::from_str::<Value>(&update_line(update, 1)?).unwrap());

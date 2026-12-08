@@ -89,8 +89,8 @@ fn read_weather(
 }
 
 /// Step 1 & 2 of `answer`: reads click ring 1, detects whether the click lands outdoors or inside
-/// a building footprint, reads weather once at the resolved anchor, and
-/// reuses the parsed obstacle scene whenever ring-1 tiles match.
+/// a building footprint (an address also beside one, [`Scene::building_of_place`]), reads weather
+/// once at the resolved anchor, and reuses the parsed obstacle scene whenever ring-1 tiles match.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn classify_click_and_anchor<'a>(
     release: &Release,
@@ -135,7 +135,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
     let click_r1 = click_r1_cell.get().expect("click ring 1 set");
 
     let mut click_obs = parse_ring1_obstacles(click_frame, click_r1)?;
-    let click_footprint = click_obs.enclosing_building([0.0, 0.0])?;
+    let click_footprint = click_obs.building_of_place([0.0, 0.0], options.address)?;
 
     let Some(footprint) = click_footprint else {
         let weather = read_weather(release, lat, lon, &mut reads, &mut bytes, &mut read_seconds)?;
@@ -191,11 +191,14 @@ pub(crate) fn classify_click_and_anchor<'a>(
             lon,
             click_frame,
             &ground,
-            BuildingClick {
-                footprint_id: footprint.id,
-                height_m: footprint.height_m,
-                receivers: 0,
-            },
+            (
+                BuildingClick {
+                    footprint_id: footprint.id,
+                    height_m: footprint.height_m,
+                    receivers: 0,
+                },
+                &footprint,
+            ),
             &empty_selections,
             surr,
             (reads, bytes, read_seconds, started),

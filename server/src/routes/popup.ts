@@ -1,9 +1,9 @@
-// GET /api/popup?lat=&lon=[&year=][&source=ID,...[&piece=K]]: one click's answer streamed as it is
-// refined (with an opened row's sound path, or one of its pieces ray by ray, when asked), one line
-// of JSON
-// per update (application/x-ndjson), each line flushed as `qm-popup` writes it. A failed
-// computation ends the stream with one line `{"error": "..."}`; the updates before it are
-// incomplete and must not be shown as the level.
+// GET /api/popup?lat=&lon=[&year=][&address=1][&source=ID,...[&piece=K]]: one click's answer (at a
+// house number's point, `address=1`, also the building beside it) streamed as it is refined, with an
+// opened row's sound path, or one of its pieces ray by ray, when asked: one line of JSON per update
+// (application/x-ndjson), each line flushed as `qm-popup` writes it. A failed computation ends the
+// stream with one line `{"error": "..."}`; the updates before it are incomplete and must not be
+// shown as the level.
 import { join } from 'node:path'
 import { PassThrough, type Transform } from 'node:stream'
 import { constants, createGzip } from 'node:zlib'
@@ -25,7 +25,7 @@ const PIECE = /^([0-9]|1[0-9]|2[0-3])$/
 
 /** The click's point and year, or what is wrong with the query. Longitude wraps to -180..180. */
 export function parsePopupQuery(
-  query: { lat?: unknown; lon?: unknown; year?: unknown; source?: unknown; piece?: unknown },
+  query: { lat?: unknown; lon?: unknown; year?: unknown; address?: unknown; source?: unknown; piece?: unknown },
   years: readonly string[],
 ): PopupRequest | string {
   const lat = coordinate(query.lat)
@@ -34,6 +34,7 @@ export function parsePopupQuery(
   if (lon === null) return 'lon must be a number'
   const year = query.year ?? years[0]
   if (typeof year !== 'string' || !years.includes(year)) return `year must be one of ${years.join(', ')}`
+  if (query.address !== undefined && query.address !== '1') return 'address must be 1'
   if (query.source !== undefined && (typeof query.source !== 'string' || !SOURCE.test(query.source))) {
     return 'source must be one to 32 ids of 16 hex digits'
   }
@@ -44,6 +45,7 @@ export function parsePopupQuery(
     year,
     lat,
     lon: wrappedLongitude(lon),
+    ...(query.address === '1' ? { address: true } : {}),
     ...(typeof query.source === 'string' ? { source: query.source.split(',') } : {}),
     ...(typeof query.piece === 'string' ? { piece: Number(query.piece) } : {}),
   }
@@ -110,7 +112,7 @@ export async function popupRoutes(
   app: FastifyInstance,
   { runner, years, tilesDir }: { runner: PopupRunner; years: readonly string[]; tilesDir?: string },
 ): Promise<void> {
-  app.get<{ Querystring: { lat?: string; lon?: string; year?: string; source?: string; piece?: string } }>('/api/popup', {
+  app.get<{ Querystring: { lat?: string; lon?: string; year?: string; address?: string; source?: string; piece?: string } }>('/api/popup', {
     // Skip @fastify/compress (it buffers until its window fills): we gzip per line with
     // Z_SYNC_FLUSH when the client accepts gzip so partial updates still flush at once.
     compress: false,

@@ -30,7 +30,7 @@ pub(super) fn popup_reference(
             let options = popup::answer::Options::default();
             let mut last = None;
             popup::answer::answer(release, lat, lon, &options, &mut |update| {
-                let assessed = (update.building).is_none_or(|building| building.receivers > 0);
+                let assessed = (update.building).is_none_or(|(building, _)| building.receivers > 0);
                 if !update.partial && assessed {
                     let mut ndens = [0.0; LAYERS + 1];
                     let mut energy = [0.0; LAYERS];

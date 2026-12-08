@@ -4,6 +4,8 @@ export interface SearchResult {
   secondary: string
   lat: number
   lon: number
+  /** A house-number result: it opens the building beside it, not only the one it stands in. */
+  address?: true
 }
 
 /** The popup's Web Mercator latitude limit, rounded inwards. */

@@ -119,6 +119,7 @@ fn click(release: &Release, east_m: f64) -> (f64, Option<usize>) {
             source: Vec::new(),
             piece: None,
             surroundings: None,
+            address: false,
         },
         &mut |update| {
             let road = update
@@ -126,7 +127,7 @@ fn click(release: &Release, east_m: f64) -> (f64, Option<usize>) {
                 .iter()
                 .find(|layer| layer.layer == Layer::Road)
                 .unwrap();
-            let receivers = update.building.map(|building| building.receivers);
+            let receivers = update.building.map(|(building, _)| building.receivers);
             last = Some((physics::bands::lden_energy(&road.energy), receivers));
             Ok(())
         },
@@ -148,6 +149,7 @@ fn road_answer(release: &Release, exact: bool) -> ([f64; PERIODS], usize, usize)
             source: Vec::new(),
             piece: None,
             surroundings: None,
+            address: false,
         },
         &mut |update| {
             let road = update
@@ -217,6 +219,7 @@ fn the_last_row_counts_the_sources_the_list_leaves_out() {
             source: Vec::new(),
             piece: None,
             surroundings: None,
+            address: false,
         },
         &mut |update| {
             let road = update
@@ -259,6 +262,7 @@ fn a_road_on_a_bridge_emits_from_its_deck() {
                 source: vec![1],
                 piece: Some(0),
                 surroundings: None,
+                address: false,
             },
             &mut |update| {
                 pieces = update.pieces.clone();
@@ -307,6 +311,7 @@ fn an_asked_source_lists_every_piece_of_it() {
             source: vec![1],
             piece: None,
             surroundings: None,
+            address: false,
         },
         &mut |update| {
             let road = update
@@ -426,6 +431,7 @@ fn a_source_on_the_edge_of_the_read_block_is_answered() {
             source: Vec::new(),
             piece: None,
             surroundings: None,
+            address: false,
         },
         &mut |update| {
             let layer = update
@@ -502,6 +508,7 @@ fn the_sampled_answer_is_within_a_twentieth_of_a_decibel_and_reproducible() {
                 source: Vec::new(),
                 piece: None,
                 surroundings: None,
+                address: false,
             },
             &mut |update| {
                 let layer = update
@@ -604,6 +611,7 @@ fn a_sampled_layer_sounds_as_the_exact_one() {
                 source: Vec::new(),
                 piece: None,
                 surroundings: None,
+                address: false,
             },
             &mut |update| {
                 last = update.loudness.as_ref().map(|loudness| loudness.nden_sone);

@@ -111,7 +111,7 @@ impl<'a> PlaceRun<'a> {
                 0.0
             },
             weather: last_ring.then_some(self.place.weather),
-            building: self.place.building.as_ref().map(|b| b.click),
+            building: (self.place.building.as_ref()).map(|b| (b.click, &b.footprint)),
             facade_exposure: out.facade_exposure,
             surroundings: surroundings_out,
             layers: std::mem::take(&mut out.layers),

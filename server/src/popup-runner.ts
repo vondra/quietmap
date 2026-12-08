@@ -12,6 +12,8 @@ export interface PopupRequest {
   year: string
   lat: number
   lon: number
+  /** The point is a house-number search result: it opens the building beside it. */
+  address?: true
   /** An opened row's sound path: the group ids of its parts (16 hex digits each). */
   source?: string[]
   /** Of that source, only its piece of this rank (loudest first) with every ray's ground. */
@@ -54,6 +56,7 @@ export function popupArguments(preparedDir: string, request: PopupRequest): stri
     '--year', request.year,
     '--lat', String(request.lat),
     '--lon', String(request.lon),
+    ...(request.address ? ['--address', '1'] : []),
     ...(request.source ? ['--source', request.source.join(',')] : []),
     ...(request.piece !== undefined ? ['--piece', String(request.piece)] : []),
     ...(request.surroundings

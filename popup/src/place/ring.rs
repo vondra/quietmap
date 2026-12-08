@@ -173,7 +173,7 @@ pub(crate) fn build_place(
     if let Some((anchor, exterior_seed)) = setup.anchor_info {
         let click_in_anchor = setup.frame.to_metres(click_origin);
         let footprint = obstacles
-            .enclosing_building(click_in_anchor)?
+            .building_of_place(click_in_anchor, options.address)?
             .ok_or("building disappeared after exterior re-anchoring")?;
         let building_place = Place::building(
             anchor,
@@ -200,7 +200,7 @@ pub(crate) fn build_place(
                 lon,
                 setup.frame,
                 ground,
-                building.click,
+                (building.click, &building.footprint),
                 &empty_selections,
                 surroundings,
                 io,

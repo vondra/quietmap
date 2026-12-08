@@ -185,7 +185,8 @@ export async function searchRoutes(app: FastifyInstance, { photonUrl }: { photon
       for (const f of data.features) {
         if (!searchable(f.properties)) continue
         const { display_name, secondary } = formatPhotonResult(f.properties)
-        const result = { display_name, secondary, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }
+        const result: SearchResult = { display_name, secondary, lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+          ...(f.properties.housenumber ? { address: true } : {}) }
         if (results.some(shown => samePlace(shown, result))) continue
         results.push(result)
         if (results.length === SHOWN) break
