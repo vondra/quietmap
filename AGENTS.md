@@ -50,6 +50,9 @@ One look for the whole web, quiet around the map and its noise colours:
   for a touch screen's actions.
 - An action where and when the visitor needs it: the account at the top right, the microphone and the
   camera on a touch screen at the open place, nothing explained in more than two sentences.
+- The fewer things on the page, the better: only what matters, and nothing over the map that explains it
+  (no legend, guide or instructions). A UI that needs them is designed again; the colours speak for
+  themselves, a click gives the number.
 
 ## Data
 

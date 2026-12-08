@@ -30,12 +30,6 @@ html, body {
   padding: 0 10px 10px 0;
   max-width: calc(100% - 49px);
 }
-/* The colour scale (ColourScale) between the credit and the ⓘ: a credit folding away leaves it in place. */
-.maplibregl-ctrl-bottom-right .maplibregl-ctrl.colour-scale {
-  order: 1;
-  flex-shrink: 0;
-  margin: 0;
-}
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl.maplibregl-ctrl-attrib {
   margin: 0;
   border-radius: 4px;
@@ -45,7 +39,7 @@ html, body {
   color: var(--foreground) !important;
 }
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl.about-control {
-  order: 2;
+  order: 1;
   flex-shrink: 0;
   margin: 0;
   width: 26px;
@@ -139,14 +133,6 @@ html, body {
   }
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl.maplibregl-ctrl-attrib a {
     color: #404040 !important;
-  }
-  /* The colour scale at the left, the row's 10 px gap over the control row (16 px from the bottom, 44 px
-     high) or over an open sheet, and over the credit either way; never up into the search field (12 to
-     56 px from the top, the scale 24 px high): on a short screen a tall sheet covers it instead. */
-  .maplibregl-ctrl-bottom-right .maplibregl-ctrl.colour-scale {
-    position: fixed;
-    left: 10px;
-    bottom: min(calc(max(16px + 44px, var(--sheet-height, 0px)) + var(--map-footer-height) + 10px), calc(100dvh - 88px));
   }
 }
 

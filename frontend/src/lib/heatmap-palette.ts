@@ -14,27 +14,22 @@ import { cellByte, HM3_SILENCE, type Metric } from './hm3-decoder.ts'
 // Heathrow's runway ends). The lightness falls with loudness, so the ramp still reads in grey and to
 // deuteranope and protanope eyes. Interpolated in CIELAB by the cell's level (phon, so log2(sone), or
 // dB); opacity rises with it.
-const COLOURS: { name: string; lab: Lab; op: number }[] = [
-  { name: 'clear', lab: lch(88, 72, 90), op: 0 },
-  { name: 'yellow', lab: lch(88, 72, 90), op: 0.45 },
-  { name: 'orange', lab: lch(67, 82, 58), op: 0.65 },
-  { name: 'red', lab: lch(50, 82, 36), op: 0.8 },
-  { name: 'purple', lab: lch(41, 57, 325), op: 0.88 },
-  { name: 'dark purple', lab: lch(22, 45, 318), op: 0.94 },
+const COLOURS: { lab: Lab; op: number }[] = [
+  { lab: lch(88, 72, 90), op: 0 },
+  { lab: lch(88, 72, 90), op: 0.45 },
+  { lab: lch(67, 82, 58), op: 0.65 },
+  { lab: lch(50, 82, 36), op: 0.8 },
+  { lab: lch(41, 57, 325), op: 0.88 },
+  { lab: lch(22, 45, 318), op: 0.94 },
 ]
 
-// Where each colour stands, in sone and in dB. Lden's are the levels of the EU's noise maps and the
-// WHO's guidelines: clear under 35 dB, yellow from 45 (WHO 2018's aircraft guideline, its lowest),
-// orange 55 (the lowest band Directive 2002/49 maps report; WHO's road guideline is 53), red 65,
-// purple 70 and dark purple from 75 (the Directive's top band).
-const STOP_LEVELS: Record<Metric, number[]> = {
-  nden: [1, 3, 6, 12, 24, 48],
-  lden: [35, 45, 55, 65, 70, 75],
-}
-/** The stops as cell bytes (twice the level). */
+// Where each colour stands, as a cell byte (twice the level). Lden's are the levels of the EU's noise
+// maps and the WHO's guidelines: clear under 35 dB, yellow from 45 (WHO 2018's aircraft guideline,
+// its lowest), orange 55 (the lowest band Directive 2002/49 maps report; WHO's road guideline is
+// 53), red 65, purple 70 and dark purple from 75 (the Directive's top band).
 const STOP_BYTES: Record<Metric, number[]> = {
-  nden: STOP_LEVELS.nden.map(sone => cellByte('nden', sone)),
-  lden: STOP_LEVELS.lden.map(db => cellByte('lden', db)),
+  nden: [1, 3, 6, 12, 24, 48].map(sone => cellByte('nden', sone)),
+  lden: [35, 45, 55, 65, 70, 75].map(db => cellByte('lden', db)),
 }
 
 type Lab = readonly [number, number, number]
@@ -90,15 +85,6 @@ export function paletteHex(metric: Metric, level: number): string {
   const byte = cellByte(metric, level)
   const { rgb } = lerpStop(metric, Number.isFinite(byte) ? byte : 0)
   return '#' + rgb.map((c) => c.toString(16).padStart(2, '0')).join('')
-}
-
-/** The map's key in `metric` (ColourScale): each stop's level, its colour's name and that colour as
- *  the map paints it over white. */
-export function paletteStops(metric: Metric): { level: number; name: string; rgb: Rgb }[] {
-  return STOP_LEVELS[metric].map((level, at) => {
-    const { name, lab, op } = COLOURS[at]
-    return { level, name, rgb: rgbOfLab(lab).map((c) => Math.round(op * c + (1 - op) * 255)) as Rgb }
-  })
 }
 
 /**
