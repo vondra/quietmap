@@ -24,7 +24,8 @@ are clicked in the popup, November 2026.
 | <span style="white-space:nowrap"><span style="display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:middle;border:1px solid rgba(0,0,0,.15);background:#592d6b"></span> dark purple</span> | 48 and more | The Hanger Lane gyratory on the A40, London (63.0, 85&nbsp;dB) |
 
 The colours blend smoothly in between. A quiet place stays clear on every base map, satellite and
-terrain too; the loud ones grow dark and opaque. The swatches show them over a white map. What a sone is, and how it
+terrain too; the loud ones grow dark and opaque. The swatches show them over a white map. The strip at
+the bottom of the map gives the same scale in the quantity the map shows. What a sone is, and how it
 differs from a decibel, is on [Noise at a point](/about/noise-at-a-point#what-the-numbers-mean).
 
 The hover reads “Below map range” when the selected sources fall below the map's scale,

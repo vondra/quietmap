@@ -20,12 +20,21 @@ html, body {
   bottom: 10px !important;
 }
 
-/* The basemap's required attribution stays at the bottom; all noise-model credits live in About. */
+/* The basemap's required attribution stays at the bottom; all noise-model credits live in About. The
+   corner's row keeps clear of the zoom buttons' column (10 + 29 px and a 10 px gap): a long credit
+   wraps instead, the one control of the row that shrinks. */
 .maplibregl-ctrl-bottom-right {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 0 10px 10px 0;
+  max-width: calc(100% - 49px);
+}
+/* The colour scale (ColourScale) between the credit and the ⓘ: a credit folding away leaves it in place. */
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl.colour-scale {
+  order: 1;
+  flex-shrink: 0;
+  margin: 0;
 }
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl.maplibregl-ctrl-attrib {
   margin: 0;
@@ -36,7 +45,8 @@ html, body {
   color: var(--foreground) !important;
 }
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl.about-control {
-  order: 1;
+  order: 2;
+  flex-shrink: 0;
   margin: 0;
   width: 26px;
   height: 26px;
@@ -129,6 +139,13 @@ html, body {
   }
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl.maplibregl-ctrl-attrib a {
     color: #404040 !important;
+  }
+  /* The colour scale at the left, the row's 10 px gap over the control row (16 px from the bottom, 44 px
+     high) or over an open sheet, and over the credit either way. */
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl.colour-scale {
+    position: fixed;
+    left: 10px;
+    bottom: calc(max(16px + 44px, var(--sheet-height, 0px)) + var(--map-footer-height) + 10px);
   }
 }
 

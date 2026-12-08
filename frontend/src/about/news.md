@@ -15,6 +15,9 @@ intro: What changed in the map each month, and what comes next.
 
 - **The whole map painted again.** Every square of the world was painted again by 3 December, so the
   Lden map covers the whole world and the flights sound as they pass everywhere.
+- **Zoom 18 and a colour scale.** The map zooms in to 18, four times closer than before, where the
+  standard map labels house numbers and the satellite map shows its sharpest imagery. A strip at the
+  bottom of the map gives the colours' levels in sone, or in decibels when the map shows Lden.
 - **Industrial sites.** A site's kind comes from its tags and from registers, now including the
   United States' permits, mines and power plants, by [one set of rules](/about/data-preparation#industry):
   an estate does not become a refinery because one stands in it, a firm's office tag does not make its

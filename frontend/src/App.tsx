@@ -351,8 +351,9 @@ export default function App() {
       <div className="absolute inset-0 z-[1002] pointer-events-none">
         {/* The layers card and the detail card are shrinkable flex items (min-h-0)
             that scroll their own content, so on a short viewport both stay reachable. The column ends
-            over the map's corner, whose credits and ⓘ stay in sight with every card open. */}
-        <div className="map-card-column hidden md:flex absolute top-3 right-(--map-gutter) bottom-11 flex-col gap-2 w-(--map-card-column) overflow-hidden">
+            8 px over the map's corner row (10 px from the bottom, as high as its ⓘ or its credit wrapped
+            on a narrow screen), whose credits and ⓘ stay in sight with every card open. */}
+        <div className="map-card-column hidden md:flex absolute top-3 right-(--map-gutter) bottom-[max(44px,calc(var(--map-footer-height,0px)+18px))] flex-col gap-2 w-(--map-card-column) overflow-hidden">
           <ControlCard
             tab={desktop ? cardTab : null}
             onTabChange={setCardTab}

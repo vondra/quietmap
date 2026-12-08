@@ -1,5 +1,5 @@
-// The map: basemap, noise heatmap, quiet zones, places to stay, hover readout, search flight, the
-// click popup and the track of the loudest flight highlighted in it.
+// The map: basemap, noise heatmap and its colour scale, quiet zones, places to stay, hover readout,
+// search flight, the click popup and the track of the loudest flight highlighted in it.
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import Map, { NavigationControl, GeolocateControl, useMap, type MapRef, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
 import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance, type StyleSpecification } from 'maplibre-gl'
@@ -14,6 +14,7 @@ import { useMediaQuery } from '../hooks/useMediaQuery'
 import { HEATMAP_LAYERS, publishes, sourceOf, surroundingsOf, useTileBuild, type HeatmapSource } from '../lib/tile-urls'
 import HoverTooltip from './HoverTooltip'
 import AboutControl from './AboutControl'
+import ColourScale from './ColourScale'
 import MapCredits from './MapCredits'
 import IsochronLayer from './IsochronLayer'
 import DataLayersOverlay from './DataLayersOverlay'
@@ -193,6 +194,7 @@ export default function MapView({
       <NavigationControl position="bottom-left" showCompass={false} />
       <MapCredits folds={bm === 'standard'} />
       <AboutControl />
+      <ColourScale metric={metric} />
       {/* Precise location is user-triggered (Google pattern): the initial view
           only approximates from browser language (utils/initial-view.ts); GPS
           fires on this button's click, when the permission prompt is expected. */}
