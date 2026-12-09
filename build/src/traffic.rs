@@ -2,19 +2,21 @@
 //! (its dwellings times its country's trips per dwelling, or its activity's trips by floor area:
 //! dev4's rates) join the nearest road within 50 m. Down the local streets (residential, living,
 //! service, unclassified) each trip end travels to the nearest main road along a shortest-path
-//! tree, so a street carries what the buildings behind it make, and no street more than the one
-//! it drains into (dev4 added a background of 327-590 vehicles a day to every street and gave a
-//! whole street its busiest row). The trip ends are also summed per cell of the square: their sum
-//! around a road measures how much its surroundings generate.
+//! tree, so a street carries what the buildings behind it make, at least what every street
+//! draining into it carries (dev4 added a background of 327-590 vehicles a day to every street and
+//! gave a whole street its busiest row). Which local streets are a shortcut between main roads,
+//! shorter than the main roads' way between their junctions, is told apart ([`shortcut`]). The trip ends are also summed
+//! per cell of the square: their sum around a road measures how much its surroundings generate.
 //!
 //! One file per square, `<out>/z9/<x>/<y>.traffic`: per row of the square's `roads.arrow` the
-//! trip ends routed through it (NaN where the row is no local street of a tree), then the square's
-//! grid of trip ends.
+//! trip ends routed through it (NaN where the row is no local street of a tree), then per row
+//! whether it is a shortcut, then the square's grid of trip ends.
 
 pub(crate) mod hotel_trip_rate_fit;
 pub(crate) mod preparation;
 mod preparation_buildings;
 pub(crate) mod preparation_model;
+mod shortcut;
 
 use crate::dev4::{Dev4, SQUARES_PER_AXIS, Square, Z30_QUANTUM_M, cell, column, require_stamp};
 use crate::source_tables::TripRates;
@@ -34,13 +36,16 @@ const SQUARE_Z30: i64 = 1 << 21;
 const CELL_Z30: i64 = SQUARE_Z30 / GRID_SIDE as i64;
 /// A building joins the nearest road within this distance (dev4's frontage).
 const FRONTAGE_M: f64 = 50.0;
-const MAGIC: &[u8; 8] = b"QMTRAF02";
+const MAGIC: &[u8; 8] = b"QMTRAF03";
 
 /// dev4 road classes: the local streets a tree runs down; tracks carry nothing.
 const LOCAL_CLASSES: [u8; 4] = [5, 6, 7, 9];
 const TRACK_CLASS: u8 = 8;
 /// dev4 access codes closed to motor vehicles (no, and dev4's other excluded code).
 pub(crate) const CLOSED_ACCESS: [u8; 2] = [2, 4];
+/// The access code of a road anyone may drive through (not private, destination, permissive,
+/// customers, agricultural or forestry; a local one's own buildings' trips still route along it).
+const OPEN_TO_ALL: u8 = 0;
 
 /// Countries the table does not list.
 const WORLD_TRIPS_PER_DWELLING: f64 = 3.68;
@@ -55,6 +60,10 @@ struct RoadRow {
     /// Under the ground: it routes, but no building beside its line joins it.
     tunnel: bool,
     country: u16,
+    /// The roads' `oneway` code: 0 both ways, 2 against its geometry, else along it.
+    direction: u8,
+    /// The roads' `access` code (0 open, 1 private, 3 destination, 5 permissive, ...).
+    access: u8,
 }
 
 impl RoadRow {
@@ -162,19 +171,22 @@ pub struct SquareTraffic {
     /// Per row of `roads.arrow`: the trip ends routed through it, NaN where the row is no local
     /// street of a tree.
     pub flows: Vec<f32>,
+    /// Per row: a local street that is a shortcut between main roads ([`shortcut`]).
+    pub shortcut: Vec<bool>,
     /// Trip ends per grid cell, rows from the north.
     pub grid: Vec<f32>,
 }
 
 impl SquareTraffic {
     fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(16 + 4 * self.flows.len() + 4 * self.grid.len());
+        let mut bytes = Vec::with_capacity(grid_offset(self.flows.len()) + 4 * self.grid.len());
         bytes.extend_from_slice(MAGIC);
         bytes.extend_from_slice(&(self.flows.len() as u32).to_le_bytes());
         bytes.extend_from_slice(&(GRID_SIDE as u32).to_le_bytes());
         for flow in &self.flows {
             bytes.extend_from_slice(&flow.to_le_bytes());
         }
+        bytes.extend(self.shortcut.iter().map(|&shortcut| u8::from(shortcut)));
         for value in &self.grid {
             bytes.extend_from_slice(&value.to_le_bytes());
         }
@@ -182,14 +194,12 @@ impl SquareTraffic {
     }
 
     fn decode(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() < 16 || &bytes[..8] != MAGIC {
-            return Err("traffic: bad magic".into());
-        }
-        let count = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()) as usize;
-        let (rows, side) = (count(8), count(12));
-        if side != GRID_SIDE || bytes.len() != grid_offset(rows) + 4 * side * side {
-            return Err("traffic: length does not match the counts".into());
-        }
+        let header: &[u8; 16] = bytes
+            .get(..16)
+            .and_then(|head| head.try_into().ok())
+            .ok_or("traffic: no header")?;
+        let rows = rows_of(header, bytes.len() as u64)?;
+        let side = GRID_SIDE;
         let floats = |from: usize, n: usize| -> Vec<f32> {
             bytes[from..from + 4 * n]
                 .chunks_exact(4)
@@ -198,6 +208,10 @@ impl SquareTraffic {
         };
         Ok(SquareTraffic {
             flows: floats(16, rows),
+            shortcut: bytes[16 + 4 * rows..grid_offset(rows)]
+                .iter()
+                .map(|&byte| byte != 0)
+                .collect(),
             grid: floats(grid_offset(rows), side * side),
         })
     }
@@ -221,9 +235,34 @@ pub fn read(out: &Path, square: Square) -> Result<Option<SquareTraffic>, String>
     }
 }
 
-/// Where a traffic file's grid starts: after the header and one flow per row.
+/// Where a traffic file's grid starts: after the header, one flow and one shortcut byte per row.
 fn grid_offset(rows: usize) -> usize {
-    16 + 4 * rows
+    16 + 5 * rows
+}
+
+/// The rows of a traffic file of this format by its header and its length in bytes: its magic,
+/// the grid's side and the length its counts make (one check for the readers and for a resumed
+/// build, which keeps only what the readers take).
+fn rows_of(header: &[u8; 16], length: u64) -> Result<usize, String> {
+    if &header[..8] != MAGIC {
+        return Err("traffic: bad magic".into());
+    }
+    let count = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().unwrap()) as usize;
+    let (rows, side) = (count(8), count(12));
+    if side != GRID_SIDE || length != (grid_offset(rows) + 4 * side * side) as u64 {
+        return Err("traffic: length does not match the counts".into());
+    }
+    Ok(rows)
+}
+
+/// The header of an open traffic file and its rows ([`rows_of`]).
+fn file_rows(file: &mut std::fs::File) -> Result<usize, String> {
+    use std::io::Read;
+    let mut header = [0u8; 16];
+    file.read_exact(&mut header)
+        .map_err(|error| error.to_string())?;
+    let length = file.metadata().map_err(|error| error.to_string())?.len();
+    rows_of(&header, length)
 }
 
 /// The grid of a square's traffic file alone (the rows' flows are not read).
@@ -236,13 +275,8 @@ pub fn read_grid(out: &Path, square: Square) -> Result<Option<Vec<f32>>, String>
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(context(error)),
     };
-    let mut header = [0u8; 16];
-    file.read_exact(&mut header).map_err(context)?;
-    if &header[..8] != MAGIC {
-        return Err(format!("{}: bad magic", path.display()));
-    }
-    let rows = u32::from_le_bytes(header[8..12].try_into().unwrap()) as u64;
-    file.seek(SeekFrom::Start(grid_offset(rows as usize) as u64))
+    let rows = file_rows(&mut file).map_err(|error| format!("{}: {error}", path.display()))?;
+    file.seek(SeekFrom::Start(grid_offset(rows) as u64))
         .map_err(context)?;
     let mut bytes = vec![0u8; 4 * GRID_SIDE * GRID_SIDE];
     file.read_exact(&mut bytes).map_err(context)?;
@@ -254,8 +288,9 @@ pub fn read_grid(out: &Path, square: Square) -> Result<Option<Vec<f32>>, String>
     ))
 }
 
-/// Builds the traffic files of `squares` (a square already written is kept, so a rerun
-/// resumes); returns how many it wrote.
+/// Builds the traffic files of `squares` (a square already written in this format is kept, so a
+/// rerun resumes; one of an earlier format, which no reader takes, is written again); returns how
+/// many it wrote.
 pub fn build(
     tables: &TripRates,
     dev4: &Dev4,
@@ -267,7 +302,7 @@ pub fn build(
         .par_iter()
         .map(|&square| -> Result<usize, String> {
             let target = path(out, square);
-            if target.exists() {
+            if written_in_this_format(&target) {
                 return Ok(0);
             }
             let Some(traffic) = square_traffic(tables, dev4, square)? else {
@@ -282,6 +317,11 @@ pub fn build(
         })
         .collect::<Result<Vec<_>, String>>()?;
     Ok(written.iter().sum())
+}
+
+/// Whether `target` is a traffic file the readers take ([`rows_of`]).
+fn written_in_this_format(target: &Path) -> bool {
+    std::fs::File::open(target).is_ok_and(|mut file| file_rows(&mut file).is_ok())
 }
 
 fn read_roads(dev4: &Dev4, square: Square) -> Result<Option<Vec<RoadRow>>, String> {
@@ -304,7 +344,7 @@ fn read_roads(dev4: &Dev4, square: Square) -> Result<Option<Vec<RoadRow>>, Strin
             i32s("end_gx")?,
             i32s("end_gy")?,
         );
-        let (class, access) = (u8s("road_class")?, u8s("access")?);
+        let (class, access, direction) = (u8s("road_class")?, u8s("access")?, u8s("oneway")?);
         let length = get("length_m")?.as_primitive::<Float32Type>();
         let tunnel = get("tunnel")?.as_boolean();
         let country = get("country_iso")?.as_primitive::<UInt16Type>();
@@ -319,6 +359,8 @@ fn read_roads(dev4: &Dev4, square: Square) -> Result<Option<Vec<RoadRow>>, Strin
                 open: !CLOSED_ACCESS.contains(&access.value(row)),
                 tunnel: tunnel.value(row),
                 country: country.value(row),
+                direction: direction.value(row),
+                access: access.value(row),
             });
         }
     }
@@ -497,7 +539,7 @@ fn square_traffic(
     let scale = metres_per_z30(roads.first().map_or(1 << 29, |row| row.ends[0].1));
     let metres = |(gx, gy): (i32, i32)| [f64::from(gx) * scale, f64::from(gy) * scale];
     let loads = assign(tables, &roads, &buildings, scale, &metres);
-    let flows = trees(&roads, &loads);
+    let (flows, shortcut) = trees(&roads, &loads);
     // The grid: every building's trip ends in its cell (rows from the north).
     let mut grid = vec![0f32; GRID_SIDE * GRID_SIDE];
     for building in &buildings {
@@ -506,7 +548,11 @@ fn square_traffic(
         let (row, column) = grid_cell(square, building.at);
         grid[row * GRID_SIDE + column] += trip_ends as f32;
     }
-    Ok(Some(SquareTraffic { flows, grid }))
+    Ok(Some(SquareTraffic {
+        flows,
+        shortcut,
+        grid,
+    }))
 }
 
 /// The buildings' trip ends per road row (each building on its nearest open road within the
@@ -592,8 +638,9 @@ fn distance_to_segment(p: [f64; 2], d: [f64; 2]) -> f64 {
     (p[0] - t * d[0]).hypot(p[1] - t * d[1])
 }
 
-/// The service trees: per row the trip ends routed through it (NaN off the trees).
-fn trees(roads: &[RoadRow], loads: &Loads) -> Vec<f32> {
+/// The service trees: per row the trip ends routed through it (NaN off the trees), and whether it
+/// is a shortcut between main roads ([`shortcut`]).
+fn trees(roads: &[RoadRow], loads: &Loads) -> (Vec<f32>, Vec<bool>) {
     let mut ids: HashMap<(i32, i32), u32> = HashMap::new();
     let mut node = |at: (i32, i32)| {
         let next = ids.len() as u32;
@@ -724,17 +771,24 @@ fn trees(roads: &[RoadRow], loads: &Loads) -> Vec<f32> {
             flow[parent as usize] += inflow;
         }
     }
-    roads
+    let in_tree: Vec<bool> = roads.iter().map(RoadRow::in_tree).collect();
+    let flows = in_tree
         .iter()
         .zip(&flow)
-        .map(|(row, &value)| {
-            if row.in_tree() {
-                value as f32
-            } else {
-                f32::NAN
-            }
+        .map(|(&tree, &value)| if tree { value as f32 } else { f32::NAN })
+        .collect();
+    let graph: Vec<shortcut::ShortcutRow> = roads
+        .iter()
+        .zip(&ends)
+        .map(|(row, &ends)| shortcut::ShortcutRow {
+            ends,
+            length_m: row.length_m,
+            direction: row.direction,
+            local: row.in_tree() && row.access == OPEN_TO_ALL,
+            main: row.drains() && row.access == OPEN_TO_ALL,
         })
-        .collect()
+        .collect();
+    (flows, shortcut::shortcut_rows(&graph, nodes))
 }
 
 /// A total order on finite distances for the heap.
@@ -849,6 +903,8 @@ mod tests {
             open: true,
             tunnel: false,
             country: u16::from_le_bytes(*b"CZ"),
+            direction: 0,
+            access: 0,
         }
     }
 
@@ -869,9 +925,13 @@ mod tests {
             row((2, 0), (3, 0), 5),
             row((2, 0), (2, 1), 5),
         ];
-        let flows = trees(&roads, &loads(vec![500.0, 10.0, 20.0, 30.0]));
+        let (flows, shortcut) = trees(&roads, &loads(vec![500.0, 10.0, 20.0, 30.0]));
         assert!(flows[0].is_nan());
         assert_eq!(&flows[1..], &[60.0, 20.0, 30.0]);
+        assert_eq!(
+            shortcut, [false; 4],
+            "a cul-de-sac and its branch are no shortcut"
+        );
     }
 
     #[test]
@@ -884,7 +944,7 @@ mod tests {
             row((1, 0), (1, 1), 5),
             row((2, 0), (1, 1), 5),
         ];
-        let flows = trees(&roads, &loads(vec![500.0, 10.0, 20.0, 30.0]));
+        let (flows, _) = trees(&roads, &loads(vec![500.0, 10.0, 20.0, 30.0]));
         assert_eq!(flows[1] + flows[2], 60.0);
     }
 
@@ -898,7 +958,12 @@ mod tests {
             row((2, 0), (3, 0), 5),
             row((2, 0), (2, 5), 5),
         ];
-        let flows = trees(&roads, &loads(vec![0.0, 0.0, 4.0, 4.0, 10.0]));
+        let (flows, shortcut) = trees(&roads, &loads(vec![0.0, 0.0, 4.0, 4.0, 10.0]));
+        assert_eq!(
+            shortcut,
+            [false, false, true, true, false],
+            "the street joins two main roads that do not meet"
+        );
         // Node 2 lies 100 m from both ends: its trips drain to one of them, never both.
         assert_eq!(flows[4], 10.0);
         assert!((flows[2] + flows[3] - 18.0).abs() < 1e-9);
@@ -1022,11 +1087,13 @@ mod tests {
     fn traffic_files_round_trip() {
         let traffic = SquareTraffic {
             flows: vec![1.5, f32::NAN, 7.0],
+            shortcut: vec![true, false, false],
             grid: (0..GRID_SIDE * GRID_SIDE).map(|i| i as f32).collect(),
         };
         let back = SquareTraffic::decode(&traffic.encode()).unwrap();
         assert_eq!(back.flows[0], 1.5);
         assert!(back.flows[1].is_nan());
+        assert_eq!(back.shortcut, traffic.shortcut);
         assert_eq!(back.grid, traffic.grid);
         // The grid alone, as the sources read it from the file.
         let out = std::env::temp_dir().join(format!("qm-traffic-grid-{}", std::process::id()));
@@ -1035,6 +1102,18 @@ mod tests {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(&file, traffic.encode()).unwrap();
         assert_eq!(read_grid(&out, square).unwrap().unwrap(), traffic.grid);
+        // A file of the format before, a cut one and one with bytes after its grid are no traffic
+        // files to resume from or read: a resumed build writes them again.
+        assert!(written_in_this_format(&file));
+        let mut earlier = traffic.encode();
+        earlier[..8].copy_from_slice(b"QMTRAF02");
+        let mut longer = traffic.encode();
+        longer.push(0);
+        for bytes in [earlier, traffic.encode()[..8].to_vec(), longer] {
+            std::fs::write(&file, bytes).unwrap();
+            assert!(!written_in_this_format(&file));
+            assert!(read(&out, square).is_err() && read_grid(&out, square).is_err());
+        }
         std::fs::remove_dir_all(&out).unwrap();
     }
 

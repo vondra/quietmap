@@ -1,8 +1,8 @@
 //! The daily traffic of the road rows nobody counted, from the buildings ([`crate::traffic`]): a
-//! local street carries the trip ends routed down it to the nearest main road, no background and
-//! no street more than the one it drains into, and in a town an unclassified street, or a
-//! residential one that carries a bus line, at least what its trip ends around predict for an
-//! unclassified street; a secondary, tertiary or unclassified road takes the counted roads'
+//! local street carries the trip ends routed down it to the nearest main road, and in a town an
+//! unclassified street, or a residential street that a bus line runs along or a two-way one that is
+//! a shortcut between main roads, at least what its trip ends around predict for an unclassified
+//! street; a secondary, tertiary or unclassified road takes the counted roads'
 //! relation between their traffic and the trip ends generated around them, and a motorway, trunk,
 //! primary road or link that of the major-road model, in the countries whose counts it predicts
 //! better than their class constants (the year run's building-road-models table,
@@ -10,9 +10,10 @@
 //! count copied from a main road (`road_copies`) takes the model in every country. Squares whose
 //! buildings are not mapped keep dev4's guesses, and a copy carries none.
 
-use crate::dev4::Square;
+use crate::dev4::{Square, Table, column};
 use crate::source_tables::{BusModel, MainModel, RoadModels};
 use crate::traffic::{SquareTraffic, Surroundings};
+use arrow_array::{Float32Array, UInt8Array};
 use std::path::Path;
 
 const MAPPED_TRIP_ENDS_PER_KM: f64 = 30.0;
@@ -128,13 +129,35 @@ pub struct BuildingTraffic {
 }
 
 impl BuildingTraffic {
-    /// The traffic of `square`'s rows, `None` where the square has no traffic file or its
-    /// buildings are not mapped (`local_km`: the length of its local streets).
-    pub fn load(dir: &Path, square: Square, local_km: f64) -> Result<Option<Self>, String> {
+    /// The traffic of the rows of `square`'s road table `roads` (the traffic file's rows must be
+    /// its rows), `None` where the square has no traffic file or its buildings are not mapped.
+    pub fn load(dir: &Path, square: Square, roads: &Table) -> Result<Option<Self>, String> {
         let Some(traffic) = crate::traffic::read(dir, square)? else {
             return Ok(None);
         };
+        let mut rows = 0;
+        let mut local_m = 0.0;
+        for batch in &roads.batches {
+            let class = column::<UInt8Array>(batch, "road_class")?;
+            let length = column::<Float32Array>(batch, "length_m")?;
+            rows += batch.num_rows();
+            local_m += (0..batch.num_rows())
+                .filter(|&row| {
+                    TREE_CLASSES.contains(&class.value(row)) || class.value(row) == UNCLASSIFIED
+                })
+                .map(|row| f64::from(length.value(row)))
+                .sum::<f64>();
+        }
+        if traffic.flows.len() != rows {
+            return Err(format!(
+                "square {}:{}: {} rows of traffic for {rows} road rows",
+                square.x,
+                square.y,
+                traffic.flows.len()
+            ));
+        }
         let generated: f64 = traffic.grid.iter().map(|&v| f64::from(v)).sum();
+        let local_km = local_m / 1_000.0;
         if local_km > 0.0 && generated / local_km < MAPPED_TRIP_ENDS_PER_KM {
             return Ok(None);
         }
@@ -187,20 +210,23 @@ impl BuildingTraffic {
             .get(row)
             .copied()
             .filter(|f| f.is_finite());
-        // A residential street that carries a bus line in a town is a through street its class
-        // missed: in Great Britain's random sample of counted minor roads (DfT), 592 such streets
-        // carry 1,820 vehicles a day in the median, which the trips routed down them read 8.2 dB
-        // low and the town's unclassified streets' rule 0.5 dB (mean absolute error 8.8 -> 2.6
-        // dB); its 3,368 residential streets without a line would read 4.1 dB high by that rule.
-        // It takes a two-way street's traffic: those counted streets are all two-way, and the
-        // other classes' one-way roads carry 0.83-0.93 of their two-way ones, where the
-        // unclassified fit's one-way term (1.5 times) put 4,200 vehicles a day on Barcelona's
-        // one-way back streets with a bus line.
-        let (class, oneway) = if class == RESIDENTIAL && bus_line && built_up == URBAN {
-            (UNCLASSIFIED, false)
-        } else {
-            (class, oneway)
-        };
+        // A residential street in a town that a bus line runs along, or a two-way one that is a
+        // shortcut between main roads ([`crate::traffic`]), collects what passes through as the
+        // town's unclassified streets do: on Great Britain's random sample of counted minor roads its
+        // shortcut streets carry 907 vehicles a day, its other residential streets 372-469, at
+        // routed trips of about 120 (the About page "Data preparation", road observations).
+        // It takes a two-way street's traffic: the counted local streets are all two-way, and the
+        // other classes' one-way roads carry 0.83-0.93 of their two-way ones, where the unclassified
+        // fit's one-way term (1.5 times in 2026, 2.2 in 2024) put 4,200 vehicles a day on Barcelona's
+        // one-way back streets with a bus line. A one-way street without a line keeps its routed
+        // trips: the sample's 93 one-way residential streets are too few to stand for their class.
+        let shortcut = self.traffic.shortcut.get(row).copied().unwrap_or(false);
+        let (class, oneway) =
+            if class == RESIDENTIAL && built_up == URBAN && (bus_line || (shortcut && !oneway)) {
+                (UNCLASSIFIED, false)
+            } else {
+                (class, oneway)
+            };
         let iso = country_iso.to_le_bytes();
         let main = |model: &MainModel| {
             main_prediction(
@@ -255,14 +281,6 @@ pub(crate) fn bus_service_share(model: &BusModel, trip_ends: f64) -> f64 {
     (trip_ends.min(model.most_trip_ends) / model.city_trip_ends)
         .powf(model.service_exponent)
         .max(model.least_service)
-}
-
-pub fn local_km(lengths: impl Iterator<Item = (u8, f64)>) -> f64 {
-    lengths
-        .filter(|(class, _)| TREE_CLASSES.contains(class) || *class == UNCLASSIFIED)
-        .map(|(_, metres)| metres)
-        .sum::<f64>()
-        / 1_000.0
 }
 
 #[cfg(test)]
@@ -358,21 +376,24 @@ mod tests {
         }
     }
 
-    /// A residential street that carries a bus line in a town collects what passes through, as the
-    /// town's unclassified streets do, and keeps its routed trips where they are more; without a
-    /// line, outside a town or where the built-up area is unknown, and as another local class, its
-    /// routed trips alone.
+    /// A residential street in a town that a bus line runs along, or a two-way one that is a
+    /// shortcut between main roads, collects what passes through, as the town's unclassified streets
+    /// do, and keeps its routed trips where they are more; another street without a line, a one-way
+    /// street without a line, a living street or service road, and any street outside a town or
+    /// where the built-up area is unknown, its routed trips alone.
     #[test]
-    fn a_residential_bus_street_in_a_town_takes_the_unclassified_streets_traffic() {
+    fn a_town_street_that_is_a_shortcut_takes_the_unclassified_streets_traffic() {
         let models = &SourceTables::test_fixture().road_models;
         let square = Square { x: 276, y: 173 };
         let grids = std::collections::HashMap::from([(
             square,
             vec![10.0f32; crate::traffic::GRID_SIDE * crate::traffic::GRID_SIDE],
         )]);
+        // Rows: a calm street, a busy one, a shortcut between two main roads.
         let traffic = BuildingTraffic {
             traffic: SquareTraffic {
-                flows: vec![59.0, 4_000.0],
+                flows: vec![59.0, 4_000.0, 59.0],
+                shortcut: vec![false, false, true],
                 grid: Vec::new(),
             },
             surroundings: Surroundings::from_grids(square, &grids),
@@ -399,11 +420,16 @@ mod tests {
         assert_eq!(total(0, RESIDENTIAL, URBAN, true, true), unclassified);
         assert!(total(0, UNCLASSIFIED, URBAN, true, false) > unclassified);
         assert_eq!(total(0, RESIDENTIAL, URBAN, false, false), 59.0);
+        // A shortcut between two main roads, two-way, with no line.
+        assert_eq!(total(2, RESIDENTIAL, URBAN, false, false), unclassified);
+        assert_eq!(total(2, RESIDENTIAL, URBAN, true, false), 59.0);
         for built_up in [0, 1] {
             assert_eq!(total(0, RESIDENTIAL, built_up, false, true), 59.0);
+            assert_eq!(total(2, RESIDENTIAL, built_up, false, false), 59.0);
         }
         for local_class in [6, 7] {
             assert_eq!(total(0, local_class, URBAN, false, true), 59.0);
+            assert_eq!(total(2, local_class, URBAN, false, false), 59.0);
         }
     }
 

@@ -92,7 +92,6 @@ fn counted_rows(
             .map_err(|e| anyhow!(e))
             .with_context(context)?;
     }
-    let mut lengths = Vec::new();
     let mut any_measured = false;
     for batch in &table.batches {
         let class = column(batch, "road_class")?.as_primitive::<UInt8Type>();
@@ -106,7 +105,6 @@ fn counted_rows(
         let design = column(batch, "traffic_observation_design")?.as_primitive::<UInt8Type>();
         for row in 0..batch.num_rows() {
             let metres = f64::from(length.value(row));
-            lengths.push((class.value(row), metres));
             if !MAIN_CLASSES.contains(&class.value(row)) {
                 continue;
             }
@@ -127,9 +125,7 @@ fn counted_rows(
     if !any_measured {
         return Ok((Vec::new(), coverage));
     }
-    let local_km = super::road_traffic::local_km(lengths.into_iter());
-    let Some(buildings) =
-        BuildingTraffic::load(traffic, square, local_km).map_err(|e| anyhow!(e))?
+    let Some(buildings) = BuildingTraffic::load(traffic, square, &table).map_err(|e| anyhow!(e))?
     else {
         return Ok((Vec::new(), coverage));
     };

@@ -5,7 +5,7 @@ use super::bus::BusRoutes;
 use super::bus_model_fit::FitRow;
 use super::bus_shape_match::ShapeIndex;
 use super::bus_timetables::Place;
-use super::road_traffic::{BuildingTraffic, local_km};
+use super::road_traffic::BuildingTraffic;
 use crate::dev4::{Dev4, Square, column, degrees_to_z30, require_stamp, z30_corner_degrees};
 use anyhow::Result;
 use arrow_array::{BooleanArray, Float32Array, Int32Array, Int64Array, UInt8Array, UInt16Array};
@@ -60,16 +60,8 @@ pub(super) fn place_rows(
         };
         rows.squares += 1;
         require_stamp(&table, "grid", "z30").map_err(anyhow::Error::msg)?;
-        let mut lengths = Vec::new();
-        for batch in &table.batches {
-            let class = column::<UInt8Array>(batch, "road_class").map_err(anyhow::Error::msg)?;
-            let length = column::<Float32Array>(batch, "length_m").map_err(anyhow::Error::msg)?;
-            lengths.extend(
-                (0..batch.num_rows()).map(|row| (class.value(row), f64::from(length.value(row)))),
-            );
-        }
-        let Some(buildings) = BuildingTraffic::load(traffic, square, local_km(lengths.into_iter()))
-            .map_err(anyhow::Error::msg)?
+        let Some(buildings) =
+            BuildingTraffic::load(traffic, square, &table).map_err(anyhow::Error::msg)?
         else {
             rows.squares_without_mapped_buildings += 1;
             continue;

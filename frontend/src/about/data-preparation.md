@@ -149,8 +149,9 @@ route-wide counts are less precise, and
 where no admitted count reaches a road, the global road model and nearby buildings supply the
 estimate. In both years, a side street nobody counted carries the trips its own buildings make, and
 in a town a residential street that a bus line runs along carries at least what an unclassified
-street there carries. The country’s source page identifies which counts, tables and models apply in
-each year.
+street there carries; on the 2024 map so does a two-way residential street that is a shortcut between
+main roads. The country’s source page identifies which counts, tables and
+models apply in each year.
 
 <details>
 <summary>Road observations and historical traffic</summary>
@@ -202,13 +203,31 @@ junctions and the place's yearly air temperature.
   factors without a measured source. Its rooms come from its floor, at the floor a room of the
   year's mapped hotels, hostels, motels and guest houses that state their rooms: 85 m² in 2026
   (75 m² in 2024).
-  On the 2024 map, in a town, an unclassified street, and a residential street that a bus,
-  trolleybus or coach line runs along, carries at least what counted unclassified streets that stand
-  for their class (Great Britain's random sample) carry among as many trips around it (a one-way
-  residential street what a two-way one carries): a line mostly runs along a through street that its
-  class misses. On the 2026 map's Great Britain random sample of counted minor roads (2 km radius),
-  592 residential streets with a line carry 1,820 vehicles a day in the median; the trips routed
-  down them read 8.2 dB low, this rule 0.5 dB.
+  On the 2024 map, in a town, an unclassified street, a residential street that a bus, trolleybus or
+  coach line runs along, and a two-way residential street that is a shortcut between main roads carry
+  at least what counted unclassified streets that stand for their class (Great Britain's random
+  sample) carry among as many trips around it (a one-way street with a line what a two-way one
+  carries). A street is a shortcut when it lies on the shortest way along side streets from one
+  junction with a main road to another and the main roads offer no way as short between the two:
+  traffic leaves the main roads where the side streets save it distance. One-way streets and roads
+  are driven their way only, and a street or main road mapped private, destination, permissive,
+  customers, agricultural or forestry carries nobody through (a street mapped for residents or by
+  permit is not yet told apart). The streets are read within one square of the preparation's grid:
+  a street whose second junction lies in the next square is no shortcut, and one whose main roads'
+  way runs through the next square is one. Without a line, a dead end, a loop, a crescent beside its
+  main road and a street whose junctions the main roads join more directly carry their own
+  buildings' trips. The same sample's residential streets, which no step of the model reads (its
+  unclassified streets fit the law), chose the rule and measure it: the 1,717 urban two-way ones that
+  are a shortcut carry 907 vehicles a day in the median; the trips routed down them read 8.5 dB low
+  (mean absolute error 8.7 dB), this rule 0.8 dB low (3.1 dB), and 3.9 % of them more than 6 dB
+  high. The more a shortcut saves, the more it carries: 677 a day where the main roads' way is up to
+  a quarter longer, 1,120 where it is twice as long or more, against one level of the law. The 1,248
+  others between two main roads carry 469 a day and the 480 dead ends and loops 372; their routed
+  trips read 5.5 and 4.7 dB low, a gap that through traffic does not explain. Living streets,
+  service roads and one-way streets without a line keep their routed trips; no counts of them stand
+  for their class. On the 2026 map's sample (2 km radius), 592 residential streets with a line carry
+  1,820 vehicles a day in the median; the trips routed down them read 8.2 dB low, the line's rule
+  0.5 dB.
 - **A count beside its road.** A count that a dataset put on a service road, side lane, street or
   ramp beside the counted road, within 10 % of that road's own and within 30 m of it, or on a side
   lane of the road's name with its very count, belongs to the road: the way takes the model of its

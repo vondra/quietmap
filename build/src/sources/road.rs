@@ -8,7 +8,7 @@ use super::period_shares::period_shares;
 use super::road_counts::held_counts;
 use super::road_junctions::{Junctions, row_junctions, traffic_signals};
 use super::road_slope::{SquareHeights, WayRow, chains, row_slopes};
-use super::road_traffic::{BuildingTraffic, Guess, local_km, thai_rural_road_ref};
+use super::road_traffic::{BuildingTraffic, Guess, thai_rural_road_ref};
 use super::tagged_speeds::tagged_speed_kmh;
 use super::{Converted, Reach, fields, group_key, metres, split_at_tile_edges};
 use crate::climate::Temperature;
@@ -578,21 +578,7 @@ pub fn convert(
     let latitude = stops.first().map_or(0.0, |(place, _)| place.0);
     let junctions = Junctions::new(latitude, stops);
     let building_traffic = match traffic {
-        Some(dir) => {
-            let mut lengths = Vec::new();
-            for batch in &table.batches {
-                let c = Columns { batch };
-                let class = c.get("road_class")?.as_primitive::<UInt8Type>();
-                let length = c
-                    .get("length_m")?
-                    .as_primitive::<arrow_array::types::Float32Type>();
-                lengths.extend(
-                    (0..batch.num_rows())
-                        .map(|row| (class.value(row), f64::from(length.value(row)))),
-                );
-            }
-            BuildingTraffic::load(dir, square, local_km(lengths.into_iter()))?
-        }
+        Some(dir) => BuildingTraffic::load(dir, square, &table)?,
         None => None,
     };
     let copies = copied_counts(&table)?;
