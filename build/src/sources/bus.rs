@@ -62,23 +62,40 @@ impl BusRoutes {
         Some(self.service[index])
     }
 
-    /// Buses and coaches a day on an OSM way, its lines without an interval running `service`
-    /// of the buses where 100,000 trips a day begin or end within 2 km.
-    pub fn daily(&self, model: &BusModel, way: i64, service: f64) -> (f64, f64) {
+    /// Buses, the trolleybuses among them, and coaches a day on an OSM way, its lines without an
+    /// interval running `service` of the buses where 100,000 trips a day begin or end within 2 km.
+    /// The trolleybuses are the weight their line directions carry in the law; the departures of
+    /// the routes with a tagged interval are buses (the list does not tell their mode).
+    pub fn daily(&self, model: &BusModel, way: i64, service: f64) -> Daily {
         let Some(([bus, trolleybus, coach], [departures, coach_departures])) = self.lines(way)
         else {
-            return (0.0, 0.0);
+            return Daily::default();
         };
-        let line_directions = f64::from(bus) + model.trolleybus_line_weight * f64::from(trolleybus);
-        let buses = model.one_line_direction
+        let trolleybus_directions = model.trolleybus_line_weight * f64::from(trolleybus);
+        let line_directions = f64::from(bus) + trolleybus_directions;
+        let lines = model.one_line_direction
             * line_directions.powf(model.line_directions_exponent)
-            * service
-            + f64::from(departures);
-        (
-            buses,
-            f64::from(coach) * model.coach_departures + f64::from(coach_departures),
-        )
+            * service;
+        Daily {
+            buses: lines + f64::from(departures),
+            trolleybuses: if line_directions > 0.0 {
+                lines * trolleybus_directions / line_directions
+            } else {
+                0.0
+            },
+            coaches: f64::from(coach) * model.coach_departures + f64::from(coach_departures),
+        }
     }
+}
+
+/// A way's scheduled vehicles a day ([`BusRoutes::daily`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Daily {
+    /// City buses, trolleybuses among them.
+    pub buses: f64,
+    /// The buses that drive on overhead wires.
+    pub trolleybuses: f64,
+    pub coaches: f64,
 }
 
 #[cfg(test)]
@@ -92,20 +109,25 @@ mod tests {
             "7 6 2 0 0.0 0.0\n9 0 0 1 108.0 0.0\n10 0 0 0 0.0 18.0\n11 2 0 0 0.0 0.0\n12 400 0 0 0.0 0.0\n",
         )
         .unwrap();
-        let near = |(buses, coaches): (f64, f64), (expected, expected_coaches): (f64, f64)| {
-            (buses - expected).abs() < 0.1 && coaches == expected_coaches
+        let near = |daily: Daily, (expected, expected_coaches): (f64, f64)| {
+            (daily.buses - expected).abs() < 0.1 && daily.coaches == expected_coaches
         };
         // A line both ways where the service share is 1: 47.8 buses; a quarter of them at a quarter.
         assert!(near(routes.daily(model, 11, 1.0), (47.8, 0.0)));
         assert!(near(routes.daily(model, 11, 0.25), (11.95, 0.0)));
-        // Three bus lines both ways and a trolleybus line: 6 + 2 x 2.75 = 11.5 line directions.
-        assert!(near(routes.daily(model, 7, 1.0), (153.5, 0.0)));
+        // Three bus lines both ways and a trolleybus line: 6 + 2 x 2.75 = 11.5 line directions,
+        // of whose 153.5 buses the trolleybus line runs 5.5 / 11.5.
+        let mixed = routes.daily(model, 7, 1.0);
+        assert!(near(mixed, (153.5, 0.0)));
+        assert!((mixed.trolleybuses - mixed.buses * 5.5 / 11.5).abs() < 1e-9);
+        assert_eq!(routes.daily(model, 11, 1.0).trolleybuses, 0.0);
         // A route every ten minutes runs its 108; a coach line 4 a day each way.
-        assert_eq!(routes.daily(model, 9, 1.0), (108.0, 4.0));
-        assert_eq!(routes.daily(model, 8, 1.0), (0.0, 0.0));
+        assert!(near(routes.daily(model, 9, 1.0), (108.0, 4.0)));
+        assert_eq!(routes.daily(model, 9, 1.0).trolleybuses, 0.0);
+        assert_eq!(routes.daily(model, 8, 1.0), Daily::default());
         assert!(routes.serves(10) && !routes.serves(8));
         // A coach route every hour stays coaches, not buses.
-        assert_eq!(routes.daily(model, 10, 1.0), (0.0, 18.0));
+        assert!(near(routes.daily(model, 10, 1.0), (0.0, 18.0)));
         // 400 line directions, as São Paulo's corridors list: 1,637 a day where the share is 1.
         assert!(near(routes.daily(model, 12, 1.0), (1_637.3, 0.0)));
         assert!(BusRoutes::parse("9 1 0 0 0 0\n7 1 0 0 0 0\n").is_err());

@@ -367,6 +367,27 @@ fn with_buses(
     })
 }
 
+/// Of each category (light, medium, heavy, motorcycles) and period the share driving on
+/// electricity: the country's battery-electric cars, and among a row's medium and heavy vehicles
+/// (`daily` a day at `shares`) the trolleybuses of `wired`, which run on the buses' period shares.
+fn electric_shares(
+    tables: &SourceTables,
+    electric_cars: f64,
+    (daily, shares): ([f64; 4], &[[f64; PERIODS]; 4]),
+    wired: [f64; 2],
+) -> [[f64; PERIODS]; 4] {
+    std::array::from_fn(|category| {
+        std::array::from_fn(|period| match category {
+            0 => electric_cars,
+            1 | 2 if daily[category] * shares[category][period] > 0.0 => {
+                wired[category - 1] * tables.bus_model.period_shares[period]
+                    / (daily[category] * shares[category][period])
+            }
+            _ => 0.0,
+        })
+    })
+}
+
 fn road_period_shares(daily: [f64; 4], shares: &[[f64; PERIODS]; 4]) -> [f64; PERIODS] {
     let total: f64 = daily.iter().sum();
     std::array::from_fn(|p| {
@@ -783,16 +804,19 @@ pub fn convert(
                     .unwrap_or_else(|| country_share(tables, country.value(row), class_index));
                 daily = with_motorcycles(daily, share);
             }
-            // Buses on an uncounted row: two-axle city buses medium, a third articulated heavy.
+            // Buses on an uncounted row: two-axle city buses medium, a third articulated heavy, the
+            // trolleybuses among them alike.
             let mut scheduled = [0.0; 2];
+            let mut wired = [0.0; 2];
             if let Some(bus) = bus.filter(|_| row_guessed && highway.is_none()) {
                 let model = &tables.bus_model;
                 let service = building_traffic.as_ref().map_or(
                     model.service_by_built_up[usize::from(built_up.value(row).min(2))],
                     |traffic| traffic.bus_service(model, middle_z30),
                 );
-                let (buses, coaches) = bus.daily(&tables.bus_model, osm_id.value(row), service);
-                scheduled = [buses * 2.0 / 3.0, buses / 3.0 + coaches];
+                let lines = bus.daily(model, osm_id.value(row), service);
+                scheduled = [lines.buses * 2.0 / 3.0, lines.buses / 3.0 + lines.coaches];
+                wired = [lines.trolleybuses * 2.0 / 3.0, lines.trolleybuses / 3.0];
                 daily[1] += scheduled[0];
                 daily[2] += scheduled[1];
             }
@@ -877,7 +901,12 @@ pub fn convert(
                 2 => &[(1.0, -1.0)],
                 _ => &[(1.0, 1.0)],
             };
-            let electric = electric_share(tables, country.value(row));
+            let electric = electric_shares(
+                tables,
+                electric_share(tables, country.value(row)),
+                (daily, &shares),
+                wired,
+            );
             let heavy_speed = heavy_speed(tables, base_speed, rural_free_flow, country.value(row));
             let emission: [[f64; BANDS]; PERIODS] = std::array::from_fn(|period| {
                 let flows: Vec<CategoryFlow> = directions
@@ -893,7 +922,7 @@ pub fn convert(
                             category: categories[c],
                             slope_percent: sign * slope,
                             junction: stop,
-                            electric_share: electric,
+                            electric_share: electric[c][period],
                         })
                     })
                     .collect();
@@ -988,6 +1017,37 @@ mod tests {
             std::array::from_fn(|p| 0.5 * (lorries[p] + tables.bus_model.period_shares[p]));
         assert!(close(with_buses(tables, lorries, 300.0, 150.0), half));
         assert_eq!(with_buses(tables, lorries, 0.0, 0.0), [0.0; PERIODS]);
+    }
+
+    /// A row's trolleybuses drive on their wires in every period, whatever share of its medium and
+    /// heavy vehicles they are; its lorries, diesel buses and motorcycles burn fuel.
+    #[test]
+    fn a_rows_trolleybuses_drive_on_electricity() {
+        let tables = SourceTables::test_fixture();
+        let lorries = [0.793, 0.064, 0.143];
+        // 100 medium lorries and 300 two-axle buses, 150 of them trolleybuses; 50 heavy lorries
+        // and 150 articulated buses, 75 of them trolleybuses.
+        let daily = [5_000.0, 400.0, 200.0, 50.0];
+        let shares = [
+            lorries,
+            with_buses(tables, lorries, 400.0, 300.0),
+            with_buses(tables, lorries, 200.0, 150.0),
+            lorries,
+        ];
+        let electric = electric_shares(tables, 0.2, (daily, &shares), [150.0, 75.0]);
+        for period in 0..PERIODS {
+            assert_eq!(electric[0][period], 0.2);
+            assert_eq!(electric[3][period], 0.0);
+            for (category, trolleybuses) in [(1, 150.0), (2, 75.0)] {
+                let vehicles = daily[category] * shares[category][period];
+                let wired = trolleybuses * tables.bus_model.period_shares[period];
+                assert!((electric[category][period] * vehicles - wired).abs() < 1e-9);
+            }
+        }
+        assert_eq!(
+            electric_shares(tables, 0.0, (daily, &shares), [0.0; 2]),
+            [[0.0; PERIODS]; 4]
+        );
     }
 
     /// A prior secondary or tertiary row in a country with representative counts takes its
@@ -1320,7 +1380,8 @@ mod tests {
                     category: VehicleCategory::Heavy,
                     slope_percent: 0.0,
                     junction: None,
-                    electric_share: electric_share(tables, fr),
+                    // Lorries burn fuel whatever share of the country's cars drives on batteries.
+                    electric_share: 0.0,
                 }],
                 (
                     &REFERENCE_SURFACE,

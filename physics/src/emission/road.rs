@@ -2,8 +2,9 @@
 //! Delegated Directive 2021/1226): rolling and propulsion noise per vehicle category and octave
 //! band, summed into the sound power per metre of a traffic flow, with the road gradient's
 //! propulsion term (2.2.4), the stop-and-go terms near traffic lights and roundabouts (2.2.5) and
-//! the air temperature's rolling term (2.2.2). Battery-electric cars, an open category of the
-//! method, roll like any car and drive without propulsion noise. There is no studded-tyre term.
+//! the air temperature's rolling term (2.2.2). Battery-electric cars and trolleybuses, an open
+//! category of the method, roll like any vehicle of their category and drive without propulsion
+//! noise. There is no studded-tyre term.
 
 use super::road_surface::RoadSurface;
 use crate::bands::BANDS;
@@ -88,8 +89,8 @@ pub struct CategoryFlow {
     pub slope_percent: f64,
     /// The nearest junction that stops and starts the flow, and the distance to it (m).
     pub junction: Option<(Junction, f64)>,
-    /// Of a light vehicle flow, the share driving on batteries: their tyres roll as any car's,
-    /// their drive adds no propulsion noise. Other categories ignore it.
+    /// The share of the flow driving on electricity (batteries, or a trolleybus's wires): their
+    /// tyres roll as any of the category's, their drive adds no propulsion noise.
     pub electric_share: f64,
 }
 
@@ -249,10 +250,7 @@ pub fn line_emission_db(
             junction_correction_db(flow.category, flow.junction);
         let rolling_correction =
             junction_rolling + temperature_correction_db(flow.category, air_temperature_c);
-        let combustion = match flow.category {
-            VehicleCategory::Light => 1.0 - flow.electric_share.clamp(0.0, 1.0),
-            _ => 1.0,
-        };
+        let combustion = 1.0 - flow.electric_share.clamp(0.0, 1.0);
         // A motorcycle keeps category 4b's spectrum at the level ASJ measures over a car, pulling
         // away from a junction like one.
         let motorcycle_scale = if flow.category == VehicleCategory::Motorcycle {
@@ -322,9 +320,10 @@ mod tests {
 
     /// Battery-electric cars keep their rolling noise only: a 50 km/h car flow all electric reads
     /// 0.9 dB below a combustion one, at 30 km/h 2.2 dB; Norway's 27.6 % of its fleet takes
-    /// 0.23 dB off at 50 km/h. Heavy vehicles ignore the share.
+    /// 0.23 dB off at 50 km/h. A trolleybus rolls as a bus of its category and has no engine: at
+    /// 50 km/h 4.6 dB below a diesel two-axle bus, 4.0 dB below an articulated one.
     #[test]
-    fn electric_cars_roll_without_propulsion_noise() {
+    fn electric_vehicles_roll_without_propulsion_noise() {
         let level = |speed: f64, electric_share: f64, category| {
             a_weighted(
                 &[CategoryFlow {
@@ -341,8 +340,13 @@ mod tests {
         assert!((at_50 - 0.9).abs() < 0.1, "{at_50}");
         assert!((at_30 - 2.24).abs() < 0.05, "{at_30}");
         assert!((norway - 0.23).abs() < 0.03, "{norway}");
-        let heavy = VehicleCategory::Heavy;
-        assert_eq!(level(50.0, 1.0, heavy), level(50.0, 0.0, heavy));
+        for (category, at_50_db) in [
+            (VehicleCategory::Medium, 4.59),
+            (VehicleCategory::Heavy, 4.03),
+        ] {
+            let wired = level(50.0, 0.0, category) - level(50.0, 1.0, category);
+            assert!((wired - at_50_db).abs() < 0.05, "{category:?}: {wired}");
+        }
     }
 
     /// dev4's flat correction of rolling noise, on every category alike.
