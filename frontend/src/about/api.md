@@ -24,6 +24,18 @@ curl -fsS "https://quietmap.org/api/popup?lat=41.898793&lon=12.481629" | tail -n
 | `source` | no | 1 to 32 comma-separated 16-hex contributor ids for segment rays |
 | `piece` | no | Segment rank `0` to `23` (only with `source`) for ray terrain profiles |
 
+For automated use, pin the map year and reject an error or incomplete last line. This example keeps the coordinates, year, modelled day–evening–night level, and night level together so the result can be cited. An unavailable value is JSON `null`.
+
+```sh
+set -o pipefail
+curl -fsS 'https://quietmap.org/api/popup?lat=41.898793&lon=12.481629&year=2026' |
+  jq -es 'last | select(.partial == false and (has("error") | not)) |
+    {lat: 41.898793, lon: 12.481629, year: 2026,
+     lden_db: .total_lden, night_db: .total.ln}'
+```
+
+Include the date retrieved and a [map link to the point](/#lat=41.898793&lng=12.481629&z=16&d=41.898793,12.481629) when citing the model. The same map year may be corrected over time. An outdoor model estimate does not describe the noise inside a building.
+
 An invalid parameter returns HTTP `400` with `{"error": "..."}`. If a calculation fails mid-stream, the final line is `{"error": "..."}` and earlier partial lines are incomplete.
 
 ### Building and point answers

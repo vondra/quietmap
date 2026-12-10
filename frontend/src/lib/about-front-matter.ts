@@ -3,6 +3,7 @@
 export interface AboutMeta {
   title: string
   intro: string
+  lang?: string
 }
 
 export function splitFrontMatter(markdown: string): { meta: AboutMeta; body: string } {
@@ -13,5 +14,5 @@ export function splitFrontMatter(markdown: string): { meta: AboutMeta; body: str
     const field = line.match(/^(\w+):\s*(.+)$/)
     if (field) fields[field[1]] = field[2]
   }
-  return { meta: { title: fields.title ?? '', intro: fields.intro ?? '' }, body: match[2] }
+  return { meta: { title: fields.title ?? '', intro: fields.intro ?? '', lang: /^(en|cs|fr)$/.test(fields.lang) ? fields.lang : undefined }, body: match[2] }
 }

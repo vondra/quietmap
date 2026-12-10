@@ -66,6 +66,11 @@ export function aboutPages(): Plugin {
             if (!page) entry.source = source
             else this.emitFile({ type: 'asset', fileName: aboutHtmlFile(page), source })
           }
+          const paths = ['/', ...Array.from(content.articles.keys(), page => page ? '/about/' + page : '/about')]
+          const entries = paths.map(path => '  <url><loc>https://quietmap.org' + path + '</loc></url>')
+          const sitemap = ['<?xml version="1.0" encoding="UTF-8"?>',
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', ...entries, '</urlset>', ''].join('\n')
+          this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: sitemap })
           this.emitFile({ type: 'asset', fileName: 'about-pages.json', source: JSON.stringify([...content.articles.keys()]) })
         } finally { await renderer.close() }
         const mapYear = JSON.parse(readFileSync(new URL('../.generated/map-year.json', import.meta.url), 'utf8')) as string

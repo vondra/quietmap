@@ -32,6 +32,7 @@ export function renderArticle(template: string, page: string, { articles, titles
     createElement('meta', { name: 'description', content: meta.intro }),
     createElement('meta', { property: 'og:description', content: meta.intro }),
   ))
-  return template.replace('<!-- ARTICLE HEAD -->', () => head)
+  return template.replace('<html lang="en">', () => '<html lang="' + (meta.lang ?? 'en') + '">')
+    .replace('<!-- ARTICLE HEAD -->', () => head)
     .replace('<!-- ARTICLE BODY -->', () => renderToStaticMarkup(createElement(AboutPage, { page, meta, body, titles })))
 }
