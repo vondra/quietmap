@@ -6,7 +6,7 @@ pub(super) fn site_type_from_tags(tags: &Tags) -> u8 {
     let tag = |key: &str| tags.get(key).map(String::as_str);
     // A mapped facility describes its activity more precisely than its land use.
     match (tag("man_made"), tag("railway"), tag("landuse")) {
-        (Some("wastewater_plant"), _, _) => 4,
+        (Some("wastewater_plant"), _, _) => physics::emission::industrial::SOURCE_WASTEWATER,
         (Some("works"), _, _) => 3,
         (_, Some("yard"), _) => 5,
         (_, _, Some("quarry")) => 1,
@@ -25,7 +25,7 @@ pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
         match ind.as_str() {
             "warehouse" | "depot" | "logistics" => return 1,
             "factory" | "manufacturing" => return 2,
-            "mine" | "quarry" | "open_pit" => return 3,
+            "mine" | "quarry" | "open_pit" => return physics::emission::industrial::SUBTYPE_MINE,
             "oil" | "chemical" | "refinery" | "gas" => return 4,
             "cement" | "glass" | "brickyard" | "ceramics" => return 5,
             "steelmaking" | "steelworks" | "smelting" | "foundry" | "metal" | "aluminium"
@@ -37,7 +37,9 @@ pub(super) fn site_subtype_from_tags(tags: &Tags) -> u8 {
             "scrap_yard" | "recycling" | "waste" | "waste_processing" | "landfill" => return 9,
             "farm" | "agriculture" | "horticulture" | "greenhouse" => return 10,
             "office" | "research" | "laboratory" => return 11,
-            "port" | "shipyard" | "boatyard" | "dock" => return 12,
+            "port" | "shipyard" | "boatyard" | "dock" => {
+                return physics::emission::industrial::SUBTYPE_PORT;
+            }
             "power" | "energy" | "electricity" | "heating_station" => {
                 return physics::emission::industrial::SUBTYPE_POWER;
             }

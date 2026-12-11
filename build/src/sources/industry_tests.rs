@@ -165,6 +165,7 @@ fn profiles_resolve_nace_then_subtype_then_type_with_their_heights() {
             height_m: 10.0,
             label: "industrial_area",
             area_m2: 3e6,
+            land_only: true,
         })
     );
     let warehouse = IndustrialRow {
@@ -220,8 +221,9 @@ fn a_site_point_inside_a_building_takes_it_as_its_own() {
 }
 
 /// A 600 m square port whose west half is open water and whose next 150 m are half water: it emits
-/// from its land alone, each point its cell's land; a quarry from its whole pit, a site on water
-/// alone not at all, and one that emits from a single point wherever that is.
+/// from its land alone, each point its cell's land, and shows that power; a site on water alone
+/// emits nothing. A quarry, a mine, a sewage works by its tag or its register, a shipyard and a
+/// solar farm work on their water, and a site that emits from a single point emits wherever it is.
 #[test]
 fn an_industrial_site_emits_from_its_land() {
     let (x, y) = (1 << 29, 1 << 29);
@@ -232,12 +234,15 @@ fn an_industrial_site_emits_from_its_land() {
         area_m2,
         ..row(source_type)
     };
-    let energy = |site: &IndustrialRow, water: &dyn Fn(f64) -> f64| {
+    let place_on = |site: &IndustrialRow, water: &dyn Fn(f64) -> f64| {
         let mut out = Vec::new();
         let water = |_, lon| Ok(water(lon));
         let emission = emission(site).unwrap();
         place(site, &emission, &RingIndex::default(), water, &mut out).unwrap();
-        (out.iter())
+        out
+    };
+    let energy = |site: &IndustrialRow, water: &dyn Fn(f64) -> f64| {
+        (place_on(site, water).iter())
             .map(|piece| 10f64.powf(piece.attribute.emission[0][4] / 10.0))
             .sum::<f64>()
     };
@@ -251,10 +256,43 @@ fn an_industrial_site_emits_from_its_land() {
     for area_site in [site(0, None), site(3, None), site(0, Some(50_000.0))] {
         let land = share(&area_site);
         assert!((land - 0.375).abs() < 0.07, "{land}");
+        let shown = place_on(&area_site, &west)[0].attribute.display[7]
+            .as_f64()
+            .unwrap();
+        let whole = emission(&area_site).unwrap().sound.day_dba;
+        assert!(
+            (shown - whole - 10.0 * land.log10()).abs() < 0.06,
+            "{shown} {whole}"
+        );
         assert_eq!(energy(&area_site, &|_| 1.0), 0.0);
     }
-    assert_eq!(share(&site(SOURCE_QUARRY, None)), 1.0);
-    assert_eq!(share(&site(4, None)), 1.0);
+    let on_water = [
+        site(SOURCE_QUARRY, None),
+        site(SOURCE_WASTEWATER, None),
+        IndustrialRow {
+            site_subtype: SUBTYPE_MINE,
+            ..site(0, None)
+        },
+        IndustrialRow {
+            nace: Some(3700),
+            ..site(0, None)
+        },
+        IndustrialRow {
+            site_subtype: SUBTYPE_PORT,
+            tags: parse_tags(r#"{"industrial":"shipyard"}"#),
+            ..site(0, None)
+        },
+        site(SOURCE_SOLAR_FARM, None),
+    ];
+    for works in on_water {
+        assert_eq!(share(&works), 1.0, "{}", works.source_type);
+    }
+    let port = IndustrialRow {
+        site_subtype: SUBTYPE_PORT,
+        tags: parse_tags(r#"{"industrial":"port"}"#),
+        ..site(0, None)
+    };
+    assert!(share(&port) < 0.5);
     let small = site(0, Some(4_000.0));
     assert_eq!(energy(&small, &|_| 1.0), energy(&small, &|_| 0.0));
 }

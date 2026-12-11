@@ -43,6 +43,8 @@ const MACHINERY: [f64; BANDS] = [-3.0, -1.0, 0.0, 1.0, 0.0, -1.0, -3.0, -6.0];
 /// training area emit by their shots, [`super::shooting`]; a danger area emits nothing). Types
 /// above the transformer have no area law.
 pub const SOURCE_QUARRY: u8 = 1;
+/// A sewage works (`man_made=wastewater_plant`).
+pub const SOURCE_WASTEWATER: u8 = 4;
 pub const SOURCE_RAIL_YARD: u8 = 5;
 pub const SOURCE_WIND_TURBINE: u8 = 10;
 pub const SOURCE_WIND_OUTLINE: u8 = 11;
@@ -55,6 +57,10 @@ pub const SOURCE_MILITARY_RANGE: u8 = 16;
 /// OSM power plant/generator site subtype (no area-law override of its own; restricts registry
 /// matching to division 35).
 pub const SUBTYPE_POWER: u8 = 13;
+/// A mine, quarry or open pit (`industrial=mine|quarry|open_pit`).
+pub const SUBTYPE_MINE: u8 = 3;
+/// A port, shipyard, boatyard or dock (`industrial=port|shipyard|boatyard|dock`).
+pub const SUBTYPE_PORT: u8 = 12;
 
 /// The coarsest profile, by OSM source type: generic site, quarry, farmyard, works, wastewater.
 pub fn source_type_profile(source_type: u8) -> IndustrialProfile {

@@ -58,13 +58,15 @@ impl IndustrialRow {
     }
 }
 
-/// What a row emits: its sound power, source height, display label and its site's area.
+/// What a row emits: its sound power, source height, display label, its site's area and whether
+/// only its land emits ([`works_on_water`]).
 #[derive(Debug, PartialEq)]
 pub struct RowEmission {
     pub sound: SoundPower,
     pub height_m: f64,
     pub label: &'static str,
     pub area_m2: f64,
+    pub land_only: bool,
 }
 
 /// A row's emission with the facility evidence of `joins`; `None` when silent: a military site
@@ -97,19 +99,19 @@ pub fn row_emission(row: &IndustrialRow, joins: &FacilityJoins) -> Option<RowEmi
     let area_m2 = resolve_area_m2(row.area_m2, &row.ring, DEFAULT_SITE_AREA_M2);
     // Facility totals (a plant nameplate, a substation's rating) are shared by part area.
     let share_db = 10.0 * facility_share(&row.tags).log10();
-    let (sound, height_m, label) = if solar {
+    let (sound, height_m, label, land_only) = if solar {
         let unit_mw = row.rated_power_kw.map(|kw| kw / 1000.0);
         let mut sound = solar_farm_sound_power(nameplate_mw.or(unit_mw), area_m2);
         if nameplate_mw.is_some() {
             sound.day_dba += share_db;
         }
-        (sound, 3.0, "solar_farm")
+        (sound, 3.0, "solar_farm", false)
     } else if substation {
         let osm = (row.osm_kind.as_str(), row.osm_id);
         let (mva, class) = substation_power(&row.tags, &joins.substation_feed(osm, &row.ring));
         let mut sound = substation_sound_power(mva.unwrap_or_else(|| substation_class_mva(class)));
         sound.day_dba += share_db;
-        (sound, 5.0, "substation")
+        (sound, 5.0, "substation", false)
     } else {
         let profile = row
             .nace
@@ -121,6 +123,7 @@ pub fn row_emission(row: &IndustrialRow, joins: &FacilityJoins) -> Option<RowEmi
             area_law_sound_power(&profile, area_m2, cap_m2),
             site_height_m(row),
             type_label(row.source_type),
+            !works_on_water(row),
         )
     };
     (sound.day_dba >= AUDIBILITY_FLOOR_DBA).then_some(RowEmission {
@@ -128,7 +131,25 @@ pub fn row_emission(row: &IndustrialRow, joins: &FacilityJoins) -> Option<RowEmi
         height_m,
         label,
         area_m2,
+        land_only,
     })
+}
+
+/// Whether a site works on water, so its area law holds there too: a quarry's or a mine's
+/// dredgers, a sewage works' aerators, a shipyard's or a dock's basins. On any other site the
+/// water is not worked: the Port of Vancouver's legal waters, mapped as a harbour, hummed over a
+/// whole fjord. A solar farm's panels float and a substation is its rating, not its area: neither
+/// is an area law.
+fn works_on_water(row: &IndustrialRow) -> bool {
+    matches!(row.source_type, SOURCE_QUARRY | SOURCE_WASTEWATER)
+        || row.site_subtype == SUBTYPE_MINE
+        || row
+            .nace
+            .is_some_and(|code| matches!(code / 100, 5 | 7 | 8 | 37))
+        || matches!(
+            row.tags.get("industrial").map(String::as_str),
+            Some("shipyard" | "dock")
+        )
 }
 
 /// Quarries 8 m; stacks, flares and plant of mining, refining, minerals, metals and power 10 m.
@@ -150,7 +171,7 @@ fn type_label(source_type: u8) -> &'static str {
         SOURCE_QUARRY => "quarry",
         2 => "farm",
         3 => "factory",
-        4 => "wastewater",
+        SOURCE_WASTEWATER => "wastewater",
         _ => "industrial_area",
     }
 }
@@ -256,10 +277,9 @@ fn site_outlines_from_rows(rows: Vec<IndustrialRow>) -> RingIndex {
     index
 }
 
-/// Pushes a site's points. Of an area site only the land emits, each cell by its share of it
-/// (`water_share` of a latitude and longitude): the Port of Vancouver's legal waters, mapped as a
-/// harbour, hummed over a whole fjord. A quarry's dredgers and a sewage works' aerators do work on
-/// water.
+/// Pushes a site's points. Where only its land emits, each cell of an area site emits by its share
+/// of land (`water_share` of a latitude and longitude), a site without land nothing, and the site's
+/// sound power shown is what its land emits.
 fn place(
     row: &IndustrialRow,
     emission: &RowEmission,
@@ -275,11 +295,18 @@ fn place(
         single_point_up_to_m2: SINGLE_POINT_UP_TO_M2,
         cell_m: CELL_M,
     });
-    if points.len() > 1 && !matches!(emission.label, "quarry" | "wastewater") {
+    let mut sound_power_dba = emission.sound.day_dba;
+    if points.len() > 1 && emission.land_only {
+        let site_m2: f64 = points.iter().map(|point| point.area_m2).sum();
         for point in &mut points {
             point.area_m2 *= 1.0 - water_share(point.lat, point.lon)?;
         }
         points.retain(|point| point.area_m2 > 0.0);
+        let land_m2: f64 = points.iter().map(|point| point.area_m2).sum();
+        if points.is_empty() {
+            return Ok(());
+        }
+        sound_power_dba += 10.0 * (land_m2 / site_m2).log10();
     }
     // The area shown is the mapped one (its tag, else its outline): a default is not data. A
     // site has no hub height or rating (a turbine's fields, `turbines`).
@@ -293,7 +320,7 @@ fn place(
         points.len(),
         null,
         null,
-        (emission.sound.day_dba * 10.0).round() / 10.0,
+        (sound_power_dba * 10.0).round() / 10.0,
         row.source_id
     ]);
     let attribute = Attribute {
@@ -337,10 +364,11 @@ fn mapped_rows(
 }
 
 pub(crate) fn row_of(row: crate::facilities::records::Facility) -> Result<IndustrialRow, String> {
+    // A port's tags tell a shipyard or a dock ([`works_on_water`]).
     let keep_tags = matches!(
         row.source_type,
         SOURCE_SOLAR_FARM | SOURCE_SUBSTATION | SOURCE_TRANSFORMER | SOURCE_MILITARY_RANGE
-    );
+    ) || row.site_subtype == SUBTYPE_PORT;
     let mut rings = crate::facilities::geometry::grid_rings(row.geometry.as_deref())
         .map_err(|e| e.to_string())?;
     let ring = if rings.is_empty() {
