@@ -1,17 +1,17 @@
-// Build the interactive map and the static About pages with their shared styles, never into the served build.
+// Build the interactive map and the static markdown pages with their shared styles, never into the served build.
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { aboutPages } from './scripts/about-pages.ts'
+import { markdownPages } from './scripts/markdown-pages.ts'
 import { refuseBuildIntoLink } from './scripts/build-out-dir.ts'
 
 export default defineConfig({
-  plugins: [refuseBuildIntoLink(), react(), tailwindcss(), aboutPages()],
+  plugins: [refuseBuildIntoLink(), react(), tailwindcss(), markdownPages()],
   build: {
     // The two vendor chunks below are split out on purpose; each is one library.
     chunkSizeWarningLimit: 1100,
     rollupOptions: {
-      input: ['index.html', 'about.html'],
+      input: ['index.html', 'page.html'],
       onwarn(warning, warn) {
         // loaders.gl (under deck.gl) imports `spawn` for its Node-only worker path, never run here.
         if (warning.code === 'MISSING_EXPORT' && warning.id?.includes('@loaders.gl/worker-utils')) return

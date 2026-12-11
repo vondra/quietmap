@@ -256,12 +256,12 @@ html, body {
   }
 }
 
-/* The About pages' prose (components/AboutPage.tsx), as dev4 set it: a classic descending heading
-   hierarchy, a compact rhythm where the headings carry the section breaks, grey body text with dark
+/* The About pages' prose, which the guides share (components/MarkdownPage.tsx), as dev4 set it: a
+   classic descending heading hierarchy, a compact rhythm where the headings carry the section breaks, grey body text with dark
    emphasis, and a borderless table with its header rule (owner 2026-07-10, -16, -17). A link is
    underlined in full and not bold, a word explained on hover underlined dotted like the popup's,
    without a question mark, and bold kept for what matters (owner 2026-10-17, -23). A long page lists
-   its sections under its intro, quietly, beside a rule (lib/about-sections.ts). */
+   its sections under its intro, quietly, beside a rule (lib/page-sections.ts). */
 @layer components {
   .about-prose { @apply text-sm leading-relaxed text-muted-foreground; }
   .about-prose h2 { @apply mt-10 mb-2 scroll-mt-6 text-2xl font-bold text-foreground; }
@@ -296,6 +296,8 @@ html, body {
   .about-prose pre code { @apply bg-transparent p-0; }
   .about-prose hr { @apply my-8 border-border; }
   .about-prose img { @apply h-auto max-w-full rounded-md; }
+  .about-prose figure { @apply my-3; }
+  .about-prose figcaption { @apply mt-1 text-xs text-muted-foreground; }
 }
 
 /* A name its box cuts fades out over its last characters instead of ending in an ellipsis

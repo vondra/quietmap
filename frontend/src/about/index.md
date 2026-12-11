@@ -19,6 +19,8 @@ Human-made noise is not the same as natural sound. A forest at 50 dB with birdso
 
 → [What's new](/about/news) — what changed, month by month, and what comes next.
 
+→ [Quiet Map Guide](/guide) — where to find quiet, with the map's numbers for each place.
+
 ## How the map works
 
 Three steps:

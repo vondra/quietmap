@@ -8,16 +8,19 @@ import test from 'node:test'
 import Fastify from 'fastify'
 import { registerWeb } from './web.ts'
 
-test('the map, its files and its About pages are served; nothing else pretends to exist', async (t) => {
+test('the map, its files and its markdown pages are served; nothing else pretends to exist', async (t) => {
   const frontend = await mkdtemp(join(tmpdir(), '0db-web-'))
   await writeFile(join(frontend, 'index.html'), '<!doctype html><title>quiet-map-test</title>')
   await writeFile(join(frontend, 'known.js'), 'console.log("known")')
-  const pages = ['', 'data-sources', 'data-sources/europe', 'data-sources/europe/cz', 'validation', 'news']
+  const pages = ['/about', '/about/data-sources', '/about/data-sources/europe', '/about/data-sources/europe/cz',
+    '/about/validation', '/about/news', '/guide', '/guide/quiet-parks']
   await mkdir(join(frontend, 'about/data-sources/europe'), { recursive: true })
+  await mkdir(join(frontend, 'guide'), { recursive: true })
   for (const page of pages) {
-    await writeFile(join(frontend, page ? `about/${page}.html` : 'about.html'), `<main>${page || 'About'}</main>`)
+    const [, collection, ...path] = page.split('/')
+    await writeFile(join(frontend, path.length ? `${collection}/${path.join('/')}.html` : `${collection}.html`), `<main>${page}</main>`)
   }
-  await writeFile(join(frontend, 'about-pages.json'), JSON.stringify(pages))
+  await writeFile(join(frontend, 'pages.json'), JSON.stringify(pages))
   await writeFile(join(frontend, 'map-year.json'), JSON.stringify('2026'))
   t.after(async () => rm(frontend, { recursive: true, force: true }))
 
@@ -31,11 +34,10 @@ test('the map, its files and its About pages are served; nothing else pretends t
     assert.match(response.body, /quiet-map-test/)
   }
   for (const page of pages) {
-    const path = page ? `/about/${page}` : '/about'
-    for (const url of [path, path + '/?open=section']) {
+    for (const url of [page, page + '/?open=section']) {
       const response = await app.inject(url)
       assert.equal(response.statusCode, 200, url)
-      assert.equal(response.body, `<main>${page || 'About'}</main>`, url)
+      assert.equal(response.body, `<main>${page}</main>`, url)
     }
   }
   assert.equal((await app.inject('/known.js')).statusCode, 200)
@@ -47,6 +49,7 @@ test('the map, its files and its About pages are served; nothing else pretends t
   for (const url of [
     '/.env', '/.git/config', '/.ssh/id_rsa', '/aboutness', '/about/data-sources/europe/de', '/about//news', '/about//', '/about/news//', '/about/.env',
     '/%2eenv', '/assets/missing.js', '/api/missing', '/about/%6eews', '/%61bout/news', '/about%2fnews',
+    '/guides', '/guide/missing', '/guide//quiet-parks', '/guide/quiet-parks//', '/about/quiet-parks', '/guide/news',
     '/signin/', '/signin/x',
   ]) {
     const response = await app.inject(url)
@@ -59,7 +62,7 @@ test('the map, its files and its About pages are served; nothing else pretends t
 test('404 is friendly HTML for browsers, plain JSON for API and non-HTML clients', async (t) => {
   const frontend = await mkdtemp(join(tmpdir(), '0db-web-'))
   await writeFile(join(frontend, 'index.html'), '<!doctype html><title>quiet-map-test</title>')
-  await writeFile(join(frontend, 'about-pages.json'), '[""]')
+  await writeFile(join(frontend, 'pages.json'), '["/about"]')
   await writeFile(join(frontend, 'map-year.json'), JSON.stringify('2026'))
   t.after(async () => rm(frontend, { recursive: true, force: true }))
 
@@ -87,7 +90,7 @@ test('404 is friendly HTML for browsers, plain JSON for API and non-HTML clients
 test('registerWeb refuses a frontend built without or for another map year', async (t) => {
   const frontend = await mkdtemp(join(tmpdir(), '0db-web-'))
   await writeFile(join(frontend, 'index.html'), '<!doctype html><title>quiet-map-test</title>')
-  await writeFile(join(frontend, 'about-pages.json'), '[""]')
+  await writeFile(join(frontend, 'pages.json'), '["/about"]')
   t.after(async () => rm(frontend, { recursive: true, force: true }))
 
   await assert.rejects(() => registerWeb(Fastify(), frontend, '2026'))
@@ -102,7 +105,7 @@ test('a server serves the build dist pointed to as it started, whatever a deploy
     await mkdir(join(frontend, build, 'assets'), { recursive: true })
     await writeFile(join(frontend, build, 'index.html'), `<!doctype html><title>${build}</title>`)
     await writeFile(join(frontend, build, 'assets', `${build}.js`), build)
-    await writeFile(join(frontend, build, 'about-pages.json'), '[""]')
+    await writeFile(join(frontend, build, 'pages.json'), '["/about"]')
     await writeFile(join(frontend, build, 'map-year.json'), JSON.stringify('2026'))
   }
   await symlink('dist-a', join(frontend, 'dist'))

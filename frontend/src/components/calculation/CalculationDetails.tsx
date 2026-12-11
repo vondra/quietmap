@@ -1,6 +1,6 @@
 // The click's detailed calculation: its receiver, periods, layers, loudness, percentiles and weather.
 import type { ReactNode } from 'react'
-import { ABOUT_WEATHER } from '../../lib/about-paths'
+import { ABOUT_WEATHER } from '../../lib/page-paths'
 import type { BuildingAnswer, PopupUpdate } from '../../types/noise'
 import { fmtDbValue as level, fmtInt, fmtSone, wholePercents } from '../../utils/formatters'
 import { SOURCE_LABELS } from '../noise/labels'

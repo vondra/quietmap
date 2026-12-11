@@ -1,4 +1,4 @@
-// Keep open explanations in a shared article address and make its footer email directly clickable.
+// Keep open explanations in a shared page address and make its footer email directly clickable.
 const contact = document.querySelector<HTMLAnchorElement>('[data-about-contact]')
 if (contact) {
   // Keep the whole address out of the footer shared by every article.

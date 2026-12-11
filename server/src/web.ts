@@ -1,7 +1,7 @@
-// The built frontend, served statically, its About pages and sign-in page, and real 404s for
-// everything else. The build is the folder frontend/dist points to as the server starts: a deploy that
-// points dist at the next build changes nothing under a running server, which serves its build until the
-// restart moves it to the next.
+// The built frontend, served statically, its markdown pages (About, Guide) and sign-in page, and real
+// 404s for everything else. The build is the folder frontend/dist points to as the server starts: a
+// deploy that points dist at the next build changes nothing under a running server, which serves its
+// build until the restart moves it to the next.
 // Unknown paths must remain 404s: returning index.html for scanner paths hides mistakes and makes
 // sensitive-looking URLs appear to exist. Browsers get the friendly HTML page, API and scanner
 // clients get JSON.
@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import type { FastifyInstance } from 'fastify'
 import { NOT_FOUND_PAGE_HTML } from './not-found-page.ts'
-import { aboutHtmlFile, aboutPageOf } from '../../frontend/src/lib/about-paths.ts'
+import { pageHtmlFile, pageOf, pageUrl } from '../../frontend/src/lib/page-paths.ts'
 
 export async function registerWeb(app: FastifyInstance, frontendDist: string, expectedYear: string): Promise<void> {
   const build = realpathSync(frontendDist)
@@ -18,8 +18,8 @@ export async function registerWeb(app: FastifyInstance, frontendDist: string, ex
   if (typeof builtYear !== 'string' || !/^\d{4}$/.test(builtYear) || builtYear !== expectedYear) {
     throw new Error(`frontend bundle ${build} is built for year ${JSON.stringify(builtYear)}, not ${expectedYear}`)
   }
-  // The About pages the build found (frontend/src/about): only these paths open a page.
-  const aboutPages = new Set(JSON.parse(readFileSync(join(build, 'about-pages.json'), 'utf8')) as string[])
+  // The URLs of the markdown pages the build found (frontend/src/about, src/guide): only these open a page.
+  const pageUrls = new Set(JSON.parse(readFileSync(join(build, 'pages.json'), 'utf8')) as string[])
   // preCompressed: the frontend build writes sibling .br files, served with
   // zero per-request compression CPU.
   await app.register(fastifyStatic, { root: build, preCompressed: true })
@@ -33,9 +33,9 @@ export async function registerWeb(app: FastifyInstance, frontendDist: string, ex
       return reply.status(404).send({ error: 'Not found' })
     }
     const reading = request.method === 'GET' || request.method === 'HEAD'
-    const about = aboutPageOf(pathname)
-    if (reading && about !== null && aboutPages.has(about)) {
-      return reply.sendFile(aboutHtmlFile(about))
+    const page = pageOf(pathname)
+    if (reading && page !== null && pageUrls.has(pageUrl(page))) {
+      return reply.sendFile(pageHtmlFile(page))
     }
     // The page that signs in at a press (frontend/src/components/SignInPage.tsx) is never shown in
     // another site's frame, where the press could be stolen.

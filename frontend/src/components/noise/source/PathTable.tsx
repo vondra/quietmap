@@ -1,5 +1,5 @@
 // A source's sound path: its spreading, absorption, screening, ground, trees and reflections.
-import { ABOUT_WEATHER } from '../../../lib/about-paths'
+import { ABOUT_WEATHER } from '../../../lib/page-paths'
 import type { SourcePath } from '../../../types/noise'
 import { HoverText } from '../../ui/info-tip'
 import { DetailTable } from '../shared'
