@@ -165,7 +165,7 @@ Each map year selects explicit publisher editions and converter definitions. A l
 
 One matcher uses the observation’s declared route, geometry, direction and source priority. At an equally near survey endpoint, the road’s two endpoints distinguish which surveyed section it follows. Conflicting counts with equally good support remain unassigned. Compatible counts can continue along a road through its original mapped nodes, including across a country border or a gap in the coastline data; a branch or conflicting count stops that continuation. Allocation shares a physical cross-section between parallel carriageways and preserves the published total. The final road reader applies the selected year’s vehicle shares, period fractions and speed tables.
 
-Historical class priors and vehicle shares use admitted measured counts. Period shares use complete station-days; where only an all-vehicle hourly series exists, it is the proxy for the non-heavy profile. The weekday conversion is fitted from the same year’s complete days. A legal speed applies only within its documented validity; a posted-speed fit reads numeric limits from the admitted OpenStreetMap state and uses the same settlement and building-density classification as the road model. A fitted cell needs at least 30 mapped pieces. An unavailable local-street background fit leaves the global class estimate. The historical training populations and sample counts accompany the model tables.
+Historical class priors and vehicle shares use admitted measured counts. Motorways, trunk and primary roads and their ramps take the 2026 map’s priors instead: the 2024 counts that would fit them come from the United States, whose trunk roads are freeways and expressways. Period shares use complete station-days; where only an all-vehicle hourly series exists, it is the proxy for the non-heavy profile. The weekday conversion is fitted from the same year’s complete days. A legal speed applies only within its documented validity; a posted-speed fit reads numeric limits from the admitted OpenStreetMap state and uses the same settlement and building-density classification as the road model. A fitted cell needs at least 30 mapped pieces. An unavailable local-street background fit leaves the global class estimate. The historical training populations and sample counts accompany the model tables.
 
 </details>
 
@@ -322,8 +322,9 @@ junctions and the place's yearly air temperature.
 <details>
 <summary>Default traffic by road class</summary>
 
-The 2026 map uses these global class priors. Local counts, the fitted traffic models and
-national class medians come first; these global priors are not the September 2026 national fit.
+The 2026 map uses these global class priors, and the 2024 map those of motorways, trunk and primary
+roads. Local counts, the fitted traffic models and national class medians come first; these global
+priors are not the September 2026 national fit.
 Motorways, trunk and primary roads with 1 to 6 lanes take these vehicles a day per lane (a
 three-lane urban one-way motorway: 3 × 12,543 = 37,629):
 
