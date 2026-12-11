@@ -9,6 +9,7 @@ use super::facilities::{
     FacilityJoins, Tags, facility_share, is_gas_substation, is_solar_plant, parse_tags,
     plant_output_mw, substation_power,
 };
+use super::water::WaterTiles;
 use super::{Converted, fields, group_key};
 use crate::dev4::{Dev4, Square, degrees_to_z30, z30_corner_degrees};
 use crate::rings::{RingIndex, across_antimeridian, z30_cells};
@@ -159,6 +160,7 @@ pub fn convert(
     dev4: &Dev4,
     facilities: &crate::facilities::Dataset,
     target: Square,
+    water: &mut WaterTiles,
     out: &mut Vec<Converted>,
 ) -> Result<usize, String> {
     let mut rows = Vec::new();
@@ -195,7 +197,13 @@ pub fn convert(
         }
     }
     for (row, emission) in &emitting {
-        place(row, emission, &footprints, out);
+        place(
+            row,
+            emission,
+            &footprints,
+            |lat, lon| water.share(lat, lon),
+            out,
+        )?;
     }
     Ok(emitting.len())
 }
@@ -248,20 +256,31 @@ fn site_outlines_from_rows(rows: Vec<IndustrialRow>) -> RingIndex {
     index
 }
 
+/// Pushes a site's points. Of an area site only the land emits, each cell by its share of it
+/// (`water_share` of a latitude and longitude): the Port of Vancouver's legal waters, mapped as a
+/// harbour, hummed over a whole fjord. A quarry's dredgers and a sewage works' aerators do work on
+/// water.
 fn place(
     row: &IndustrialRow,
     emission: &RowEmission,
     footprints: &RingIndex,
+    mut water_share: impl FnMut(f64, f64) -> Result<f64, String>,
     out: &mut Vec<Converted>,
-) {
+) -> Result<(), String> {
     let centroid = z30_corner_degrees(row.centroid.0, row.centroid.1);
-    let points = site_points(&Site {
+    let mut points = site_points(&Site {
         centroid,
         ring: &row.ring,
         area_m2: emission.area_m2,
         single_point_up_to_m2: SINGLE_POINT_UP_TO_M2,
         cell_m: CELL_M,
     });
+    if points.len() > 1 && !matches!(emission.label, "quarry" | "wastewater") {
+        for point in &mut points {
+            point.area_m2 *= 1.0 - water_share(point.lat, point.lon)?;
+        }
+        points.retain(|point| point.area_m2 > 0.0);
+    }
     // The area shown is the mapped one (its tag, else its outline): a default is not data. A
     // site has no hub height or rating (a turbine's fields, `turbines`).
     let display = json!([
@@ -294,6 +313,7 @@ fn place(
     for (piece, point) in out[first..].iter_mut().zip(&points) {
         piece.attribute.footprint_id = own(degrees_to_z30(point.lat, point.lon));
     }
+    Ok(())
 }
 
 /// The industrial rows of `square` with an outline to show: the mapped ones and the military

@@ -201,7 +201,8 @@ fn a_site_point_inside_a_building_takes_it_as_its_own() {
     let mut hall = RingIndex::default();
     hall.add(42, vec![vec![square(x, x + side / 2)]]);
     let mut out = Vec::new();
-    place(&site, &emission(&site).unwrap(), &hall, &mut out);
+    let dry = |_, _| Ok(0.0);
+    place(&site, &emission(&site).unwrap(), &hall, dry, &mut out).unwrap();
     let inside = out
         .iter()
         .filter(|piece| piece.attribute.footprint_id == 42)
@@ -216,6 +217,46 @@ fn a_site_point_inside_a_building_takes_it_as_its_own() {
         out.len()
     );
     assert_eq!(inside + outside, out.len());
+}
+
+/// A 600 m square port whose west half is open water and whose next 150 m are half water: it emits
+/// from its land alone, each point its cell's land; a quarry from its whole pit, a site on water
+/// alone not at all, and one that emits from a single point wherever that is.
+#[test]
+fn an_industrial_site_emits_from_its_land() {
+    let (x, y) = (1 << 29, 1 << 29);
+    let side = (600.0 / crate::dev4::Z30_QUANTUM_M) as i32;
+    let site = |source_type, area_m2| IndustrialRow {
+        centroid: (x + side / 2, y + side / 2),
+        ring: vec![(x, y), (x + side, y), (x + side, y + side), (x, y + side)],
+        area_m2,
+        ..row(source_type)
+    };
+    let energy = |site: &IndustrialRow, water: &dyn Fn(f64) -> f64| {
+        let mut out = Vec::new();
+        let water = |_, lon| Ok(water(lon));
+        let emission = emission(site).unwrap();
+        place(site, &emission, &RingIndex::default(), water, &mut out).unwrap();
+        (out.iter())
+            .map(|piece| 10f64.powf(piece.attribute.emission[0][4] / 10.0))
+            .sum::<f64>()
+    };
+    let metres_east = |lon: f64| (lon - z30_corner_degrees(x, y).1) * 111_320.0;
+    let west = |lon: f64| match metres_east(lon) {
+        east if east < 300.0 => 1.0,
+        east if east < 450.0 => 0.5,
+        _ => 0.0,
+    };
+    let share = |site: &IndustrialRow| energy(site, &west) / energy(site, &|_| 0.0);
+    for area_site in [site(0, None), site(3, None), site(0, Some(50_000.0))] {
+        let land = share(&area_site);
+        assert!((land - 0.375).abs() < 0.07, "{land}");
+        assert_eq!(energy(&area_site, &|_| 1.0), 0.0);
+    }
+    assert_eq!(share(&site(SOURCE_QUARRY, None)), 1.0);
+    assert_eq!(share(&site(4, None)), 1.0);
+    let small = site(0, Some(4_000.0));
+    assert_eq!(energy(&small, &|_| 1.0), energy(&small, &|_| 0.0));
 }
 
 #[test]

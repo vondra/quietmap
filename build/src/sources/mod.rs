@@ -358,7 +358,13 @@ fn build_square(
         airport::convert(airport_traffic, neighbour, &mut converted)?;
         converted.retain(owned);
     }
-    industry::convert(dev4, places.facilities, square, &mut converted)?;
+    industry::convert(
+        dev4,
+        places.facilities,
+        square,
+        &mut water_tiles,
+        &mut converted,
+    )?;
     military.convert(square, &mut converted);
     turbines::convert(turbines, square, &mut converted);
     converted.retain(owned);
