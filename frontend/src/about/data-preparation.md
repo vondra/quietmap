@@ -699,9 +699,9 @@ while boats without AIS are missing.
 ## Industry
 
 A factory, a quarry or a power plant is as loud as its sector and its size. Its sound power is
-spread over the site, a point every 75 m; the part of a site that lies on water is silent, as in a
-port's anchorage, unless the site works it: a quarry, a mine, a sewage works, a shipyard or a dock.
-A point inside one of the site's buildings emits from that building, which does not screen it. A
+spread over the site, a point every 75 m. In the 2024 map the part of a site that lies on water is
+silent, as in a port's anchorage, unless the site works it: a quarry, a mine, a sewage works, a
+shipyard or a dock; the 2026 map takes this at its next rebuild. A point inside one of the site's buildings emits from that building, which does not screen it. A
 building on the site known to the data only as a building or a block of flats is the site's, not a
 home. Wind turbines, solar farms and substations each have a model of their own.
 
