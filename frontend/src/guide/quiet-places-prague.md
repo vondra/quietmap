@@ -17,15 +17,15 @@ It's a nine-minute walk from Malostranská metro station. The catch is that, lik
 
 ## In winter, Petřín
 
-Petřín stays open all year, and the funicular from Újezd is running again after two years out of service. The quietest spot I found on the hill is a seven-minute walk from the top station, at [44 dB](/#lat=50.084656&lng=14.393678&z=15&d=50.084656,14.393678&m=lden). The other gardens on the hill are only slightly louder, and so is the Kinsky Garden on its Smíchov side.
+Petřín stays open all year, and the funicular from Újezd is running again after two years out of service; an ordinary transfer ticket won't do, so buy its own 100 Kč ride or use a day ticket ([PID](https://pid.cz/lanova-draha/)). The quietest spot I found on the hill is a seven-minute walk from the top station, at [44 dB](/#lat=50.084656&lng=14.393678&z=15&d=50.084656,14.393678&m=lden). The other gardens on the hill are only slightly louder, and so is the Kinsky Garden on its Smíchov side.
 
 | Place | Quietest spot | Walk from the station |
 | --- | ---: | --- |
 | Dolní Jelení příkop, lower Stag Moat (March to October) | [39 dB](/#lat=50.09209&lng=14.402175&z=15&d=50.09209,14.402175&m=lden) | 9 min, Malostranská |
 | Horní Jelení příkop, upper Stag Moat (March to October) | [41 dB](/#lat=50.091044&lng=14.395823&z=15&d=50.091044,14.395823&m=lden) | 15 min, Malostranská |
 | Petřín | [44 dB](/#lat=50.084656&lng=14.393678&z=15&d=50.084656,14.393678&m=lden) | 7 min, Petřín funicular |
-| Kinského zahrada (Kinsky Garden) | [45 dB](/#lat=50.077331&lng=14.398398&z=15&d=50.077331,14.398398&m=lden) | 11 min, Nebozízek funicular |
-| Kampa | [47 dB](/#lat=50.084821&lng=14.407926&z=15&d=50.084821,14.407926&m=lden) | 9 min, Újezd funicular |
+| Kinského zahrada (Kinsky Garden) | [45 dB](/#lat=50.077331&lng=14.398398&z=15&d=50.077331,14.398398&m=lden) | 16 min, Anděl |
+| Kampa | [47 dB](/#lat=50.084821&lng=14.407926&z=15&d=50.084821,14.407926&m=lden) | 13 min, Malostranská |
 | Hortus Angelicus (a café, till 6) | [47 dB](/#lat=50.088566&lng=14.424748&z=15&d=50.088566,14.424748&m=lden) | 4 min, Náměstí Republiky |
 | Riegrovy sady | [48 dB](/#lat=50.079919&lng=14.443545&z=15&d=50.079919,14.443545&m=lden) | 8 min, Jiřího z Poděbrad |
 | Františkánská zahrada (Franciscan Garden) | [49 dB](/#lat=50.082398&lng=14.423289&z=15&d=50.082398,14.423289&m=lden) | 3 min, Můstek |
@@ -75,7 +75,7 @@ Ondra Raska
 | Prokopské údolí | [43 dB](/#lat=50.038261&lng=14.355569&z=15&d=50.038261,14.355569&m=lden) | 28 min, Nové Butovice |
 | Olšanské hřbitovy (Olšany Cemeteries) | [45 dB](/#lat=50.080801&lng=14.46569&z=15&d=50.080801,14.46569&m=lden) | 10 min, Želivského |
 | Břevnov Monastery garden | [45 dB](/#lat=50.086033&lng=14.353166&z=15&d=50.086033,14.353166&m=lden) | 13 min, Petřiny |
-| Vrtbovská zahrada, Vrtba Garden (April to October, ticket) | [46 dB](/#lat=50.086584&lng=14.402604&z=15&d=50.086584,14.402604&m=lden) | 9 min, Újezd funicular |
+| Vrtbovská zahrada, Vrtba Garden (April to October, ticket) | [46 dB](/#lat=50.086584&lng=14.402604&z=15&d=50.086584,14.402604&m=lden) | 11 min, Malostranská |
 | Stromovka (Královská obora) | [46 dB](/#lat=50.105139&lng=14.427409&z=15&d=50.105139,14.427409&m=lden) | 5 min, Praha-Výstaviště |
 | Obora Hvězda | [46 dB](/#lat=50.082508&lng=14.33866&z=15&d=50.082508,14.33866&m=lden) | 13 min, Petřiny |
 | Grébovka (Havlíčkovy sady) | [47 dB](/#lat=50.068241&lng=14.446292&z=15&d=50.068241,14.446292&m=lden) | 8 min, Praha-Vršovice |
@@ -94,10 +94,10 @@ Ondra Raska
 <details>
 <summary>How I worked it out</summary>
 
-- The places are the named parks, gardens, cemeteries, woods and nature reserves of 2 hectares or more in [OpenStreetMap](https://www.openstreetmap.org/copyright) as of 19 October 2026, mostly inside Prague. A place for customers only, such as the Botanical Garden in Troja, is left out.
+- The places are the named parks, gardens, cemeteries, woods and nature reserves of 2 hectares or more in [OpenStreetMap](https://www.openstreetmap.org/copyright) as of 19 October 2026, mostly inside Prague. A place OpenStreetMap marks as private or for paying visitors only, such as the Botanical Garden in Troja, is left out of the survey.
 - The first table lists the quietest places within 2 km of Old Town Square. Petřín's gardens are one row, because the nature reserve covers the hill. Two small gardens people name are added, the Franciscan Garden and the garden of Hortus Angelicus. "As quiet as Prague gets" lists every place whose quietest spot comes out quieter than the Stag Moat's.
 - The quietest spot is the quietest patch of about 43 m on a place's open ground: not in water, a building or a fenced or private part, at least 15 m from its edge and within 25 m of a path anyone may walk. In the small gardens it is one cell of the map, about 6 m, off their edge; Hortus Angelicus has no mapped path, so any spot outdoors in it counts, since you get in through the café.
 - The number is the map's Lden at that spot on 11 December 2026: a yearly average of outdoor noise in which the evening and the night count more. See [how it is computed](/about/noise-at-a-point) and [how close it comes to measurements](/about/validation). Around Prague, only the airport's microphones can be compared, and only for planes.
-- The walk is the shortest to that spot from the metro, train and funicular stations around it. Trams aren't counted, so there is often a stop closer than the station named. Opening hours are the operators', looked up on 11 December 2026.
+- The walk is the shortest to that spot from the metro and train stations around it; for Petřín's gardens it starts at the funicular's top station. Trams aren't counted, so there is often a stop closer than the station named. Opening hours are the operators', looked up on 11 December 2026.
 
 </details>
