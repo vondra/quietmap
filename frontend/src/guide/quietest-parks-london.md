@@ -3,8 +3,10 @@ title: The quietest parks in London
 intro: If you're in central London and want somewhere quiet, go to The Regent's Park and walk in as far as the boating lake. If you have a whole afternoon, go to Hampstead Heath.
 published: 2026-12-11
 photo: regents-park-photo.jpg
-photo_credit: David Howard, CC BY-SA 2.0
+photo_title: Regent's Park boating lake
+photo_author: David Howard
 photo_source: https://commons.wikimedia.org/wiki/File:Regent%27s_Park_boating_lake_-_geograph.org.uk_-_6126941.jpg
+photo_licence: CC BY-SA 2.0
 ---
 
 I've spent years looking for places out of reach of human noise, and I wanted to know where they are. That's how I started making a [map of noise](/), which estimates how loud any spot is from the roads, trains and planes around it. For this page I used it to find the quietest spot in each of 1,102 London parks and woods. I haven't checked them on foot, so if you know one and the map has it wrong, please [tell me](/about#contact-status).

@@ -3,8 +3,10 @@ title: Quiet places in Prague
 intro: If you want quiet in the centre of Prague, go up Petřín, the wooded hill above Malá Strana; it's open all year. Between March and October, go down into the Stag Moat below the Castle instead, which is quieter still.
 published: 2026-12-14
 photo: deer-moat-photo.jpg
-photo_credit: Qaalvin, CC BY 3.0
+photo_title: St. Vitus across the deer ditch
+photo_author: Qaalvin
 photo_source: https://commons.wikimedia.org/wiki/File:St._Vitus_across_the_deer_ditch_-_panoramio.jpg
+photo_licence: CC BY 3.0
 ---
 
 For years I've been looking for places beyond the reach of human noise, and at some point I started a [noise map](/) to find out where they are. It works out how loud a spot is likely to be from the roads, railways, factories and planes around it. For this guide I asked it for the quietest spot in each of 156 parks, gardens, cemeteries, woods and reserves in Prague, and then checked the places that people who live here call quiet. If you know one the map gets wrong, please [tell me](/about#contact-status).

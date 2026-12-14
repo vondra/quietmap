@@ -71,17 +71,12 @@ export function renderSitemap(pages: Pages): string {
     entry(`${SITE_ORIGIN}/`), ...entries, '</urlset>', ''].join('\n')
 }
 
-/** A guide's photo by its address on the site, as a link's preview or a search result fetches it. */
-function photoUrl(collection: Collection, file: string): string {
-  return SITE_ORIGIN + picturesUrl(collection) + file
-}
-
 /** A dated page's schema.org Article, from its front matter only; `<` escaped, as it sits in a script. */
-function articleJsonLd(meta: PageMeta, canonical: string, collection: Collection): string {
+function articleJsonLd(meta: PageMeta, canonical: string, image: string | undefined): string {
   return JSON.stringify({
     '@context': 'https://schema.org', '@type': 'Article', headline: meta.title, description: meta.intro,
     datePublished: meta.published, dateModified: meta.updated ?? meta.published, mainEntityOfPage: canonical,
-    publisher: { '@type': 'Organization', name: 'Quiet Map' }, ...(meta.photo && { image: photoUrl(collection, meta.photo.file) }),
+    publisher: { '@type': 'Organization', name: 'Quiet Map' }, image,
   }).replace(/</g, '\\u003c')
 }
 
@@ -90,15 +85,17 @@ export function renderPage(template: string, page: PageId, pages: Pages) {
   const { meta, body } = collection.get(page.path)!
   const title = documentTitle([page.path ? meta.title : COLLECTIONS[page.collection].firstPageTitle ?? meta.title])
   const canonical = canonicalUrl(page)
+  // The photo's address as a link's preview or a search result fetches it.
+  const image = meta.photo && SITE_ORIGIN + picturesUrl(page.collection) + meta.photo.file
   const head = renderToStaticMarkup(createElement(Fragment, null,
     createElement('title', null, title),
     createElement('link', { rel: 'canonical', href: canonical }),
     createElement('meta', { property: 'og:title', content: title }),
     createElement('meta', { name: 'description', content: meta.intro }),
     createElement('meta', { property: 'og:description', content: meta.intro }),
-    meta.photo && createElement('meta', { property: 'og:image', content: photoUrl(page.collection, meta.photo.file) }),
+    image && createElement('meta', { property: 'og:image', content: image }),
     meta.published && createElement('script', {
-      type: 'application/ld+json', dangerouslySetInnerHTML: { __html: articleJsonLd(meta, canonical, page.collection) },
+      type: 'application/ld+json', dangerouslySetInnerHTML: { __html: articleJsonLd(meta, canonical, image) },
     }),
   ))
   return template.replace('<!-- PAGE HEAD -->', () => head)

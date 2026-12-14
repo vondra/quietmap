@@ -18,7 +18,7 @@ for (const device of ['desktop', 'phone'] as const) test.describe(device, () => 
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', 'https://quietmap.org/guide')
     await page.screenshot({ path: info.outputPath(`guide-index-${device}.png`), fullPage: true })
 
-    const first = page.locator('main li a[href^="/guide/"]:not([tabindex])').first()
+    const first = page.locator('main li a[href^="/guide/"]').first()
     const title = (await first.textContent())!
     await first.click()
     await expect(page).toHaveURL(/\/guide\/[a-z0-9-]+$/)

@@ -6,9 +6,20 @@ export interface PageMeta {
   /** ISO dates (YYYY-MM-DD). */
   published?: string
   updated?: string
-  /** A guide's photo of its place: a file in its collection's images, shown in the Guide's list and as the page's
-   *  share picture, with its author and licence and the page it was taken from (the licences ask for both). */
-  photo?: { file: string; credit: string; source: string }
+  /** A guide's photo of its place, cropped to a share card's 1200 x 630: a file in its collection's images, shown
+   *  at the top of the guide, in the Guide's list and as the page's share picture, each time with what its licence
+   *  asks: the work's title and author, its page, that it was cropped, and the licence with its address. */
+  photo?: GuidePhoto
+}
+
+export interface GuidePhoto { file: string; title: string; author: string; source: string; licence: string; licenceUrl: string }
+
+/** A Creative Commons licence's address from its short name (as Wikimedia Commons writes it). */
+function licenceUrl(licence: string): string {
+  if (licence === 'CC0') return 'https://creativecommons.org/publicdomain/zero/1.0/'
+  const cc = licence.match(/^CC (BY|BY-SA) (\d\.\d)$/)
+  if (!cc) throw new Error(`photo_licence: ${JSON.stringify(licence)} is not CC0, CC BY or CC BY-SA with its version`)
+  return `https://creativecommons.org/licenses/${cc[1].toLowerCase()}/${cc[2]}/`
 }
 
 /** The date itself, or an error naming the field: a typo would otherwise publish a wrong date. */
@@ -21,13 +32,19 @@ function isoDate(field: string, value: string | undefined): string | undefined {
   return value
 }
 
-/** A photo's three fields together or none, its source a web address: a photo without its credit breaks its licence. */
-function photoOf(fields: Record<string, string>): PageMeta['photo'] {
-  const { photo: file, photo_credit: credit, photo_source: source } = fields
-  if (file === undefined && credit === undefined && source === undefined) return undefined
-  if (!file || !credit || !source) throw new Error('photo needs photo, photo_credit and photo_source')
-  if (!/^https:\/\/\S+$/.test(source)) throw new Error(`photo_source: ${JSON.stringify(source)} is not an https address`)
-  return { file, credit, source }
+const PHOTO_FIELDS = ['photo', 'photo_title', 'photo_author', 'photo_source', 'photo_licence'] as const
+
+/** A photo's fields all together or none, its file a plain image name, its page an https address on a host: a photo
+ *  without its credit breaks its licence. */
+function photoOf(fields: Record<string, string>): GuidePhoto | undefined {
+  if (PHOTO_FIELDS.every(name => fields[name] === undefined)) return undefined
+  if (PHOTO_FIELDS.some(name => !fields[name])) throw new Error(`a photo needs ${PHOTO_FIELDS.join(', ')}`)
+  const { photo: file, photo_title: title, photo_author: author, photo_source: source, photo_licence: licence } = fields
+  if (!/^[a-z0-9-]+\.(jpg|png|webp)$/.test(file)) throw new Error(`photo: ${JSON.stringify(file)} is not a picture's file name`)
+  if (!URL.canParse(source) || new URL(source).protocol !== 'https:' || !new URL(source).hostname.includes('.')) {
+    throw new Error(`photo_source: ${JSON.stringify(source)} is not an https address`)
+  }
+  return { file, title, author, source, licence, licenceUrl: licenceUrl(licence) }
 }
 
 /** The page's meta and body, or an error naming what is missing or wrong: the build stops on it. */
@@ -44,6 +61,7 @@ export function splitFrontMatter(markdown: string): { meta: PageMeta; body: stri
   const updated = isoDate('updated', fields.updated)
   if (published && updated && updated < published) throw new Error(`updated ${updated} is earlier than published ${published}`)
   const photo = photoOf(fields)
+  if (photo && !published) throw new Error('a photo belongs to a dated guide')
   return { meta: { title: fields.title, intro: fields.intro, published, updated, ...(photo && { photo }) }, body: match[2] }
 }
 

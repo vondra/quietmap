@@ -1,7 +1,7 @@
 // Render a published markdown page (About, Guide), its navigation, dates and year-specific source tables into its HTML.
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { readableDate, type PageMeta } from '../lib/page-front-matter'
+import { readableDate, type GuidePhoto, type PageMeta } from '../lib/page-front-matter'
 import { COLLECTIONS, dataSourcesYearScope, pageUrl, picturesUrl, type Collection, type PageId } from '../lib/page-paths'
 import { PAGE_REHYPE_PLUGINS } from '../lib/page-sections'
 
@@ -70,21 +70,25 @@ function ArticleList({ collection, items }: { collection: Collection; items: [st
       {items.map(([path, { title, intro, published, photo }]) => (
         <li key={path} className="flex gap-4 pl-0">
           {photo && (
-            <a href={pageUrl({ collection, path })} tabIndex={-1} aria-hidden="true" className="mt-1 shrink-0">
-              <img src={picturesUrl(collection) + photo.file} alt="" width={144} height={96} loading="lazy"
-                className="m-0 h-[72px] w-[108px] rounded-md object-cover sm:h-[96px] sm:w-[144px]" />
-            </a>
+            <img src={picturesUrl(collection) + photo.file} alt="" width={144} height={96} loading="lazy"
+              className="mt-1 h-[72px] w-[108px] shrink-0 rounded-md object-cover sm:h-[96px] sm:w-[144px]" />
           )}
           <div className="min-w-0">
             <a href={pageUrl({ collection, path })} className="text-base font-medium">{title}</a>
             <p className="my-1">{intro}</p>
             {published && <time dateTime={published} className="text-xs">{readableDate(published)}</time>}
-            {photo && <p className="mt-1 mb-0 text-[11px] text-muted-foreground/70">Photo: <a href={photo.source}>{photo.credit}</a></p>}
+            {photo && <p className="mt-1 mb-0 text-xs text-muted-foreground"><PhotoCredit photo={photo} /></p>}
           </div>
         </li>
       ))}
     </ul>
   )
+}
+
+/** What the photo's licence asks wherever it is shown: its title linked to its page, its author, that it was
+ *  cropped, and the licence linked. */
+function PhotoCredit({ photo }: { photo: GuidePhoto }) {
+  return <>Photo: <a href={photo.source}>{photo.title}</a> by {photo.author}, cropped, <a href={photo.licenceUrl}>{photo.licence}</a></>
 }
 
 /** A dated page's line under its title. */
@@ -136,6 +140,13 @@ export default function MarkdownPage({ page, meta, body, pages }: { page: PageId
         )}
         {meta.published && <DateLine published={meta.published} updated={meta.updated} />}
         {meta.intro && <p className="mb-6 text-lg text-muted-foreground">{meta.intro}</p>}
+        {path !== '' && meta.photo && (
+          <figure className="mb-8">
+            <img src={picturesUrl(collection) + meta.photo.file} alt={meta.photo.title} width={1200} height={630}
+              className="h-auto w-full rounded-lg" />
+            <figcaption className="mt-2 text-xs text-muted-foreground"><PhotoCredit photo={meta.photo} /></figcaption>
+          </figure>
+        )}
         {scopeNote && <p className="mb-6 text-sm text-muted-foreground">{scopeNote}</p>}
         <div className="about-prose">
           <Prose collection={collection}>{before}</Prose>
