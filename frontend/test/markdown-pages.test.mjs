@@ -176,7 +176,7 @@ test('a guide\'s head holds its title, canonical address, description and one Ar
   for (const page of [renderFixture('guide', ''), renderFixture('about', '')]) assert.doesNotMatch(page, /ld\+json|Published/)
 })
 
-const CREDIT = String.raw`Photo: <a href="https://commons\.wikimedia\.org/wiki/File:Lake\.jpg">A lake</a> by A\. Author, cropped, <a href="https://creativecommons\.org/licenses/by-sa/2\.0/">CC BY-SA 2\.0</a>`
+const CREDIT = String.raw`Photo: <a href="https://commons\.wikimedia\.org/wiki/File:Lake\.jpg" class="underline">A lake</a> by A\. Author, cropped, <a href="https://creativecommons\.org/licenses/by-sa/2\.0/" class="underline">CC BY-SA 2\.0</a>`
 
 test('a guide\'s body: its photo with its credit, its date line, its breadcrumb, its own pictures, a caption under a picture, its map links and tables', () => {
   const html = renderFixture('guide', 'fixture')

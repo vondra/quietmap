@@ -88,7 +88,7 @@ function ArticleList({ collection, items }: { collection: Collection; items: [st
 /** What the photo's licence asks wherever it is shown: its title linked to its page, its author, that it was
  *  cropped, and the licence linked. */
 function PhotoCredit({ photo }: { photo: GuidePhoto }) {
-  return <>Photo: <a href={photo.source}>{photo.title}</a> by {photo.author}, cropped, <a href={photo.licenceUrl}>{photo.licence}</a></>
+  return <>Photo: <a href={photo.source} className="underline">{photo.title}</a> by {photo.author}, cropped, <a href={photo.licenceUrl} className="underline">{photo.licence}</a></>
 }
 
 /** A dated page's line under its title. */
