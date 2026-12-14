@@ -62,15 +62,25 @@ function SubpagesGrid({ collection, items }: { collection: Collection; items: [s
   )
 }
 
-/** Dated pages, each its title, intro and date. */
+/** Dated pages, each its photo of the place where it has one (with its credit), title, intro and date: a list of
+ *  titles alone read the same for every city (the owner, 14 December 2026). */
 function ArticleList({ collection, items }: { collection: Collection; items: [string, PageMeta][] }) {
   return (
     <ul className="my-6 list-none space-y-6 pl-0">
-      {items.map(([path, { title, intro, published }]) => (
-        <li key={path} className="pl-0">
-          <a href={pageUrl({ collection, path })} className="text-base font-medium">{title}</a>
-          <p className="my-1">{intro}</p>
-          {published && <time dateTime={published} className="text-xs">{readableDate(published)}</time>}
+      {items.map(([path, { title, intro, published, photo }]) => (
+        <li key={path} className="flex gap-4 pl-0">
+          {photo && (
+            <a href={pageUrl({ collection, path })} tabIndex={-1} aria-hidden="true" className="mt-1 shrink-0">
+              <img src={picturesUrl(collection) + photo.file} alt="" width={144} height={96} loading="lazy"
+                className="m-0 h-[72px] w-[108px] rounded-md object-cover sm:h-[96px] sm:w-[144px]" />
+            </a>
+          )}
+          <div className="min-w-0">
+            <a href={pageUrl({ collection, path })} className="text-base font-medium">{title}</a>
+            <p className="my-1">{intro}</p>
+            {published && <time dateTime={published} className="text-xs">{readableDate(published)}</time>}
+            {photo && <p className="mt-1 mb-0 text-[11px] text-muted-foreground/70">Photo: <a href={photo.source}>{photo.credit}</a></p>}
+          </div>
         </li>
       ))}
     </ul>

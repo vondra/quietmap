@@ -89,6 +89,17 @@ test('a page without a title or an intro, or with a date that is empty, not ISO 
   assert.throws(() => splitFrontMatter('# No front matter'), /needs its front matter/)
 })
 
+test('a photo comes with its credit and its source, an https address, or the page does not build', () => {
+  const meta = lines => splitFrontMatter(`---\ntitle: T\nintro: I\n${lines}\n---\nBody`).meta
+  assert.deepEqual(meta('photo: lake.jpg\nphoto_credit: A. Author, CC BY-SA 2.0\nphoto_source: https://commons.wikimedia.org/wiki/File:Lake.jpg').photo,
+    { file: 'lake.jpg', credit: 'A. Author, CC BY-SA 2.0', source: 'https://commons.wikimedia.org/wiki/File:Lake.jpg' })
+  assert.equal(meta('published: 2026-12-11').photo, undefined)
+  for (const lines of ['photo: lake.jpg', 'photo: lake.jpg\nphoto_credit: A', 'photo_credit: A\nphoto_source: https://x.org/a', 'photo: \nphoto_credit: A\nphoto_source: https://x.org/a']) {
+    assert.throws(() => meta(lines), /photo needs photo, photo_credit and photo_source/, lines)
+  }
+  assert.throws(() => meta('photo: lake.jpg\nphoto_credit: A\nphoto_source: http://x.org/a'), /not an https address/)
+})
+
 test('a page never gives two headings one id', () => {
   for (const [url, html] of Object.entries(PAGES)) {
     const ids = idsOf(html)
@@ -114,7 +125,8 @@ test('every link to a section lands on a heading of its page', () => {
 })
 
 const template = readFileSync(join(FRONTEND, 'page.html'), 'utf8')
-const fixtureGuide = { title: 'Fixture guide', intro: 'A fixture & its intro.', published: '2026-12-11', updated: '2026-12-12' }
+const fixtureGuide = { title: 'Fixture guide', intro: 'A fixture & its intro.', published: '2026-12-11', updated: '2026-12-12',
+  photo: { file: 'lake.jpg', credit: 'A. Author, CC BY-SA 2.0', source: 'https://commons.wikimedia.org/wiki/File:Lake.jpg' } }
 const fixturePages = {
   about: new Map([['', { meta: { title: 'quietmap.org', intro: 'About intro' }, body: 'Text', file: 'src/about/index.md' }]]),
   guide: new Map([
@@ -142,11 +154,12 @@ test('a guide\'s head holds its title, canonical address, description and one Ar
   assert.match(html, /<meta property="og:title" content="Fixture guide - quietmap\.org"\/>/)
   assert.match(html, /<meta name="description" content="A fixture &amp; its intro\."\/>/)
   assert.match(html, /<meta property="og:type" content="article" \/>/)
+  assert.match(html, /<meta property="og:image" content="https:\/\/quietmap\.org\/guide\/images\/lake\.jpg"\/>/)
   const jsonLd = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/g)].map(match => JSON.parse(match[1]))
   assert.deepEqual(jsonLd, [{
     '@context': 'https://schema.org', '@type': 'Article', headline: 'Fixture guide', description: 'A fixture & its intro.',
     datePublished: '2026-12-11', dateModified: '2026-12-12', mainEntityOfPage: 'https://quietmap.org/guide/fixture',
-    publisher: { '@type': 'Organization', name: 'Quiet Map' },
+    publisher: { '@type': 'Organization', name: 'Quiet Map' }, image: 'https://quietmap.org/guide/images/lake.jpg',
   }])
   for (const page of [renderFixture('guide', ''), renderFixture('about', '')]) assert.doesNotMatch(page, /ld\+json|Published/)
 })
@@ -163,11 +176,14 @@ test('a guide\'s body: its date line, its breadcrumb, its own pictures, a captio
   assert.match(html, /Back to map/)
 })
 
-test('the Guide\'s index lists each guide with its title, intro and date', () => {
+test('the Guide\'s index lists each guide with its photo, title, intro, date and the photo\'s credit', () => {
   const index = renderFixture('guide', '')
   assert.match(index, /<title>Quiet Map Guide - quietmap\.org<\/title>/)
   assert.match(index, /<link rel="canonical" href="https:\/\/quietmap\.org\/guide"\/>/)
   assert.match(index, /<a href="\/guide\/fixture" class="[^"]*">Fixture guide<\/a><p class="[^"]*">A fixture &amp; its intro\.<\/p><time dateTime="2026-12-11"/)
+  assert.match(index, /<img src="\/guide\/images\/lake\.jpg" alt="" width="144" height="96" loading="lazy"/)
+  assert.match(index, /Photo: <a href="https:\/\/commons\.wikimedia\.org\/wiki\/File:Lake\.jpg">A\. Author, CC BY-SA 2\.0<\/a>/)
+  assert.doesNotMatch(renderFixture('guide', 'fixture'), /lake\.jpg" alt/)
 })
 
 test('the page list and the sitemap name the map and every page, a guide with its last change', () => {

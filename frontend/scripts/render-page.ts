@@ -71,12 +71,17 @@ export function renderSitemap(pages: Pages): string {
     entry(`${SITE_ORIGIN}/`), ...entries, '</urlset>', ''].join('\n')
 }
 
+/** A guide's photo by its address on the site, as a link's preview or a search result fetches it. */
+function photoUrl(collection: Collection, file: string): string {
+  return SITE_ORIGIN + picturesUrl(collection) + file
+}
+
 /** A dated page's schema.org Article, from its front matter only; `<` escaped, as it sits in a script. */
-function articleJsonLd(meta: PageMeta, canonical: string): string {
+function articleJsonLd(meta: PageMeta, canonical: string, collection: Collection): string {
   return JSON.stringify({
     '@context': 'https://schema.org', '@type': 'Article', headline: meta.title, description: meta.intro,
     datePublished: meta.published, dateModified: meta.updated ?? meta.published, mainEntityOfPage: canonical,
-    publisher: { '@type': 'Organization', name: 'Quiet Map' },
+    publisher: { '@type': 'Organization', name: 'Quiet Map' }, ...(meta.photo && { image: photoUrl(collection, meta.photo.file) }),
   }).replace(/</g, '\\u003c')
 }
 
@@ -91,8 +96,9 @@ export function renderPage(template: string, page: PageId, pages: Pages) {
     createElement('meta', { property: 'og:title', content: title }),
     createElement('meta', { name: 'description', content: meta.intro }),
     createElement('meta', { property: 'og:description', content: meta.intro }),
+    meta.photo && createElement('meta', { property: 'og:image', content: photoUrl(page.collection, meta.photo.file) }),
     meta.published && createElement('script', {
-      type: 'application/ld+json', dangerouslySetInnerHTML: { __html: articleJsonLd(meta, canonical) },
+      type: 'application/ld+json', dangerouslySetInnerHTML: { __html: articleJsonLd(meta, canonical, page.collection) },
     }),
   ))
   return template.replace('<!-- PAGE HEAD -->', () => head)
