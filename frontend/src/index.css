@@ -50,6 +50,7 @@ html, body {
   color: var(--foreground);
   box-shadow: 0 0 0 2px rgba(0, 0, 0, .1);
 }
+.about-control-label { display: none; }
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl.about-control::before {
   content: "";
   position: absolute;
@@ -111,10 +112,22 @@ html, body {
     padding: 0;
   }
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl.about-control {
-    width: 44px;
+    display: flex;
+    align-items: center;
+    width: auto;
     height: 44px;
+    padding: 0 12px 0 34px;
     border-radius: 0.5rem;
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
   }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl.about-control::before {
+    right: auto;
+    left: 12px;
+    width: 16px;
+  }
+  .about-control-label { display: inline; }
   /* Esri's and OpenTopoMap's credits must stay on the map, legible, not behind a click; OpenStreetMap's
      alone, on the standard map, folds away (MapCredits). One small line in the map's corner, above an
      open sheet (--sheet-height, lib/sheet-height.ts), with no strip under the sheets (owner 2026-11-17:

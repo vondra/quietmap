@@ -123,12 +123,16 @@ test('map tap opens the real mobile sheet and layer controls', async ({ page }) 
   await page.goto(`/?e2e=layers${mapUrl(POINT).slice(1)}`)
   await reopenedTileLoaded
   await afterPaint(page)
-  // The credits stay after a touch of the map; the ⓘ, a button of the row beside the layers button,
-  // leads to the About pages; the layers' sheet leaves the credits in sight too.
+  // The credits stay after a touch of the map; the ⓘ named About, a button of the row beside the layers button,
+  // leads to the About pages (an ⓘ alone was not pressed, the owner 14 December 2026); the layers' sheet leaves
+  // the credits in sight too.
   await page.locator('.maplibregl-canvas-container').dispatchEvent('pointerdown')
   await expect(credits).toBeInViewport({ ratio: 1 })
   const info = page.getByRole('link', { name: 'About quietmap.org' })
   await expect(info).toHaveAttribute('href', '/about')
+  await expect(info).toHaveText('About')
+  await expect(info.getByText('About')).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: test.info().outputPath('phone-about-button.png') })
   const layersButton = page.getByRole('button', { name: 'Toggle layers panel' })
   expect((await box(info)).y + (await box(info)).height).toBeCloseTo((await box(layersButton)).y + (await box(layersButton)).height, 0)
   await layersButton.tap()
