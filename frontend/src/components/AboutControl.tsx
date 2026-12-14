@@ -1,6 +1,6 @@
-// The ⓘ in the map's bottom-right corner, after the base map's credits: the way to the About pages,
-// which credit every source of the map (on a phone a button of the control row, beside the layers, named
-// "About": an ⓘ alone was a button nobody thought to press, the owner 14 December 2026).
+// "ⓘ About" in the map's bottom-right corner, after the base map's credits: the way to the About pages,
+// which credit every source of the map (on a phone a button of the control row, beside the layers). Named:
+// an ⓘ alone was a button nobody thought to press (the owner, 14 December 2026).
 import { useControl } from 'react-map-gl/maplibre'
 
 export default function AboutControl() {

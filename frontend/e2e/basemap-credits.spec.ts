@@ -31,6 +31,7 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
     const info = page.getByRole('link', { name: 'About quietmap.org' })
     await expect(info).toBeVisible()
     await expect(info).toHaveAttribute('href', '/about')
+    await expect(info.getByText('About', { exact: true })).toBeVisible()
     if (phone) {
       const bottomGap = async (name: string) => {
         const box = (await page.getByRole('button', { name, exact: true }).filter({ visible: true }).boundingBox())!
