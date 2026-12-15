@@ -221,16 +221,15 @@ pub fn loud(bound: &[f64; PERIODS]) -> bool {
     lden_energy(bound) >= energy(REACH_EDGE_LDEN_DB)
 }
 
-/// Receiver target used to filter and bound candidates in [`collect`] / [`collect_for_box`].
+/// What [`collect_for_target`] measures a piece's distance to: one receiver, or the box around a
+/// building's façade receivers.
 #[derive(Clone, Copy)]
 pub enum CollectTarget {
     Point([f64; 2]),
     Box([f64; 2], [f64; 2]),
 }
 
-/// The attributes of one sources file and its pieces within `reach_m` of the receiver at
-/// `receiver` (click metres) as candidates; a candidate's `attribute` indexes the returned
-/// attributes.
+/// [`collect_for_target`] at one receiver at `receiver` (click metres).
 pub fn collect(
     sources: &Sources<'_>,
     tile: TileId,
@@ -240,7 +239,7 @@ pub fn collect(
     reach_m: f64,
     receiver_bound: &ReceiverBound,
 ) -> Result<TileCandidates, String> {
-    collect_target(
+    collect_for_target(
         sources,
         tile,
         display,
@@ -251,29 +250,10 @@ pub fn collect(
     )
 }
 
-/// Like [`collect`], keeping every piece whose conservative box gap to `[low, high]` is within
-/// `reach_m` and bounding each piece by that shared box gap.
-pub fn collect_for_box(
-    sources: &Sources<'_>,
-    tile: TileId,
-    display: (u16, u16),
-    frame: &LocalFrame,
-    (low, high): ([f64; 2], [f64; 2]),
-    reach_m: f64,
-    receiver_bound: &ReceiverBound,
-) -> Result<TileCandidates, String> {
-    collect_target(
-        sources,
-        tile,
-        display,
-        frame,
-        CollectTarget::Box(low, high),
-        reach_m,
-        receiver_bound,
-    )
-}
-
-fn collect_target(
+/// The attributes of one sources file and its pieces within `reach_m` of `target` as candidates,
+/// each bounded at that distance: a point's exact distance to the piece, a box's conservative gap
+/// to the piece's own box. A candidate's `attribute` indexes the returned attributes.
+pub(crate) fn collect_for_target(
     sources: &Sources<'_>,
     tile: TileId,
     display: (u16, u16),

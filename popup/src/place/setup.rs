@@ -8,7 +8,7 @@ use crate::answer::{Options, rings_needed};
 use crate::building::BuildingClick;
 use crate::building::is_own_home_plant;
 use crate::candidates::{
-    Attributes, Candidate, GROUND_REACH_M, TileCandidates, collect, collect_for_box,
+    Attributes, Candidate, CollectTarget, GROUND_REACH_M, TileCandidates, collect_for_target,
 };
 use crate::obstacles::exterior_anchor_and_seed;
 use crate::obstacles::{Footprint, Scene};
@@ -250,27 +250,20 @@ pub(crate) fn collect_ring_candidates(
     let collected: Vec<Result<TileCandidates, String>> = ring_sources
         .par_iter()
         .map(|(tile_index, tile, sources)| {
-            if place.is_outdoor() {
-                collect(
-                    sources,
-                    *tile,
-                    (ring as u16, *tile_index as u16),
-                    &place.frame,
-                    place.receivers[0].position,
-                    GROUND_REACH_M,
-                    collect_gain,
-                )
+            let target = if place.is_outdoor() {
+                CollectTarget::Point(place.receivers[0].position)
             } else {
-                collect_for_box(
-                    sources,
-                    *tile,
-                    (ring as u16, *tile_index as u16),
-                    &place.frame,
-                    (place.rx_low, place.rx_high),
-                    GROUND_REACH_M,
-                    collect_gain,
-                )
-            }
+                CollectTarget::Box(place.rx_low, place.rx_high)
+            };
+            collect_for_target(
+                sources,
+                *tile,
+                (ring as u16, *tile_index as u16),
+                &place.frame,
+                target,
+                GROUND_REACH_M,
+                collect_gain,
+            )
         })
         .collect();
     for result in collected {
