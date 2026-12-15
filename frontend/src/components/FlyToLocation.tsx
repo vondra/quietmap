@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { useMap } from 'react-map-gl/maplibre'
 import { LngLat } from 'maplibre-gl'
-import { searchFlight, searchFlightArrived } from '../lib/search-flight'
+import { searchFlight, searchFlightArrived, searchFlightPadding } from '../lib/search-flight'
 import type { DetailPosition } from '../lib/url-state'
 
 export interface SelectedLocation {
@@ -25,7 +25,6 @@ export default function FlyToLocation({ location, onArrived }: FlyToLocationProp
   useEffect(() => {
     if (!location || !map) return
 
-    const isMobile = window.innerWidth < 768
     // A place in the history can have a zoom above this map's limit.
     const zoom = Math.min(location.zoom, map.getMaxZoom())
     const point = new LngLat(location.lon, location.lat)
@@ -34,7 +33,7 @@ export default function FlyToLocation({ location, onArrived }: FlyToLocationProp
       center: point,
       zoom,
       duration: 1500,
-      padding: { top: 120, bottom: isMobile ? 350 : 0, left: 0, right: 0 },
+      padding: searchFlightPadding(),
     })
 
     // An interrupted flight (hash navigation, a drag) also ends in moveend;

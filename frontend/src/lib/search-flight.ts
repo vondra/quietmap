@@ -1,5 +1,6 @@
 /** A flight to a search's result or a place of the history: the popup opens only when the map really
  *  arrived there. */
+import { DESKTOP_QUERY } from '../hooks/useIsDesktop.ts'
 
 /** A search's result is shown at this zoom; a place of the history at least at it. */
 export const SEARCH_FLIGHT_ZOOM = 14
@@ -29,6 +30,12 @@ export const searchFlight = {
 // (a hash jump, a drag) is metres or more away. Longitudes compare modulo 360: a flight takes the
 // short way across the antimeridian and lands in the next world copy (181 as -179).
 const ARRIVAL_TOLERANCE_DEG = 1e-6
+
+/** Where a flight lands the place in the map: below the search field, and on a phone above the sheet
+ *  its popup opens in. */
+export function searchFlightPadding(): { top: number; bottom: number; left: number; right: number } {
+  return { top: 120, bottom: window.matchMedia(DESKTOP_QUERY).matches ? 0 : 350, left: 0, right: 0 }
+}
 
 /**
  * MapLibre fires `moveend` for an interrupted flight too (`stop()` →

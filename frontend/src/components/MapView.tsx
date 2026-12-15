@@ -31,7 +31,7 @@ import type { Metric } from '../lib/hm3-decoder'
 import type { SegmentFan } from '../types/noise'
 import { POSITION_OPTIONS, recordHere } from '../lib/record-here'
 import type { Stood } from '../lib/take-place'
-import { SEARCH_FLIGHT_ZOOM } from '../lib/search-flight'
+import { SEARCH_FLIGHT_ZOOM, searchFlightPadding } from '../lib/search-flight'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 // Arabic and Hebrew names need MapLibre's text-shaping plugin: without it the base map's style falls
@@ -76,7 +76,7 @@ function GoWhereStanding({ at }: { at: Position | Stood | null }) {
   useEffect(() => {
     if (!at || !map) return
     const center: [number, number] = [at.lng, at.lat]
-    if (!('accuracyM' in at)) return void map.easeTo({ center, zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 } }, TO_WHERE_STANDING)
+    if (!('accuracyM' in at)) return void map.easeTo({ center, zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding: searchFlightPadding() }, TO_WHERE_STANDING)
     const room = Math.min(window.innerWidth, window.innerHeight - 120) - 2 * RING_MARGIN_PX
     const zoom = Math.log2(room * EQUATOR_M * Math.cos(at.lat * Math.PI / 180) / (512 * 2 * at.accuracyM))
     map.easeTo({ center, zoom: Math.min(zoom, SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: 0, left: 0, right: 0 } }, TO_WHERE_STANDING)
