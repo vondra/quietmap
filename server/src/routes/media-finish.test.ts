@@ -54,11 +54,16 @@ test('an account deleted while its take is rebuilt keeps nothing of it', async (
 
 test('a finishing part, an empty one too, is among the four bodies of takes without an account read at once', async (t) => {
   const { app, store, sendPart, anonymous } = await server(t)
+  // The parts admitted to their bodies' reading: past every check of their headers.
+  let admitted = 0
+  app.addHook('preParsing', async (_request, _reply, payload) => {
+    admitted++
+    return payload
+  })
   await app.listen({ port: 0, host: '127.0.0.1' })
   const { port } = app.server.address() as AddressInfo
   const recording = wav(1)
   const open: ClientRequest[] = []
-  t.after(() => { for (const request of open) request.destroy() })
   /** A part of 1,000 bytes begun and never ended. */
   const begin = (k: number) => new Promise<IncomingMessage>(resolve => {
     const request = httpRequest({ host: '127.0.0.1', port, method: 'PATCH', path: `/api/media/anonymous/${id(k)}`, agent: false, headers: {
@@ -75,11 +80,17 @@ test('a finishing part, an empty one too, is among the four bodies of takes with
   // The fifth device's take has every byte in, and nobody finished it.
   const whole = store.addUploadPart({ id: id(4), userId: null, device: id(504), bodyBytes: recording.length, keptBytes: recording.length }, 0, recording, Date.now())
   assert.ok(typeof whole === 'object' && 'serial' in whole)
+  admitted = 0
   for (let k = 0; k < 4; k++) void begin(k)
-  await new Promise(resolve => setTimeout(resolve, 100))
-  const busy = await sendPart(device(id(504)), 4, recording, recording.length, 0)
-  assert.deepEqual([busy.statusCode, Number(busy.headers['retry-after']) > 0, readdirSync(anonymous)], [503, true, []])
-  for (const request of open.splice(0)) request.destroy()
+  // A request left open would keep the server's close, and so the test, waiting for ever: they end
+  // here whatever is asserted.
+  try {
+    while (admitted < 4) await new Promise(resolve => setTimeout(resolve, 10))
+    const busy = await sendPart(device(id(504)), 4, recording, recording.length, 0)
+    assert.deepEqual([busy.statusCode, Number(busy.headers['retry-after']) > 0, readdirSync(anonymous)], [503, true, []])
+  } finally {
+    for (const request of open.splice(0)) request.destroy()
+  }
   await new Promise(resolve => setTimeout(resolve, 100))
   assert.equal((await sendPart(device(id(504)), 4, recording, recording.length, 0)).statusCode, 200)
 })
