@@ -6,7 +6,8 @@ import { QUIET_RGB } from './heatmap-palette'
 import { cellByte, fetchAndDecodeHM3, HM3_NO_LEVEL, HM3_SILENCE, TILE_PX, type Metric } from './hm3-decoder'
 import { buildKey, HEATMAP_LAYERS, sourceOf, tileUrl, type TileBuilds } from './tile-urls'
 
-const QUIET_RGBA = [...QUIET_RGB, 110] as const // @ ~0.43
+/** The wash's pixel, its four bytes as one word (@ ~0.43). */
+const QUIET_PIXEL = new Uint32Array(Uint8ClampedArray.of(...QUIET_RGB, 110).buffer)[0]
 
 // Display floor for the wash — zoomed further out the green blobs read as
 // noise, not places (the `total` data itself goes down to z2).
@@ -74,16 +75,11 @@ export function makeQuietZonesLayer(
  * is not a quiet one.
  */
 function quietMaskToImageData(cells: Uint8Array, maxByte: number): ImageData {
-  const rgba = new Uint8ClampedArray(TILE_PX * TILE_PX * 4)
-  const [r, g, b, a] = QUIET_RGBA
+  // One word a pixel: a slider step re-masks every cached tile on the main thread.
+  const pixels = new Uint32Array(TILE_PX * TILE_PX)
   for (let i = 0; i < cells.length; i++) {
     const byte = cells[i]
-    if (byte === HM3_NO_LEVEL || (byte !== HM3_SILENCE && byte > maxByte)) continue
-    const off = i * 4
-    rgba[off] = r
-    rgba[off + 1] = g
-    rgba[off + 2] = b
-    rgba[off + 3] = a
+    if (byte !== HM3_NO_LEVEL && (byte === HM3_SILENCE || byte <= maxByte)) pixels[i] = QUIET_PIXEL
   }
-  return new ImageData(rgba, TILE_PX, TILE_PX)
+  return new ImageData(new Uint8ClampedArray(pixels.buffer), TILE_PX, TILE_PX)
 }
