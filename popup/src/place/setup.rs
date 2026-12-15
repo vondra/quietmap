@@ -15,6 +15,7 @@ use crate::obstacles::{Footprint, Scene};
 use crate::place::io::{
     anchor_ring1, parse_ring_into_scene, parse_ring1_obstacles, ring1_matches_anchor,
 };
+use crate::place::run::RunStats;
 use crate::place::select::PlaceLayer;
 use crate::place::{Place, ring_capacity};
 use crate::release::{Release, RingFiles};
@@ -43,9 +44,7 @@ pub(crate) struct ResolvedRing1<'a> {
     pub ring1_obstacles_parsed: bool,
     pub most_ground_rings: u32,
     pub most_aircraft_rings: u32,
-    pub reads: usize,
-    pub bytes: u64,
-    pub read_seconds: f64,
+    pub stats: RunStats,
 }
 
 /// Outcome of ring-1 click classification: either a degenerate building already answered or a
@@ -78,15 +77,13 @@ fn read_weather(
     release: &Release,
     lat: f64,
     lon: f64,
-    reads: &mut usize,
-    bytes: &mut u64,
-    read_seconds: &mut f64,
+    stats: &mut RunStats,
 ) -> Result<PlaceWeather, String> {
     let weather_started = std::time::Instant::now();
     let weather = physics::weather::read_place(&release.weather_path, lat, lon)?;
-    *read_seconds += weather_started.elapsed().as_secs_f64();
-    *reads += 1;
-    *bytes += physics::weather::PLACE_BYTES;
+    stats.read_seconds += weather_started.elapsed().as_secs_f64();
+    stats.reads += 1;
+    stats.bytes += physics::weather::PLACE_BYTES;
     Ok(weather)
 }
 
@@ -128,11 +125,8 @@ pub(crate) fn classify_click_and_anchor<'a>(
                 _ => true,
             },
         )?;
-    let (mut reads, mut bytes, mut read_seconds) = (
-        click_r1_owned.tile_count,
-        click_r1_owned.bytes,
-        click_r1_owned.read_seconds,
-    );
+    let mut stats = RunStats::new(started);
+    stats.add_read(&click_r1_owned);
     let _ = click_r1_cell.set(click_r1_owned);
     let click_r1 = click_r1_cell.get().expect("click ring 1 set");
 
@@ -140,7 +134,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
     let click_footprint = click_obs.building_of_place([0.0, 0.0], options.address)?;
 
     let Some(footprint) = click_footprint else {
-        let weather = read_weather(release, lat, lon, &mut reads, &mut bytes, &mut read_seconds)?;
+        let weather = read_weather(release, lat, lon, &mut stats)?;
         let most_ground_rings =
             rings_needed(&click_frame, click_centre, [0.0, 0.0], GROUND_REACH_M) + 1;
         let most_aircraft_rings =
@@ -155,9 +149,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
             ring1_obstacles_parsed: true,
             most_ground_rings,
             most_aircraft_rings,
-            reads,
-            bytes,
-            read_seconds,
+            stats,
         })));
     };
 
@@ -189,7 +181,6 @@ pub(crate) fn classify_click_and_anchor<'a>(
         empty_answer(
             lat,
             lon,
-            click_frame,
             &ground,
             (
                 BuildingClick {
@@ -200,7 +191,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
                 &footprint,
             ),
             surr,
-            (reads, bytes, read_seconds, started),
+            &stats,
             emit,
         )?;
         return Ok(ClickSetup::Answered);
@@ -209,25 +200,15 @@ pub(crate) fn classify_click_and_anchor<'a>(
     let frame = LocalFrame::at(anchor);
     let centre = TileId::containing(anchor);
     let (anchor_lat, anchor_lon) = anchor.to_degrees();
-    let weather = read_weather(
-        release,
-        anchor_lat,
-        anchor_lon,
-        &mut reads,
-        &mut bytes,
-        &mut read_seconds,
-    )?;
+    let weather = read_weather(release, anchor_lat, anchor_lon, &mut stats)?;
     let (ring1_files, obstacles, ring1_obstacles_parsed) =
         if ring1_matches_anchor(&click_frame, click_centre, &frame, centre) {
             click_obs.reframe(frame);
             (click_r1, click_obs, true)
         } else {
             drop(click_obs);
-            let (anchor_r1_owned, extra_reads, extra_bytes, extra_seconds) =
-                anchor_ring1(release, &click_frame, click_r1, &frame, centre)?;
-            reads += extra_reads;
-            bytes += extra_bytes;
-            read_seconds += extra_seconds;
+            let anchor_r1_owned = anchor_ring1(release, &click_frame, click_r1, &frame, centre)?;
+            stats.add_read(&anchor_r1_owned);
             let _ = anchor_r1_cell.set(anchor_r1_owned);
             let anchor_r1 = anchor_r1_cell.get().expect("anchor ring 1 set");
             (anchor_r1, Scene::new(frame), false)
@@ -244,9 +225,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
         ring1_obstacles_parsed,
         most_ground_rings,
         most_aircraft_rings,
-        reads,
-        bytes,
-        read_seconds,
+        stats,
     })))
 }
 
@@ -331,10 +310,7 @@ pub(crate) fn load_terrain_and_build_horizons(
     terrain_rings: &mut u32,
     ground: &mut Ground,
     obstacles: &Scene<'_>,
-    reads: &mut usize,
-    bytes: &mut u64,
-    read_seconds: &mut f64,
-    evaluate_seconds: &mut f64,
+    stats: &mut RunStats,
 ) -> Result<(Vec<Horizons>, Option<Horizons>), String> {
     let horizon_rings = place.rings_needed(TERRAIN_REACH_M).min(most_ground_rings);
     if horizon_rings > *terrain_rings {
@@ -355,10 +331,9 @@ pub(crate) fn load_terrain_and_build_horizons(
         for (&tile, parsed) in terrain.tiles.iter().zip(parsed) {
             ground.insert(tile, parsed?);
         }
-        *reads += terrain.tile_count;
-        *bytes += terrain.bytes;
-        *read_seconds += terrain.read_seconds;
-        *evaluate_seconds -= terrain.read_seconds;
+        stats.add_read(&terrain);
+        // The caller times this step as evaluation; its read is counted as a read.
+        stats.evaluate_seconds -= terrain.read_seconds;
         *terrain_rings = horizon_rings;
     }
     let horizons: Vec<Horizons> = place

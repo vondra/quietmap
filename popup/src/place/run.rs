@@ -10,7 +10,7 @@ use crate::evaluate::Receiver;
 use crate::obstacles::Scene;
 use crate::place::Place;
 use crate::place::io::{DisplayCache, parse_ring_into_scene};
-use crate::place::ring::{AircraftState, RunStats, build_place, read_outer_ring};
+use crate::place::ring::{AircraftState, build_place, read_outer_ring};
 use crate::place::select::{PlaceLayer, select_place};
 use crate::place::setup::{
     ResolvedRing1, collect_ring_candidates, load_terrain_and_build_horizons,
@@ -26,6 +26,38 @@ use std::time::Instant;
 use tiles::aircraft_events::EventCell;
 use tiles::geo::Mercator;
 use tiles::sources::Layer;
+
+/// What a click has read and how long its steps took, emitted in `Update::statistics`.
+#[derive(Clone, Copy)]
+pub(crate) struct RunStats {
+    pub reads: usize,
+    pub bytes: u64,
+    pub read_seconds: f64,
+    pub candidate_seconds: f64,
+    pub evaluate_seconds: f64,
+    pub started: Instant,
+}
+
+impl RunStats {
+    /// Nothing read yet of a click started at `started`.
+    pub fn new(started: Instant) -> Self {
+        RunStats {
+            reads: 0,
+            bytes: 0,
+            read_seconds: 0.0,
+            candidate_seconds: 0.0,
+            evaluate_seconds: 0.0,
+            started,
+        }
+    }
+
+    /// Counts what `files` read: the files holding something, their bytes and the read's time.
+    pub fn add_read(&mut self, files: &RingFiles) {
+        self.reads += files.tile_count;
+        self.bytes += files.bytes;
+        self.read_seconds += files.read_seconds;
+    }
+}
 
 /// Stateful progressive ring loop for one resolved place.
 pub(crate) struct PlaceRun<'a> {
@@ -70,18 +102,10 @@ impl<'a> PlaceRun<'a> {
         click_origin: Mercator,
         setup: ResolvedRing1<'a>,
         options: &'a Options,
-        started: Instant,
         outer_rings: &'a [OnceLock<RingFiles>],
         emit: &mut dyn FnMut(&Update) -> Result<(), String>,
     ) -> Result<Option<Self>, String> {
-        let mut stats = RunStats {
-            reads: setup.reads,
-            bytes: setup.bytes,
-            read_seconds: setup.read_seconds,
-            candidate_seconds: 0.0,
-            evaluate_seconds: 0.0,
-            started,
-        };
+        let mut stats = setup.stats;
         let ring1_files = setup.ring1_files;
         let most_ground_rings = setup.most_ground_rings;
         let most_aircraft_rings = setup.most_aircraft_rings;
@@ -121,7 +145,7 @@ impl<'a> PlaceRun<'a> {
             options,
             &ground,
             &mut obstacles,
-            (stats.reads, stats.bytes, stats.read_seconds, stats.started),
+            &stats,
             emit,
         )?
         else {
@@ -201,10 +225,7 @@ impl<'a> PlaceRun<'a> {
                 &mut terrain_rings,
                 &mut ground,
                 &obstacles,
-                &mut stats.reads,
-                &mut stats.bytes,
-                &mut stats.read_seconds,
-                &mut stats.evaluate_seconds,
+                &mut stats,
             )?)
         } else {
             None
@@ -293,9 +314,7 @@ impl<'a> PlaceRun<'a> {
         let cell = &self.outer_rings[ring as usize];
         let _ = cell.set(files);
         let read = cell.get().expect("ring just read");
-        self.stats.reads += read.tile_count;
-        self.stats.bytes += read.bytes;
-        self.stats.read_seconds += read.read_seconds;
+        self.stats.add_read(read);
 
         let cs = Instant::now();
         let (ring_sources, ring_ac) = parse_ring_into_scene(
@@ -348,10 +367,7 @@ impl<'a> PlaceRun<'a> {
                         &mut self.terrain_rings,
                         &mut self.ground,
                         &self.obstacles,
-                        &mut self.stats.reads,
-                        &mut self.stats.bytes,
-                        &mut self.stats.read_seconds,
-                        &mut self.stats.evaluate_seconds,
+                        &mut self.stats,
                     )?;
                     self.built_horizons.insert(built)
                 }

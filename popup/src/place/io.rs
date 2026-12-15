@@ -67,14 +67,14 @@ pub(crate) fn parse_ring1_obstacles<'a>(
 }
 
 /// Builds ring 1 around `anchor_centre`, reusing already-read files from `click_ring1` whose kind
-/// was requested identically in both frames.
+/// was requested identically in both frames; its counts are of the files it reads itself.
 pub(crate) fn anchor_ring1(
     release: &Release,
     click_frame: &LocalFrame,
     click_ring1: &RingFiles,
     anchor_frame: &LocalFrame,
     anchor_centre: TileId,
-) -> Result<(RingFiles, usize, u64, f64), String> {
+) -> Result<RingFiles, String> {
     let tiles = [anchor_centre.ring(0), anchor_centre.ring(1)].concat();
     let kinds = vec![
         Kind::Terrain,
@@ -132,21 +132,14 @@ pub(crate) fn anchor_ring1(
             }
         }
     }
-    let total_bytes = files.iter().flatten().map(|f| f.len() as u64).sum();
-    let total_count = files.iter().filter(|f| f.is_some()).count();
-    Ok((
-        RingFiles {
-            tiles,
-            kinds,
-            files,
-            bytes: total_bytes,
-            tile_count: total_count,
-            read_seconds: extra_seconds,
-        },
-        extra_reads,
-        extra_bytes,
-        extra_seconds,
-    ))
+    Ok(RingFiles {
+        tiles,
+        kinds,
+        files,
+        bytes: extra_bytes,
+        tile_count: extra_reads,
+        read_seconds: extra_seconds,
+    })
 }
 
 /// Parses one ring's tiles in parallel into `ground`, `obstacles` (when `parse_obstacles` is true),

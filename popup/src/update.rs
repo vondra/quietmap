@@ -196,15 +196,13 @@ pub fn all_contributors(selections: &[LayerSelection]) -> impl Iterator<Item = &
 }
 
 /// The one and final update of a building without an exposed façade: no levels.
-#[allow(clippy::too_many_arguments)]
-pub fn empty_answer(
+pub(crate) fn empty_answer(
     lat: f64,
     lon: f64,
-    frame: LocalFrame,
     ground: &Ground,
     building: (BuildingClick, &Footprint),
     surroundings: Option<crate::surroundings::Surroundings>,
-    (reads, bytes, read_seconds, started): (usize, u64, f64, std::time::Instant),
+    stats: &crate::place::run::RunStats,
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<(), String> {
     let no_display = |_: DisplayRef, _: Layer| -> Result<serde_json::Value, String> {
@@ -219,7 +217,7 @@ pub fn empty_answer(
         aircraft_events: None,
         lat,
         lon,
-        frame,
+        frame: ground.frame,
         receiver_altitude_m: ground.at([0.0, 0.0])?.height_m + RECEIVER_HEIGHT_M,
         reflection_db: 0.0,
         weather: None,
@@ -245,12 +243,12 @@ pub fn empty_answer(
         arrival: None,
         statistics: Statistics {
             rings_read: 1,
-            reads,
-            bytes,
-            read_seconds,
+            reads: stats.reads,
+            bytes: stats.bytes,
+            read_seconds: stats.read_seconds,
             candidate_seconds: 0.0,
             evaluate_seconds: 0.0,
-            elapsed_seconds: started.elapsed().as_secs_f64(),
+            elapsed_seconds: stats.started.elapsed().as_secs_f64(),
         },
         display_record: &no_display,
     })

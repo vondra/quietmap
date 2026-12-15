@@ -12,6 +12,7 @@ use crate::candidates::GROUND_REACH_M;
 use crate::obstacles::Scene;
 use crate::obstacles::exterior_anchor_and_seed;
 use crate::place::Place;
+use crate::place::run::RunStats;
 use crate::place::select::PlaceLayer;
 use crate::place::setup::{ResolvedRing1, compute_surroundings};
 use crate::release::{Release, RingFiles};
@@ -19,7 +20,6 @@ use crate::scene::Ground;
 use crate::update::{Update, empty_answer};
 use physics::bands::PERIODS;
 use rayon::prelude::*;
-use std::time::Instant;
 use tiles::Kind;
 use tiles::geo::{Mercator, TileId};
 
@@ -112,16 +112,6 @@ impl AircraftState {
     }
 }
 
-/// Counters updated across rings and emitted inside `Update::statistics`.
-pub(crate) struct RunStats {
-    pub reads: usize,
-    pub bytes: u64,
-    pub read_seconds: f64,
-    pub candidate_seconds: f64,
-    pub evaluate_seconds: f64,
-    pub started: Instant,
-}
-
 /// Reads ring `ring > 1` tiles needed for ground and aircraft reaches.
 pub(crate) fn read_outer_ring(
     release: &Release,
@@ -170,7 +160,7 @@ pub(crate) fn build_place(
     options: &Options,
     ground: &Ground,
     obstacles: &mut Scene<'_>,
-    io: (usize, u64, f64, Instant),
+    stats: &RunStats,
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<Option<Place>, String> {
     if let Some((anchor, exterior_seed, footprint_id)) = setup.anchor_info {
@@ -203,11 +193,10 @@ pub(crate) fn build_place(
             empty_answer(
                 lat,
                 lon,
-                setup.frame,
                 ground,
                 (building.click, &building.footprint),
                 surroundings,
-                io,
+                stats,
                 emit,
             )?;
             return Ok(None);
