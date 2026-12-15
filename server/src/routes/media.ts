@@ -27,7 +27,7 @@ import { UPLOAD_PART_BYTES_MAX } from '../../../frontend/src/lib/upload-in-parts
 import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX } from '../../../frontend/src/lib/wav.ts'
 import { point } from '../accounts/places.ts'
 import { HOUR_MS, type AnonymousRefusal, type KeptFile, type UploadInParts, type UploadStands } from '../accounts/store.ts'
-import { MEDIA_KINDS, keptOf, soundOf, type MediaKind } from '../media/check.ts'
+import { MEDIA_KINDS, WAV_HEADER_BYTES, keptOf, soundOf, type MediaKind } from '../media/check.ts'
 import { wavFileOfFlac } from '../media/flac.ts'
 import { checked, signedIn, type Accounts } from './account.ts'
 
@@ -36,7 +36,6 @@ const ID = /^[0-9a-f]{32}$/
 /** An upload's point, time and details: URI-encoded JSON, as a header carries Latin-1 only. */
 const ABOUT_HEADER = 'x-quietmap-media'
 const DETAILS_MAX = 4096
-const WAV_HEADER_BYTES = 44
 /** An upload's most bytes by its type; no other type is read. */
 const BODY_BYTES_MAX: Record<string, number> = {
   [MEDIA_KINDS.sound.mime]: WAV_HEADER_BYTES + RECORDING_SAMPLES_MAX * 2,

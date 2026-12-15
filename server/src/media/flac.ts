@@ -9,9 +9,8 @@ import { createHash } from 'node:crypto'
 import { closeSync, openSync, rmSync, writeSync } from 'node:fs'
 import { FLAC_FRAME_SAMPLES, FLAC_HEADER_BYTES, RICE_PARAMETER_MAX, flacCrc16, flacFrameHeader, flacStream } from '../../../frontend/src/lib/flac.ts'
 import { RECORDING_SAMPLES_MAX, wavHeader } from '../../../frontend/src/lib/wav.ts'
-import { RECORDING_HZ_MAX, RECORDING_HZ_MIN } from './check.ts'
+import { RECORDING_HZ_MAX, RECORDING_HZ_MIN, WAV_HEADER_BYTES } from './check.ts'
 
-const WAV_HEADER_BYTES = 44
 const WRONG = "a recording must be the map's FLAC"
 /** The frames rebuilt before the server turns to its other requests: 65,536 samples, over a second of
  *  sound, which wait for nothing but the processor. */

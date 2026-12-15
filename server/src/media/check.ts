@@ -12,6 +12,9 @@ export const MEDIA_KINDS: Record<MediaKind, { mime: string, extension: string }>
   photo: { mime: 'image/jpeg', extension: '.jpg' },
 }
 
+/** A WAV's header before its samples, as the map writes and keeps it. */
+export const WAV_HEADER_BYTES = 44
+
 /** The rates a recording is taken at (Hz). */
 export const RECORDING_HZ_MIN = 8_000
 export const RECORDING_HZ_MAX = 96_000
@@ -20,7 +23,7 @@ const ascii = (file: Buffer, at: number, length: number) => file.toString('latin
 
 /** The length (s) of the recording a WAV file holds, or what is wrong with it. */
 export function soundOf(file: Buffer): { durationS: number } | string {
-  if (file.length < 44 || ascii(file, 0, 4) !== 'RIFF' || ascii(file, 8, 8) !== 'WAVEfmt ' || ascii(file, 36, 4) !== 'data') {
+  if (file.length < WAV_HEADER_BYTES || ascii(file, 0, 4) !== 'RIFF' || ascii(file, 8, 8) !== 'WAVEfmt ' || ascii(file, 36, 4) !== 'data') {
     return 'a recording must be a WAV file'
   }
   const [format, channels, sampleRate, byteRate, blockAlign, bits] = [file.readUInt16LE(20), file.readUInt16LE(22),
@@ -30,7 +33,7 @@ export function soundOf(file: Buffer): { durationS: number } | string {
     return 'a recording must be 16-bit PCM, one channel, 8 to 96 kHz'
   }
   const dataBytes = file.readUInt32LE(40)
-  if (dataBytes !== file.length - 44 || file.readUInt32LE(4) !== file.length - 8 || dataBytes === 0 || dataBytes % 2 !== 0) {
+  if (dataBytes !== file.length - WAV_HEADER_BYTES || file.readUInt32LE(4) !== file.length - 8 || dataBytes === 0 || dataBytes % 2 !== 0) {
     return "the recording's sizes do not match its length"
   }
   if (dataBytes > RECORDING_SAMPLES_MAX * 2) return `a recording is at most ${RECORDING_SAMPLES_MAX} samples`
