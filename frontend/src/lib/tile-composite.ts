@@ -8,7 +8,7 @@
 import { HM3_NO_LEVEL, TILE_PX } from './hm3-decoder'
 import { fetchSourceTile } from './hm3-combine'
 import { composeOffThread } from './compose-off-thread'
-import { lngLatToTileFloat, tileXToLng, tileYToLat } from './tile-math'
+import { lngLatToTileFloat, tileXToLng, tileYToLat, wrapTileX } from './tile-math'
 import { buildKey, tileUrl, type TileBuilds } from './tile-urls'
 
 // One base tile of margin around the viewport so a small pan at deep zoom stays
@@ -18,7 +18,7 @@ const COMPOSITE_MARGIN = 1
 // over-zoom threshold is lowered toward normal zoom).
 const MAX_COMPOSITE_TILES = 96
 
-export type Range = { z: number; span: number; x0: number; x1: number; y0: number; y1: number; cols: number; rows: number }
+export type Range = { z: number; x0: number; x1: number; y0: number; y1: number; cols: number; rows: number }
 type Bounds = [number, number, number, number]
 export type Composite = { image: ImageData; bounds: Bounds }
 type LngLatBounds = { getWest(): number; getEast(): number; getNorth(): number; getSouth(): number }
@@ -38,14 +38,13 @@ export function compositeSig(build: TileBuilds, source: string, range: Range): s
  *  replaces. */
 export function baseRange(bounds: LngLatBounds, build: TileBuilds): Range {
   const z = build.zoom
-  const span = 2 ** z
   const [xWest, yNorth] = lngLatToTileFloat(bounds.getWest(), bounds.getNorth(), z)
   const [xEast, ySouth] = lngLatToTileFloat(bounds.getEast(), bounds.getSouth(), z)
   const x0 = Math.floor(xWest) - COMPOSITE_MARGIN
   const x1 = Math.floor(xEast) + COMPOSITE_MARGIN
   const y0 = Math.max(0, Math.floor(yNorth) - COMPOSITE_MARGIN)
-  const y1 = Math.min(span - 1, Math.floor(ySouth) + COMPOSITE_MARGIN)
-  return { z, span, x0, x1, y0, y1, cols: x1 - x0 + 1, rows: y1 - y0 + 1 }
+  const y1 = Math.min(2 ** z - 1, Math.floor(ySouth) + COMPOSITE_MARGIN)
+  return { z, x0, x1, y0, y1, cols: x1 - x0 + 1, rows: y1 - y0 + 1 }
 }
 
 /** Stitch the base-zoom tiles of `range` of `source` (palette-mapped) into ONE
@@ -57,7 +56,7 @@ export async function buildComposite(
   build: TileBuilds,
   isStale: () => boolean,
 ): Promise<Composite | null> {
-  const { z, span, x0, x1, y0, y1, cols, rows } = range
+  const { z, x0, x1, y0, y1, cols, rows } = range
   if (cols < 1 || rows < 1 || cols * rows > MAX_COMPOSITE_TILES) return null
   const width = cols * TILE_PX
   const height = rows * TILE_PX
@@ -66,13 +65,10 @@ export async function buildComposite(
     for (let tx = x0; tx <= x1; tx++) jobs.push({ tx, ty })
   }
   const decoded = await Promise.all(
-    jobs.map(({ tx, ty }) => {
-      const wx = ((tx % span) + span) % span
-      // 'low' priority: composite fetches carry no abort and a superseded
-      // batch (up to 96 requests) must not outrank the fresh view's sharp
-      // tiles.
-      return fetchSourceTile(tileUrl(build, source, z, wx, ty), undefined, 'low')
-    }),
+    // 'low' priority: composite fetches carry no abort and a superseded
+    // batch (up to 96 requests) must not outrank the fresh view's sharp
+    // tiles.
+    jobs.map(({ tx, ty }) => fetchSourceTile(tileUrl(build, source, z, wrapTileX(tx, z), ty), undefined, 'low')),
   ).catch(() => null)
   // A failed read leaves the individual tiles on screen. Only a published empty tile is transparent.
   if (!decoded || isStale()) return null

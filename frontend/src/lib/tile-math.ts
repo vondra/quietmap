@@ -11,6 +11,13 @@ export function lngLatToTileFloat(lng: number, lat: number, z: number): [number,
   return [((lng + 180) / 360) * n, ((1 - merc / Math.PI) / 2) * n]
 }
 
+/** Tile column `x` at zoom `z` wrapped into the world, 0 to 2^z − 1: the map repeats across the
+ *  antimeridian, its tiles do not. */
+export function wrapTileX(x: number, z: number): number {
+  const span = 2 ** z
+  return ((x % span) + span) % span
+}
+
 /** Tile-X edge `x` → its west-edge longitude at zoom `z` (pass `x + 1` for east). */
 export function tileXToLng(x: number, z: number): number {
   return (x / 2 ** z) * 360 - 180

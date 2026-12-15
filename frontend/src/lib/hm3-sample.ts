@@ -1,7 +1,7 @@
 /** Cached heatmap cell readouts from the same grid and byte decoding as rendering. */
 import { cellLevel, HM3_BYTE_SONE, HM3_NO_LEVEL, HM3_SILENCE, TILE_PX } from './hm3-decoder.ts'
 import { fetchSourceTile, type SourceTile } from './hm3-combine.ts'
-import { lngLatToTileFloat } from './tile-math.ts'
+import { lngLatToTileFloat, wrapTileX } from './tile-math.ts'
 import { MIN_ZOOM, WORLD_EXTENT, type TileBuilds } from './tile-urls.ts'
 
 /**
@@ -37,7 +37,7 @@ export function hm3CellAt(lng: number, lat: number, z: number): HM3CellAddress |
   if (ty < 0 || ty >= span) return null
   return {
     z,
-    tx: ((tx % span) + span) % span,
+    tx: wrapTileX(tx, z),
     ty,
     px: Math.min(TILE_PX - 1, Math.floor((xFloat - tx) * TILE_PX)),
     py: Math.min(TILE_PX - 1, Math.floor((yFloat - ty) * TILE_PX)),
