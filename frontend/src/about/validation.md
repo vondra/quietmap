@@ -29,8 +29,8 @@ The table under “When the monitoring coordinates fall on a building” compare
 reads louder or quieter. In Barcelona half are within 4.3 dB. The values are
 <abbr title="the day-evening-night level: a year's average, the evening 5 dB and the night 10 dB heavier">Lden</abbr>,
 the averages of the hours given, or the US's
-<abbr title="the day-night level: a year's average, the night 10 dB heavier">DNL</abbr>;
-the current version, November 2026.
+<abbr title="the day-night level: a year's average, the night 10 dB heavier">DNL</abbr>.
+The map's values are those of its November 2026 version.
 
 | Network | Measurements | Model minus measured | Half are within ± |
 |---|---:|---:|---:|
@@ -156,16 +156,16 @@ estimated. At St Peters the annual counts were close. The table gives flights pe
 
 | Sydney neighbourhood | Map | Microphone |
 |---|---:|---:|
-| [Hunters Hill](/#lat=-33.832806&lng=151.147197&z=15&d=-33.832806,151.147197&popup=%7B%22rest%22%3Atrue%2C%22aircraft%22%3Atrue%7D) | 23 | 67.2 |
-| [St Peters](/#lat=-33.912863&lng=151.176991&z=15&d=-33.912863,151.176991&popup=%7B%22rest%22%3Atrue%2C%22aircraft%22%3Atrue%7D) | 107 | 110.6 |
-| [Eastlakes](/#lat=-33.9324&lng=151.2084&z=15&d=-33.9324,151.2084&popup=%7B%22rest%22%3Atrue%2C%22aircraft%22%3Atrue%7D) | 78 | 63.1 |
+| [Hunters Hill](/#lat=-33.832806&lng=151.147197&z=15&d=-33.832806,151.147197&m=lden&popup=%7B%22rest%22%3Atrue%2C%22aircraft%22%3Atrue%7D) | 23 | 67.2 |
+| [St Peters](/#lat=-33.912863&lng=151.176991&z=15&d=-33.912863,151.176991&m=lden&popup=%7B%22rest%22%3Atrue%2C%22aircraft%22%3Atrue%7D) | 107 | 110.6 |
+| [Eastlakes](/#lat=-33.9324&lng=151.2084&z=15&d=-33.9324,151.2084&m=lden&popup=%7B%22rest%22%3Atrue%2C%22aircraft%22%3Atrue%7D) | 78 | 63.1 |
 
 The map counted fewer loud flights at 11 of the 12 Sydney monitors. We included all four
 reported categories (arrivals, departures, training and other operations) and divided by all 365 days,
 including days with no recorded event. [Airservices Australia’s Sydney neighbourhood map](https://myneighbourhood.emsbk.com/syd5/).
 
 At one Mexico City address the grid estimates 141 loud flights a day. Calculating the peak of
-each tracked flight at the address gives 57. [Open the address on the map](/#lat=19.3940679&lng=-99.1378784&z=15&d=19.3940679,-99.1378784&popup=%7B%22rest%22%3Atrue%2C%22aircraft%22%3Atrue%7D).
+each tracked flight at the address gives 57. [Open the address on the map](/#lat=19.3940679&lng=-99.1378784&z=15&d=19.3940679,-99.1378784&m=lden&popup=%7B%22rest%22%3Atrue%2C%22aircraft%22%3Atrue%7D).
 [How the grid works](/about/noise-at-a-point#what-the-popup-shows).
 
 On a first-floor terrace in Lisbon the median landing peak was 91.9 dB. The modeled peaks
@@ -187,9 +187,9 @@ At the other two sites the published coordinates fall on buildings, where the ma
 the railway levels across the façades.
 
 The two largest differences were on opposite sides of Paris. In
-[Villemomble](/#lat=48.87648&lng=2.52&z=16&d=48.87648,2.52&ro=railway&calc=1) the railway noise
+[Villemomble](/#lat=48.87648&lng=2.52&z=16&d=48.87648,2.52&m=lden&ro=railway&calc=1) the railway noise
 works out to 51.2 dB on the map against 64.9 dB measured. At
-[Versailles](/#lat=48.80516&lng=2.15998&z=16&d=48.80516,2.15998&ro=railway&calc=1)
+[Versailles](/#lat=48.80516&lng=2.15998&z=16&d=48.80516,2.15998&m=lden&ro=railway&calc=1)
 it was 57.9 dB on the map against 42.1 dB measured. Both microphones recorded the hours
 before 06:00 and after 22:00 on 5 November 2019.
 
@@ -212,7 +212,7 @@ data in the model. A resident beside the line hears both tracks from one place.
 ## Quiet places
 
 A place can have little human-made noise and still sound loud. On the
-[North Fork Skokomish River Trail](/#lat=47.525142&lng=-123.339283&z=15&d=47.525142,-123.339283&calc=1),
+[North Fork Skokomish River Trail](/#lat=47.525142&lng=-123.339283&z=15&d=47.525142,-123.339283&m=lden&calc=1),
 the sources we map average 23.4 dB over 24 hours, calculated from the day, evening and night
 levels shown at that point. A microphone recording all sound averaged 51.7 dB in summer 2011.
 Park staff heard mostly flowing water. [Skokomish field observations, p. 43](https://irma.nps.gov/DataStore/FileSource/Get/2287637?filename=2021_OLYM_Acoustic_Report.pdf#page=63).
@@ -233,7 +233,7 @@ human sounds dominated completely. The middle rating for traffic was “moderate
 At 14 of the 73 stops
 the map was higher. A road was the loudest modelled source at 13, aircraft at the other.
 A short recording can fall between passing vehicles. In the
-[woods at Linn of Dee](/#lat=56.990667&lng=-3.544250&z=15&d=56.990667,-3.544250&calc=1)
+[woods at Linn of Dee](/#lat=56.990667&lng=-3.544250&z=15&d=56.990667,-3.544250&m=lden&calc=1)
 in Scotland, the recording gave 31.3 dB on 28 May 2023. The map gives 30.5 dB by day at the forest
 microphone and 24.1 dB at the peat-bog stop just 206 m away.
 [Soundwalk data (CC BY 4.0)](https://zenodo.org/records/20719737) and

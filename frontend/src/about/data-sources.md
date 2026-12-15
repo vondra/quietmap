@@ -11,8 +11,9 @@ source entry and popup citation state the vintage gap explicitly. The region and
 say which is which.
 
 Each version of the map is built once for the whole world. The 2026 map uses the OpenStreetMap
-planet of September 2026 and flights from September 2025 to August 2026, with corrections built in
-November 2026. The popup always computes from it; the painted map follows square by square.
+planet of September 2026 and flights from September 2025 to August 2026. Corrections are built into it
+release by release, and [News](/about/news) lists them. The popup always computes from the latest; the
+painted map follows square by square.
 
 ## By region and country
 

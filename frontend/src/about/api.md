@@ -34,7 +34,7 @@ curl -fsS 'https://quietmap.org/api/popup?lat=41.898793&lon=12.481629&year=2026'
      lden_db: .total_lden, night_db: .total.ln}'
 ```
 
-Include the date retrieved and a [map link to the point](/#lat=41.898793&lng=12.481629&z=16&d=41.898793,12.481629) when citing the model. The same map year may be corrected over time. An outdoor model estimate does not describe the noise inside a building.
+Include the date retrieved and a [map link to the point](/#lat=41.898793&lng=12.481629&z=16&d=41.898793,12.481629&m=lden) when citing the model. The same map year may be corrected over time. An outdoor model estimate does not describe the noise inside a building.
 
 An invalid parameter returns HTTP `400` with `{"error": "..."}`. If a calculation fails mid-stream, the final line is `{"error": "..."}` and earlier partial lines are incomplete.
 

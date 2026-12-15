@@ -135,6 +135,16 @@ test('every link to a section lands on a heading of its page', () => {
   }
 })
 
+test('every map link on a page opens in dB, the unit the pages quote, and no page dates the served map', () => {
+  const months = 'January|February|March|April|May|June|July|August|September|October|November|December'
+  for (const [url, html] of Object.entries(PAGES)) {
+    for (const [, hash] of html.matchAll(/ href="\/#([^"]*)"/g)) {
+      assert.equal(new URLSearchParams(hash.replaceAll('&amp;', '&')).get('m'), 'lden', `${url}: /#${hash}`)
+    }
+    assert.doesNotMatch(html, new RegExp(`\\b(?:built\\s+in|current\\s+version,?)\\s+(?:${months})\\s+\\d{4}`), url)
+  }
+})
+
 const template = readFileSync(join(FRONTEND, 'page.html'), 'utf8')
 const fixtureGuide = { title: 'Fixture guide', intro: 'A fixture & its intro.', published: '2026-12-11', updated: '2026-12-12',
   photo: { file: 'lake.jpg', title: 'A lake', author: 'A. Author', source: 'https://commons.wikimedia.org/wiki/File:Lake.jpg',
