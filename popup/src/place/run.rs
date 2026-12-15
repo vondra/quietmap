@@ -366,7 +366,7 @@ impl<'a> PlaceRun<'a> {
                 horizons,
                 (self.anchor_aircraft_rx, anchor_h),
                 self.options.exact,
-                self.place.ring_seed(self.lat, self.lon, ring),
+                self.place.ring_seed(ring),
                 &mut self.layers[Layer::Aircraft as usize],
             );
         }
@@ -395,7 +395,7 @@ impl<'a> PlaceRun<'a> {
             &eval_receivers,
             &self.attributes,
             self.options.exact,
-            self.place.ring_seed(self.lat, self.lon, ring),
+            self.place.ring_seed(ring),
         )?;
         self.stats.evaluate_seconds += eval_started.elapsed().as_secs_f64();
         Ok(())

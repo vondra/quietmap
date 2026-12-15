@@ -46,7 +46,7 @@ impl<'a> PlaceRun<'a> {
                 &self.attributes,
                 &self.cache,
                 self.options.exact,
-                self.place.ring_seed(self.lat, self.lon, ring),
+                self.place.ring_seed(ring),
             )?;
             let run_surroundings = || {
                 compute_surroundings(

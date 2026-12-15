@@ -9,12 +9,13 @@ use crate::building::BuildingClick;
 use crate::candidates::{
     Attributes, Candidate, GROUND_REACH_M, TileCandidates, collect, collect_for_box,
 };
+use crate::obstacles::exterior_anchor_and_seed;
 use crate::obstacles::{Footprint, Scene};
 use crate::place::io::{
     anchor_ring1, parse_ring_into_scene, parse_ring1_obstacles, ring1_matches_anchor,
 };
 use crate::place::select::PlaceLayer;
-use crate::place::{Place, building_anchor, ring_capacity};
+use crate::place::{Place, ring_capacity};
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
 use crate::surroundings::{self, Surroundings, SurroundingsArchives};
@@ -159,7 +160,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
         })));
     };
 
-    let Some((anchor, exterior_seed)) = building_anchor(&click_frame, &footprint) else {
+    let Some((anchor, exterior_seed)) = exterior_anchor_and_seed(&click_frame, &footprint) else {
         let mut ground = Ground::new(
             click_frame,
             click_centre,

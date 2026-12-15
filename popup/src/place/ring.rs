@@ -10,9 +10,10 @@ use crate::aircraft::{FlightPasses, RingTile, reads_fine_boxes};
 use crate::answer::Options;
 use crate::candidates::GROUND_REACH_M;
 use crate::obstacles::Scene;
+use crate::obstacles::exterior_anchor_and_seed;
+use crate::place::Place;
 use crate::place::select::PlaceLayer;
 use crate::place::setup::{ResolvedRing1, compute_surroundings};
-use crate::place::{Place, building_anchor};
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
 use crate::update::{Update, empty_answer};
@@ -179,7 +180,7 @@ pub(crate) fn build_place(
             .building_parts(footprint_id)
             .into_vec()
             .into_iter())
-        .find(|part| building_anchor(&setup.frame, part) == Some((anchor, exterior_seed)))
+        .find(|part| exterior_anchor_and_seed(&setup.frame, part) == Some((anchor, exterior_seed)))
         .ok_or("building disappeared after exterior re-anchoring")?;
         let building_place = Place::building(
             anchor,
