@@ -312,9 +312,40 @@ impl Line {
     /// The line alone over a steady `floor` in `period`: each of its levels (dB) with its share of
     /// the period, over every hour and weather state in state order; silence apart.
     pub fn own_levels(&self, period: usize, floor: f64, visit: &mut dyn FnMut(f64, f64)) {
+        self.own_terms(
+            period,
+            floor,
+            |level_db, share| (level_db, share),
+            |(level_db, share)| visit(level_db, share),
+        );
+    }
+
+    /// Sums `term(level_db, share)` over every hour and weather state in `period`, as
+    /// [`Line::own_levels`] visits them.
+    pub(crate) fn own_period_sum(
+        &self,
+        period: usize,
+        floor: f64,
+        term: impl FnMut(f64, f64) -> f64,
+    ) -> f64 {
+        let mut sum = 0.0;
+        self.own_terms(period, floor, term, |value| sum += value);
+        sum
+    }
+
+    /// `term(level_db, share)` of each of the line's levels over a steady `floor` in `period`,
+    /// handed to `consume` over every hour and weather state in state order: `term` runs once per
+    /// distinct weather state, its values replayed for each state that shares it.
+    fn own_terms<T: Copy>(
+        &self,
+        period: usize,
+        floor: f64,
+        mut term: impl FnMut(f64, f64) -> T,
+        mut consume: impl FnMut(T),
+    ) {
         if self.energy[period] <= 0.0 {
             if floor > 0.0 {
-                visit(10.0 * floor.log10(), 1.0);
+                consume(term(10.0 * floor.log10(), 1.0));
             }
             return;
         }
@@ -323,52 +354,10 @@ impl Line {
         let weight = 1.0 / (n_factors * WEATHER_STATES) as f64;
         let (unique_buf, n_unique, by_state) = self.unique_state_means(period);
         let unique = &unique_buf[..n_unique];
-        let mut per_unique: [Vec<(f64, f64)>; WEATHER_STATES] = std::array::from_fn(|_| Vec::new());
+        let mut per_unique: [Vec<T>; WEATHER_STATES] = std::array::from_fn(|_| Vec::new());
         for &factor in &factors_buf[..n_factors] {
-            for v in &mut per_unique[..n_unique] {
-                v.clear();
-            }
-            Self::visit_factor_unique(
-                self.kind(period, factor),
-                floor,
-                factor,
-                weight,
-                unique,
-                |u, level_db, share_w| per_unique[u].push((level_db, share_w)),
-            );
-            for &u in &by_state {
-                for &(level_db, share_w) in &per_unique[u] {
-                    visit(level_db, share_w);
-                }
-            }
-        }
-    }
-
-    /// Sums `term(level_db, share)` over every hour and weather state in `period`, evaluating
-    /// `term` once per unique weather state and replaying the per-state terms in state order.
-    pub(crate) fn own_period_sum(
-        &self,
-        period: usize,
-        floor: f64,
-        mut term: impl FnMut(f64, f64) -> f64,
-    ) -> f64 {
-        if self.energy[period] <= 0.0 {
-            return if floor > 0.0 {
-                term(10.0 * floor.log10(), 1.0)
-            } else {
-                0.0
-            };
-        }
-        let mut factors_buf = [1.0; 12];
-        let n_factors = self.hour_factors(period, &mut factors_buf);
-        let weight = 1.0 / (n_factors * WEATHER_STATES) as f64;
-        let (unique_buf, n_unique, by_state) = self.unique_state_means(period);
-        let unique = &unique_buf[..n_unique];
-        let mut per_unique: [Vec<f64>; WEATHER_STATES] = std::array::from_fn(|_| Vec::new());
-        let mut sum = 0.0;
-        for &factor in &factors_buf[..n_factors] {
-            for v in &mut per_unique[..n_unique] {
-                v.clear();
+            for values in &mut per_unique[..n_unique] {
+                values.clear();
             }
             Self::visit_factor_unique(
                 self.kind(period, factor),
@@ -379,12 +368,11 @@ impl Line {
                 |u, level_db, share_w| per_unique[u].push(term(level_db, share_w)),
             );
             for &u in &by_state {
-                for &val in &per_unique[u] {
-                    sum += val;
+                for &value in &per_unique[u] {
+                    consume(value);
                 }
             }
         }
-        sum
     }
 }
 
