@@ -32,7 +32,7 @@ impl<'a> PlaceRun<'a> {
         };
 
         let mut listed_flights = self.aircraft.flights.loudest();
-        let (mut out, surroundings_out) = if !last_ring {
+        let (out, surroundings_out) = if !last_ring {
             (partial_place(&self.layers, &self.place), None)
         } else {
             let mut fin = finalize_place(
@@ -114,8 +114,8 @@ impl<'a> PlaceRun<'a> {
             building: (self.place.building.as_ref()).map(|b| (b.click, &b.footprint)),
             facade_exposure: out.facade_exposure,
             surroundings: surroundings_out,
-            layers: std::mem::take(&mut out.layers),
-            rows: std::mem::take(&mut out.rows),
+            layers: out.layers,
+            rows: out.rows,
             flights: listed_flights,
             pieces,
             arrival,

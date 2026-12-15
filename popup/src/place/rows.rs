@@ -150,7 +150,6 @@ pub(crate) fn attach_row_lines(
 }
 
 /// Evaluates opened-row segments and arrival ray at the single wall where the asked source is loudest.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_opened_source(
     layers: &mut [PlaceLayer],
     place: &Place,

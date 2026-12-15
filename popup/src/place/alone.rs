@@ -153,7 +153,6 @@ const INV_LOUDNESS_POWER: f64 = 1.0 / LOUDNESS_POWER;
 /// stratified buildings (`pilots` non-empty), applies `paired_alone_sone` across all `M` pilot
 /// walls using `OwnShape` and per-period power-sum; on census/exact buildings (`pilots` empty),
 /// sums directly across `walls`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn score_building_rows(
     rows: &mut [Row],
     displays: &HashMap<u64, serde_json::Value>,

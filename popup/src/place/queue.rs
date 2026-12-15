@@ -7,7 +7,6 @@ use physics::bound::{ReceiverBound, received_energy_bound};
 use std::collections::BinaryHeap;
 
 /// One `(piece, receiver)` candidate pair ordered by its weighted Lden energy bound.
-#[derive(Clone)]
 pub(crate) struct PairCand {
     pub piece: usize,
     pub rx: usize,
