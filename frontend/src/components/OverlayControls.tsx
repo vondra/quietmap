@@ -6,7 +6,7 @@ import type { Metric } from '../lib/hm3-decoder'
 import type { StaySearch } from '../lib/stays'
 import StaySearchFields from './StaySearchFields'
 import { BUTTON } from './ui/button'
-import { Switch } from './ui/switch'
+import { SwitchRow } from './ui/switch'
 
 export interface OverlayControlsProps {
   /** The quantity shown: the quiet threshold is in its unit. */
@@ -23,23 +23,6 @@ export interface OverlayControlsProps {
   onClearReach: () => void
   staySearch: StaySearch
   onStaySearchChange: (search: StaySearch) => void
-}
-
-function ToggleRow({ active, icon, label, tooltip, onClick }: {
-  active: boolean; icon: React.ReactNode; label: string; tooltip: string; onClick: () => void
-}) {
-  return (
-    <button
-      onClick={onClick}
-      title={tooltip}
-      aria-pressed={active}
-      className="flex w-full items-center gap-2.5 py-1.5 px-1 rounded-lg hover:bg-accent transition-colors cursor-pointer"
-    >
-      <span className={active ? 'text-foreground' : 'text-muted-foreground'}>{icon}</span>
-      <span className={`flex-1 text-left text-sm ${active ? 'text-foreground' : 'text-muted-foreground'}`}>{label}</span>
-      <Switch on={active} />
-    </button>
-  )
 }
 
 /** A slider over the quiet thresholds of `metric` (sone or dB). */
@@ -66,22 +49,22 @@ export default function OverlayControls({
 }: OverlayControlsProps) {
   return (
     <div>
-      <ToggleRow
-        active={quietClustersEnabled}
+      <SwitchRow
+        on={quietClustersEnabled}
         icon={<TreePine className="size-4" />}
         label="Quiet zones"
-        tooltip="Highlight areas below the total-noise threshold; places to stay are filtered by the same limit"
+        title="Highlight areas below the total-noise threshold; places to stay are filtered by the same limit"
         onClick={() => onQuietClustersChange(!quietClustersEnabled)}
       />
       {quietClustersEnabled && (
         // Keyed by the quantity: a value dragged in sone must not land after the switch to dB.
         <LoudnessSlider key={metric} metric={metric} value={quietThreshold} onChange={onQuietThresholdChange} testId="quiet-threshold" />
       )}
-      <ToggleRow
-        active={staysOn}
+      <SwitchRow
+        on={staysOn}
         icon={<BedDouble className="size-4" />}
         label="Places to stay"
-        tooltip="Hotels and apartments with a room for your dates and their prices; click one for its noise"
+        title="Hotels and apartments with a room for your dates and their prices; click one for its noise"
         onClick={() => onStaysChange(!staysOn)}
       />
       {staysOn && <StaySearchFields search={staySearch} onChange={onStaySearchChange} maxPrice={stayMaxPrice} onMaxPriceChange={onStayMaxPriceChange} />}

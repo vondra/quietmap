@@ -7,7 +7,7 @@ import { DATA_LAYERS, type DataLayerId } from '../lib/data-layers'
 import type { Metric } from '../lib/hm3-decoder'
 import MetricSwitch from './MetricSwitch'
 import LEGEND from '../lib/data-legend.json'
-import { Switch } from './ui/switch'
+import { SwitchRow } from './ui/switch'
 
 /** A layer's legend under its switch: the renderer's colours (`qm-raster --legend`). */
 function Legend({ id }: { id: DataLayerId }) {
@@ -68,33 +68,29 @@ export default function DataLayersSection({ metric, onMetricChange, surroundings
       {open && (
         <div className="ml-1 space-y-0.5 pb-1">
           <MetricSwitch metric={metric} onChange={onMetricChange} />
-          <button
-            onClick={() => onSurroundingsChange(!surroundings)}
+          <SwitchRow
+            size="sm"
+            on={surroundings}
+            icon={<Radius className="size-3.5" />}
+            label="Surroundings (200 m)"
             title="Colour each place by the noise around it: the mean of the outdoor levels within 200 m, the nearest counting most, as a click shows it"
-            aria-pressed={surroundings}
-            data-testid="surroundings-switch"
-            className="flex w-full items-center gap-2 py-1 px-1 rounded-lg hover:bg-accent transition-colors cursor-pointer"
-          >
-            <span className={surroundings ? 'text-foreground' : 'text-muted-foreground'}><Radius className="size-3.5" /></span>
-            <span className={`flex-1 text-left text-xs ${surroundings ? 'text-foreground' : 'text-muted-foreground'}`}>Surroundings (200 m)</span>
-            <Switch on={surroundings} size="sm" />
-          </button>
+            onClick={() => onSurroundingsChange(!surroundings)}
+            testId="surroundings-switch"
+          />
           {DATA_LAYERS.map(layer => {
             const active = dataLayers.includes(layer.id)
             return (
               <div key={layer.id}>
-              <button
-                onClick={() => toggle(layer.id)}
-                title={`${layer.tooltip}\n\nFrom zoom ${layer.minzoom}.`}
-                aria-pressed={active}
-                data-testid={`data-layer-${layer.id}`}
-                className="flex w-full items-center gap-2 py-1 px-1 rounded-lg hover:bg-accent transition-colors cursor-pointer"
-              >
-                <span className={active ? 'text-foreground' : 'text-muted-foreground'}>{ICONS[layer.id]}</span>
-                <span className={`flex-1 text-left text-xs ${active ? 'text-foreground' : 'text-muted-foreground'}`}>{layer.label}</span>
-                <Switch on={active} size="sm" />
-              </button>
-              {active && <Legend id={layer.id} />}
+                <SwitchRow
+                  size="sm"
+                  on={active}
+                  icon={ICONS[layer.id]}
+                  label={layer.label}
+                  title={`${layer.tooltip}\n\nFrom zoom ${layer.minzoom}.`}
+                  onClick={() => toggle(layer.id)}
+                  testId={`data-layer-${layer.id}`}
+                />
+                {active && <Legend id={layer.id} />}
               </div>
             )
           })}

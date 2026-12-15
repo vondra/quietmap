@@ -2,7 +2,7 @@
 import { Car, TrainFront, Plane, Building2, Factory, Ship } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { HeatmapLayer } from '../lib/tile-urls'
-import { Switch } from './ui/switch'
+import { SwitchRow } from './ui/switch'
 
 interface LayerRow {
   id: HeatmapLayer
@@ -42,19 +42,16 @@ export default function SourceToggles({
       {LAYER_ROWS.map(row => {
         const active = resting || !!heatmapLayers[row.id]
         return (
-          <button
+          <SwitchRow
             key={row.id}
+            on={active}
+            icon={row.icon}
+            label={row.label}
+            title={resting ? 'The surroundings are of every layer together' : row.tooltip}
             onClick={() => onHeatmapLayersChange(toggled(heatmapLayers, row.id))}
             disabled={resting}
-            title={resting ? 'The surroundings are of every layer together' : row.tooltip}
-            aria-pressed={active}
-            data-testid={`layer-${row.id}`}
-            className="flex w-full items-center gap-2.5 py-1.5 px-1 rounded-lg hover:bg-accent transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
-          >
-            <span className={active ? 'text-foreground' : 'text-muted-foreground'}>{row.icon}</span>
-            <span className={`flex-1 text-left text-sm ${active ? 'text-foreground' : 'text-muted-foreground'}`}>{row.label}</span>
-            <Switch on={active} />
-          </button>
+            testId={`layer-${row.id}`}
+          />
         )
       })}
     </div>
