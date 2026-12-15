@@ -78,7 +78,7 @@ test('a finishing part, an empty one too, is among the four bodies of takes with
   })
   for (let k = 0; k < 5; k++) assert.equal((await sendPart(device(id(500 + k)), k, recording, 0, 0)).statusCode, 204)
   // The fifth device's take has every byte in, and nobody finished it.
-  const whole = store.addUploadPart({ id: id(4), userId: null, device: id(504), bodyBytes: recording.length, keptBytes: recording.length }, 0, recording, Date.now())
+  const whole = store.media.addUploadPart({ id: id(4), userId: null, device: id(504), bodyBytes: recording.length, keptBytes: recording.length }, 0, recording, Date.now())
   assert.ok(typeof whole === 'object' && 'serial' in whole)
   admitted = 0
   for (let k = 0; k < 4; k++) void begin(k)
@@ -102,22 +102,22 @@ test('an upload is finished, and ended, by its row: one begun anew under its id 
   const upload = { id: id(1), userId: 1, device: null, bodyBytes: recording.length, keptBytes: recording.length }
   const item = { id: id(1), kind: 'sound' as const, ...PLACE, takenAt: TAKEN_AT, durationS: 1 }
   const whole = () => {
-    assert.equal(store.addUploadPart(upload, 0, recording, Date.now()), 0)
+    assert.equal(store.media.addUploadPart(upload, 0, recording, Date.now()), 0)
     assert.deepEqual(readdirSync(uploads), [])
-    assert.equal(store.addUploadPart(upload, 0, Buffer.alloc(0), Date.now()), 0)
-    const taken = store.addUploadPart(upload, 0, recording, Date.now())
+    assert.equal(store.media.addUploadPart(upload, 0, Buffer.alloc(0), Date.now()), 0)
+    const taken = store.media.addUploadPart(upload, 0, recording, Date.now())
     assert.ok(typeof taken === 'object' && 'serial' in taken)
     return taken.serial
   }
   const first = whole()
-  store.endUpload(first)
+  store.media.endUpload(first)
   const second = whole()
   assert.notEqual(second, first)
-  store.endUpload(first)
-  assert.equal(store.uploadStands(upload, Date.now()), recording.length)
-  assert.equal(store.addMedia(1, item, '{}', recording, first), 'ended')
-  assert.equal(store.uploadStands(upload, Date.now()), recording.length)
-  assert.equal(typeof store.addMedia(1, item, '{}', recording, second), 'object')
+  store.media.endUpload(first)
+  assert.equal(store.media.uploadStands(upload, Date.now()), recording.length)
+  assert.equal(store.media.addMedia(1, item, '{}', recording, first), 'ended')
+  assert.equal(store.media.uploadStands(upload, Date.now()), recording.length)
+  assert.equal(typeof store.media.addMedia(1, item, '{}', recording, second), 'object')
   assert.deepEqual(readdirSync(uploads), [])
 })
 

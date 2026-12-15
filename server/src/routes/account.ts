@@ -9,7 +9,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { SendLink } from '../accounts/mail.ts'
 import { parseRecent, parseTitle, parseTitles } from '../accounts/places.ts'
-import { CODE_FORM, HOUR_MS, SECRET_FORM, SESSION_MS, newSecret, type AccountStore, type SessionUser } from '../accounts/store.ts'
+import { CODE_FORM, SECRET_FORM, SESSION_MS, newSecret, type AccountStore, type SessionUser } from '../accounts/store.ts'
+import { HOUR_MS } from '../time.ts'
 
 export interface Accounts {
   store: AccountStore

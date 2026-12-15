@@ -22,7 +22,8 @@ import { request as httpRequest, type ClientRequest, type IncomingMessage } from
 import type { AddressInfo } from 'node:net'
 import test from 'node:test'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
-import { ANONYMOUS_BYTES_A_DAY, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, AccountStore, MEDIA_ITEMS_MAX } from '../accounts/store.ts'
+import { ANONYMOUS_BYTES_A_DAY, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, MEDIA_ITEMS_MAX } from '../accounts/media-store.ts'
+import { AccountStore } from '../accounts/store.ts'
 import { DEVICE, DISK_FREE_BYTES, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, freeBytesOfTestDisk, id, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 
 test('a recording uploaded under its id is listed at its place, read whole and in ranges, and deleted with its file', async (t) => {
@@ -153,7 +154,7 @@ test(`an account keeps at most ${MEDIA_ITEMS_MAX} items; deleting the account de
 
   assert.equal((await app.inject({ method: 'DELETE', url: '/api/me', headers: owner })).statusCode, 204)
   assert.equal(existsSync(join(media, '1')), false)
-  assert.equal(store.mediaFile(1, id(0)), null)
+  assert.equal(store.media.mediaFile(1, id(0)), null)
   assert.equal(existsSync(join(media, '2')), true)
 })
 
@@ -213,7 +214,7 @@ test('one id is one take, owned only by its account or claimed by its own device
   assert.equal((await upload(owner, 3, wav(1, 0.5))).statusCode, 409)
   // A claim takes what the account's room takes, and says what is left.
   for (let k = 4; k < MEDIA_ITEMS_MAX + 2; k++) assert.equal((await upload(owner, k, wav(0.01))).statusCode, 200)
-  assert.deepEqual(store.claimAnonymousTakes(1, 'e'.repeat(32)), { claimed: 0, left: 1 })
+  assert.deepEqual(store.media.claimAnonymousTakes(1, 'e'.repeat(32)), { claimed: 0, left: 1 })
 })
 
 test("a take without an account is refused unless it is the page's WAV with its point and time alone, from the map, with its device", async (t) => {
@@ -241,7 +242,7 @@ test("a device's takes without an account of the day, then every device's, are r
   const { store, sendAnonymous } = await server(t)
   for (let k = 0; k < ANONYMOUS_TAKES_A_DEVICE_A_DAY; k++) assert.equal((await sendAnonymous(k, wav(0.01))).statusCode, 200)
   // Claimed, the day's takes still count: the ledger of receipts does not shrink.
-  assert.deepEqual(store.claimAnonymousTakes(Number(store.useLink(store.requestLink('owner@example.org', Date.now())!.token, Date.now()) && 1), DEVICE),
+  assert.deepEqual(store.media.claimAnonymousTakes(Number(store.useLink(store.requestLink('owner@example.org', Date.now())!.token, Date.now()) && 1), DEVICE),
     { claimed: ANONYMOUS_TAKES_A_DEVICE_A_DAY, left: 0 })
   const device = await sendAnonymous(ANONYMOUS_TAKES_A_DEVICE_A_DAY, wav(0.01))
   assert.equal(device.statusCode, 429)
@@ -250,7 +251,7 @@ test("a device's takes without an account of the day, then every device's, are r
   assert.ok(reopens > 86_000 && reopens <= 86_400, String(reopens))
   for (let k = ANONYMOUS_TAKES_A_DEVICE_A_DAY; k < ANONYMOUS_TAKES_A_DAY; k++) {
     const take = { id: id(10_000 + k), ...PLACE, takenAt: TAKEN_AT, durationS: 0.01 }
-    assert.notEqual(typeof store.addAnonymousTake(id(Math.floor(k / ANONYMOUS_TAKES_A_DEVICE_A_DAY)), take, wav(0.01), Date.now()), 'string')
+    assert.notEqual(typeof store.media.addAnonymousTake(id(Math.floor(k / ANONYMOUS_TAKES_A_DEVICE_A_DAY)), take, wav(0.01), Date.now()), 'string')
   }
   const day = await sendAnonymous(99_999, wav(0.01), { device: 'f'.repeat(32) })
   assert.equal(day.statusCode, 429)
@@ -284,8 +285,8 @@ test('a take nobody claims stays with its file, those kept take at most their ce
   const { store, sendAnonymous, anonymous } = await server(t, { anonymousKeptBytesMax: 3 * wav(1).length })
   const now = Date.now()
   const take = (k: number) => ({ id: id(k), ...PLACE, takenAt: TAKEN_AT, durationS: 1 })
-  assert.equal(typeof store.addAnonymousTake(DEVICE, take(1), wav(1), now - 2 * 365 * 86_400_000), 'object')
-  assert.equal(typeof store.addAnonymousTake(DEVICE, take(2), wav(1), now), 'object')
+  assert.equal(typeof store.media.addAnonymousTake(DEVICE, take(1), wav(1), now - 2 * 365 * 86_400_000), 'object')
+  assert.equal(typeof store.media.addAnonymousTake(DEVICE, take(2), wav(1), now), 'object')
   assert.equal((await sendAnonymous(3, wav(1))).statusCode, 200)
   const full = await sendAnonymous(4, wav(1))
   assert.equal(full.statusCode, 507)
@@ -319,9 +320,9 @@ test("a database from before takes without an account keeps its items, their own
   old.close()
   const store = new AccountStore(database, { diskFreeMinBytes: 0 })
   t.after(() => store.close())
-  assert.deepEqual(store.mediaNear(1, PLACE).map(item => item.id), [id(1)])
-  assert.equal(store.mediaFile(1, id(1))?.directory, join(`${database}-media`, '1'))
-  assert.deepEqual(store.claimAnonymousTakes(1, DEVICE), { claimed: 0, left: 0 })
+  assert.deepEqual(store.media.mediaNear(1, PLACE).map(item => item.id), [id(1)])
+  assert.equal(store.media.mediaFile(1, id(1))?.directory, join(`${database}-media`, '1'))
+  assert.deepEqual(store.media.claimAnonymousTakes(1, DEVICE), { claimed: 0, left: 0 })
 })
 
 test('takes without an account are read four at a time across the server, and one the day, the pool or the disk refuses is not read at all', async (t) => {
@@ -350,7 +351,7 @@ test('takes without an account are read four at a time across the server, and on
   for (const request of open.splice(0)) request.destroy()
   await new Promise(resolve => setTimeout(resolve, 100))
   // The day's bytes almost spent: a take whose length passes them is refused before its body.
-  store.addAnonymousTake(id(700), { id: id(800), ...PLACE, takenAt: TAKEN_AT, durationS: 1 }, wav(1), Date.now())
+  store.media.addAnonymousTake(id(700), { id: id(800), ...PLACE, takenAt: TAKEN_AT, durationS: 1 }, wav(1), Date.now())
   const spent = await begin(10, ANONYMOUS_BYTES_A_DAY)
   assert.equal(spent.statusCode, 429)
   assert.ok(Number(spent.headers['retry-after']) > 86_000)
@@ -369,6 +370,6 @@ test("a take's room on the disk is judged once, before its file is written", asy
   const store = new AccountStore(join(directory, 'accounts.sqlite'),
     { diskFreeMinBytes: DISK_FREE_BYTES - 1.5 * recording.length, freeBytesOf: freeBytesOfTestDisk(directory) })
   t.after(() => store.close())
-  const take = store.addAnonymousTake(DEVICE, { id: id(1), ...PLACE, takenAt: TAKEN_AT, durationS: 400 }, recording, Date.now())
+  const take = store.media.addAnonymousTake(DEVICE, { id: id(1), ...PLACE, takenAt: TAKEN_AT, durationS: 400 }, recording, Date.now())
   assert.equal(typeof take, 'object', String(take))
 })

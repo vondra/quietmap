@@ -26,7 +26,8 @@ import { PHOTO_BYTES_MAX } from '../../../frontend/src/lib/photo.ts'
 import { UPLOAD_PART_BYTES_MAX } from '../../../frontend/src/lib/upload-in-parts.ts'
 import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX } from '../../../frontend/src/lib/wav.ts'
 import { point } from '../accounts/places.ts'
-import { HOUR_MS, type AnonymousRefusal, type KeptFile, type UploadInParts, type UploadStands } from '../accounts/store.ts'
+import type { AnonymousRefusal, KeptFile, UploadInParts, UploadStands } from '../accounts/media-store.ts'
+import { HOUR_MS } from '../time.ts'
 import { MEDIA_KINDS, WAV_HEADER_BYTES, keptOf, soundOf, type MediaKind } from '../media/check.ts'
 import { wavFileOfFlac } from '../media/flac.ts'
 import { checked, signedIn, type Accounts } from './account.ts'
@@ -152,7 +153,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
   const partComes = (request: FastifyRequest, reply: FastifyReply, part: Part, about: ReturnType<typeof parseAbout>) => {
     if (typeof about === 'string') return void reply.status(400).send({ error: about }), false
     const now = Date.now()
-    const stands = accounts!.store.uploadStands(part, now)
+    const stands = accounts!.store.media.uploadStands(part, now)
     if (stands === null ? part.offset + part.partBytes > 0 : stands !== part.offset) return void sendStands(reply, stands ?? 0, now), false
     parts.set(request, { part, about, continues: stands !== null })
     return true
@@ -166,7 +167,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     const { store } = accounts!
     const { part, about } = parts.get(request)!
     const body = (request.body as { body: Buffer } | undefined)?.body ?? Buffer.alloc(0)
-    const taken = store.addUploadPart(part, part.offset, body, Date.now())
+    const taken = store.media.addUploadPart(part, part.offset, body, Date.now())
     if (taken === part.offset + body.length) return reply.status(204).header('Upload-Offset', String(taken)).send()
     if (typeof taken !== 'object' || !('serial' in taken)) return sendStands(reply, taken, Date.now())
     if (finishing.has(taken.serial)) {
@@ -186,14 +187,14 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
           : (read.durationS ?? 0) > secondsMax ? `A take is at most ${secondsMax / 60} minutes` : read
       }
       if (typeof kept === 'string') {
-        store.endUpload(taken.serial)
+        store.media.endUpload(taken.serial)
         return reply.status(400).send({ error: kept })
       }
       const item = { id: part.id, ...about.at, takenAt: about.takenAt }
       const now = Date.now()
       const answer = part.device === null
-        ? store.addMedia(part.userId!, { ...item, kind: kept.kind, durationS: kept.durationS }, about.details, kept.file, taken.serial)
-        : store.addAnonymousTake(part.device, { ...item, durationS: kept.durationS! }, kept.file, now, taken.serial)
+        ? store.media.addMedia(part.userId!, { ...item, kind: kept.kind, durationS: kept.durationS }, about.details, kept.file, taken.serial)
+        : store.media.addAnonymousTake(part.device, { ...item, durationS: kept.durationS! }, kept.file, now, taken.serial)
       return typeof answer === 'object' && 'id' in answer ? answer : refused(reply, answer, now)
     } finally {
       finishing.delete(taken.serial)
@@ -218,7 +219,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     const sent = request.body as { type: string, body: Buffer }
     const kept = keptOf(sent.type, sent.body)
     if (typeof kept === 'string') return reply.status(400).send({ error: kept })
-    const item = store.addMedia(user.id, {
+    const item = store.media.addMedia(user.id, {
       id: request.params.id, kind: kept.kind, ...about.at, takenAt: about.takenAt, durationS: kept.durationS,
     }, about.details, kept.file)
     return typeof item === 'object' ? item : refused(reply, item, Date.now())
@@ -282,7 +283,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
       const headers = anonymousHeaders(request, reply)
       if (!headers) return reply
       const now = Date.now()
-      if (refused(reply, accounts!.store.admitAnonymousTake(headers.device, request.params.id, headers.bytes, now), now)) return reply
+      if (refused(reply, accounts!.store.media.admitAnonymousTake(headers.device, request.params.id, headers.bytes, now), now)) return reply
       if (!mayBeRead(request, reply)) return reply
     }, anonymousTakesAnHour],
     onResponse: leave,
@@ -295,7 +296,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     if (typeof sound === 'string') return reply.status(400).send({ error: sound })
     if (sound.durationS > RECORDING_SECONDS_MAX) return reply.status(400).send({ error: `A take is at most ${RECORDING_SECONDS_MAX / 60} minutes` })
     const now = Date.now()
-    const take = accounts!.store.addAnonymousTake(headers.device, { id: request.params.id, ...headers.about.at, takenAt: headers.about.takenAt, durationS: sound.durationS }, body, now)
+    const take = accounts!.store.media.addAnonymousTake(headers.device, { id: request.params.id, ...headers.about.at, takenAt: headers.about.takenAt, durationS: sound.durationS }, body, now)
     return typeof take === 'object' && 'id' in take ? take : refused(reply, take, now)
   })
 
@@ -325,7 +326,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     const ready = signedIn(accounts, request, reply, { change: true })
     if (!ready) return
     const [{ store }, user] = ready
-    return store.claimAnonymousTakes(user.id, deviceOf(request, reply)!)
+    return store.media.claimAnonymousTakes(user.id, deviceOf(request, reply)!)
   })
 
   app.get<{ Querystring: { lat?: string, lng?: string } }>('/api/media', async (request, reply) => {
@@ -334,7 +335,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     const [{ store }, user] = ready
     const at = point({ lat: Number(request.query.lat), lng: Number(request.query.lng) })
     if (!at) return reply.status(400).send({ error: 'lat must be within ±90 and lng a number' })
-    return { items: store.mediaNear(user.id, at) }
+    return { items: store.media.mediaNear(user.id, at) }
   })
 
   // Read by an <audio> or <img>, which send the cookie alone; a player asks for ranges (iOS's for
@@ -343,7 +344,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     const ready = signedIn(accounts, request, reply, {})
     if (!ready) return
     const [{ store }, user] = ready
-    const file = ID.test(request.params.id) ? store.mediaFile(user.id, request.params.id) : null
+    const file = ID.test(request.params.id) ? store.media.mediaFile(user.id, request.params.id) : null
     if (!file) return reply.status(404).send({ error: 'No such recording or photo' })
     const sent = await send(request.raw, `/${file.name}`, { root: file.directory, cacheControl: false, etag: false, lastModified: false })
     if (sent.type !== 'file') {
@@ -359,7 +360,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     const ready = signedIn(accounts, request, reply, { change: true })
     if (!ready) return
     const [{ store }, user] = ready
-    return ID.test(request.params.id) && store.deleteMedia(user.id, request.params.id)
+    return ID.test(request.params.id) && store.media.deleteMedia(user.id, request.params.id)
       ? reply.status(204).send()
       : reply.status(404).send({ error: 'No such recording or photo' })
   })

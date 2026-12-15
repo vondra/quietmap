@@ -18,7 +18,7 @@ import { Readable } from 'node:stream'
 import test from 'node:test'
 import { UPLOAD_PART_BYTES_MAX } from '../../../frontend/src/lib/upload-in-parts.ts'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
-import { ANONYMOUS_TAKES_A_DEVICE_A_DAY, MEDIA_ITEMS_MAX, UPLOAD_NOT_CONTINUED_MS } from '../accounts/store.ts'
+import { ANONYMOUS_TAKES_A_DEVICE_A_DAY, MEDIA_ITEMS_MAX, UPLOAD_NOT_CONTINUED_MS } from '../accounts/media-store.ts'
 import { DEVICE, DISK_FREE_BYTES, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, flacAndWav, id, noise, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 
 const device = (name = DEVICE) => ({ origin: ORIGIN, 'x-quietmap-device': name })
@@ -61,7 +61,7 @@ test("a take travels as the page's FLAC and is kept as its WAV to the bit, with 
   assert.deepEqual([read.headers['content-type'], read.rawPayload.equals(recording)], ['audio/wav', true])
   assert.equal((await sendInParts(device(), 2, flac, 30_000, samples)).statusCode, 200)
   assert.deepEqual(readFileSync(join(anonymous, `${id(2)}.wav`)), recording)
-  assert.deepEqual(store.claimAnonymousTakes(1, DEVICE), { claimed: 1, left: 0 })
+  assert.deepEqual(store.media.claimAnonymousTakes(1, DEVICE), { claimed: 1, left: 0 })
 
   // A motion photo's clip after the image, the whole in three parts.
   const taken = Buffer.concat([PHOTO, Buffer.from('a motion photo clip')])
@@ -140,7 +140,7 @@ test("an upload in parts holds its room from its first part: an account's items,
   const { store, database, signIn, upload, sendPart, sendInParts, sendAnonymous } = await server(t)
   const owner = signIn('owner@example.org')
   const recording = wav(0.01)
-  for (let k = 0; k < MEDIA_ITEMS_MAX - 1; k++) assert.equal(typeof store.addMedia(1, { id: id(1_000 + k), kind: 'sound', ...PLACE, takenAt: TAKEN_AT, durationS: 0.01 }, '{}', recording), 'object')
+  for (let k = 0; k < MEDIA_ITEMS_MAX - 1; k++) assert.equal(typeof store.media.addMedia(1, { id: id(1_000 + k), kind: 'sound', ...PLACE, takenAt: TAKEN_AT, durationS: 0.01 }, '{}', recording), 'object')
   assert.equal((await sendPart(owner, 1, recording, 0, 0)).statusCode, 204)
   const full = await sendPart(owner, 2, recording, 0, 0)
   assert.deepEqual([full.statusCode, full.json().error], [507, 'An account keeps at most 200 recordings and photos, 2 GiB'])
