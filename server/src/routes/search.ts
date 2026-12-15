@@ -101,8 +101,6 @@ function formatPhotonResult(p: PhotonFeature['properties']): { display_name: str
   }
 }
 
-const cache = new Map<string, { data: SearchResult[]; expires: number }>()
-const reverseCache = new Map<string, { place: string | null; expires: number }>()
 const CACHE_TTL = 60 * 60 * 1000
 
 /** Expiry sweep + hard cap shared by both response caches: once over the cap,
@@ -141,6 +139,9 @@ function formatReversePlace(p: PhotonFeature['properties']): string | null {
 }
 
 export async function searchRoutes(app: FastifyInstance, { photonUrl }: { photonUrl: string }) {
+  // Photon's answers of the last hour, per server.
+  const cache = new Map<string, { data: SearchResult[]; expires: number }>()
+  const reverseCache = new Map<string, { place: string | null; expires: number }>()
   // Both geocode routes proxy the Photon geocoder (QM_PHOTON_URL, the public one unless set) —
   // rate-limited per client (owner directive 2026-07-15) to protect Photon etiquette and us.
   // The map's view biases the order, as strongly as the view is close: zoomed out over Prague,
