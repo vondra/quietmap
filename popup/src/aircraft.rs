@@ -17,7 +17,7 @@ use boxes::{
 use flights::FlightTotals;
 use physics::bands::PERIODS;
 use physics::doc29::screening::ReceiverHorizons;
-use rayon::prelude::*;
+use std::collections::BinaryHeap;
 use tiles::aircraft::Aircraft;
 use tiles::geo::{LocalFrame, TileId};
 
@@ -218,7 +218,7 @@ pub fn ring_aircraft_building(
 /// The kept pieces of every box whose bound on their LAmax is above the list's entry level into
 /// `flights`, loudest bound first.
 pub(crate) fn read_loudest(
-    mut bounds: Vec<(f64, usize, usize)>,
+    bounds: Vec<(f64, usize, usize)>,
     tiles: &[(TileId, Aircraft<'_>)],
     at: (
         &LocalFrame,
@@ -227,9 +227,35 @@ pub(crate) fn read_loudest(
     ),
     flights: &mut FlightTotals,
 ) {
-    bounds.par_sort_unstable_by(loudest_first);
-    read_loudest_in_order(bounds.into_iter(), tiles, at, flights);
+    // Heaped in linear time and popped in order: the search reads a few chunks of the loudest of
+    // what may be half a million boxes (paint/src/loudest.rs).
+    let mut heap: BinaryHeap<LoudestFirst> = bounds.into_iter().map(LoudestFirst).collect();
+    let ordered = std::iter::from_fn(|| heap.pop().map(|LoudestFirst(bound)| bound));
+    read_loudest_in_order(ordered, tiles, at, flights);
 }
+
+/// A box's bound in a max-heap: the first in [`loudest_first`] order on top.
+struct LoudestFirst((f64, usize, usize));
+
+impl Ord for LoudestFirst {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        loudest_first(&other.0, &self.0)
+    }
+}
+
+impl PartialOrd for LoudestFirst {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for LoudestFirst {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for LoudestFirst {}
 
 /// The order the loudest flights' search reads boxes in: by their bound, loudest first, then by
 /// tile and index.
