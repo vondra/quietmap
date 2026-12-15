@@ -34,7 +34,6 @@ function tile(z: number, tx: number, ty: number, lden: boolean, missing: boolean
 async function fixtures(page: Page, offers = listings, uniformNoise = false) {
   await installHermeticMap(page, POINT)
   await page.route('**/api/me', route => route.fulfill({ status: 503, body: '{}' }))
-  await page.route('**/fonts/**', route => route.fulfill({ status: 200, body: '' }))
   let queries = 0
   await page.route('**/api/stay?**', route => {
     queries++

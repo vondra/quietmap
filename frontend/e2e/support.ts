@@ -2,6 +2,7 @@
 import { devices, expect, type Locator, type Page } from '@playwright/test'
 import { HM3_MANIFEST_URL, HM3_SILENCE, HM3_VERSION, TILE_PX, paethPrediction } from '../src/lib/hm3-decoder'
 import { MAP_YEAR } from '../src/lib/map-year'
+import { lngLatToTileFloat, tileXToLng, tileYToLat } from '../src/lib/tile-math'
 
 export const FIXTURE_DB = 63
 export const SOURCE_DB = 60
@@ -33,10 +34,7 @@ export type PixelCenter = {
 }
 
 /** Web Mercator y of a latitude: 0 at the world's north edge, 1 at its south edge. */
-function mercatorY(lat: number): number {
-  const latRad = lat * Math.PI / 180
-  return (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2
-}
+const mercatorY = (lat: number) => lngLatToTileFloat(0, lat, 0)[1]
 
 /** Snap a geographic point to the exact HM3 receiver lattice at tile zoom `z`. */
 export function hm3PixelCenter(lat: number, lng: number, z = TILE_Z): PixelCenter {
@@ -46,8 +44,8 @@ export function hm3PixelCenter(lat: number, lng: number, z = TILE_Z): PixelCente
   const x = (gx + 0.5) / worldPixels
   const y = (gy + 0.5) / worldPixels
   return {
-    lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI,
-    lng: x * 360 - 180,
+    lat: tileYToLat(y, 0),
+    lng: tileXToLng(x, 0),
     tx: Math.floor(gx / TILE_PX),
     ty: Math.floor(gy / TILE_PX),
     px: gx % TILE_PX,

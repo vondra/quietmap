@@ -34,7 +34,6 @@ async function installStays(page: Page, firstExpiresIn?: number): Promise<URLSea
     asked.push(new URL(route.request().url()).searchParams)
     return route.fulfill({ status: 200, contentType: 'application/json', body: answer(asked.length === 1 ? firstExpiresIn : undefined, firstExpiresIn && asked.length > 1 ? 600 : 300) })
   })
-  await page.route('**/fonts/**', route => route.fulfill({ status: 200, body: '' }))
   return asked
 }
 
@@ -118,7 +117,6 @@ test('desktop: a full Stay22 minute is said, and the view asks again after the s
         body: JSON.stringify({ error: 'Accommodation search is busy; retrying in 1 s.' }) })
       : route.fulfill({ status: 200, contentType: 'application/json', body: answer() })
   })
-  await page.route('**/fonts/**', route => route.fulfill({ status: 200, body: '' }))
   await page.goto(`${mapUrl(POINT)}&stay=1`)
   await expect(page.getByTestId('stay-note')).toHaveText('Accommodation search is busy; retrying in 1 s.')
   await expectPinAtCentre(page)

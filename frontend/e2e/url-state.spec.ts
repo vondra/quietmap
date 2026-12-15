@@ -9,7 +9,6 @@ const HOTEL = { id: 'shared-hotel', name: 'Shared hotel', lat: POINT.lat, lng: P
 
 async function fixtures(page: Page) {
   await installHermeticMap(page, POINT)
-  await page.route('**/fonts/**', route => route.fulfill({ status: 200, body: '' }))
   const stays: URLSearchParams[] = [], areas: URLSearchParams[] = []
   await page.route('**/api/stay?**', route => {
     stays.push(new URL(route.request().url()).searchParams)
