@@ -1,6 +1,5 @@
-// The whole app's configuration for its tests: binaries and services that are never reached unless a
-// test names its own, no Stay22 call (a fake account), no sign-in.
-import { tmpdir } from 'node:os'
+// The whole app's configuration for its tests: binaries, trees and services that are never reached
+// unless a test names its own (no year has a heatmap), no Stay22 call (a fake account), no sign-in.
 import type { AppConfig } from '../app.ts'
 
 export function testAppConfig(overrides: Partial<AppConfig> = {}): AppConfig {
@@ -10,7 +9,7 @@ export function testAppConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     preparedDir: '/nonexistent',
     years: ['2026'],
     popupConcurrency: 1,
-    tilesDir: tmpdir(),
+    tilesDir: '/nonexistent',
     basemapDir: null,
     noIndex: false,
     photonUrl: 'http://127.0.0.1:9',

@@ -1,31 +1,16 @@
 // Per-client rate limits for expensive routes; local clients and heatmap tiles are exempt.
 import assert from 'node:assert/strict'
-import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { HM3_MANIFEST_URL } from '../../frontend/src/lib/hm3-decoder.ts'
-import { buildApp, type AppConfig } from './app.ts'
+import { buildApp } from './app.ts'
 import { rateLimitClientKey } from './rate-limit.ts'
+import { testAppConfig } from './test-fixtures/app-config.ts'
 
 // Every burst request takes a handler fast path (invalid parameters, a short query, a missing
 // archive), so no popup starts and no geocoder call leaves: the assertions exercise only the
 // limiter in front of the handlers.
-const CONFIG: AppConfig = {
-  popupBin: '/nonexistent/qm-popup',
-  rasterBin: '/nonexistent/qm-raster',
-  preparedDir: '/nonexistent',
-  years: ['2026'],
-  popupConcurrency: 1,
-  tilesDir: tmpdir(),
-  basemapDir: null,
-  noIndex: false,
-  photonUrl: 'http://127.0.0.1:9',
-  valhallaUrl: 'http://127.0.0.1:9',
-  stay22: { aid: 'test-aid', apiKey: 'test-key' },
-  accounts: null,
-}
-
 async function app(t: test.TestContext) {
-  const built = await buildApp(CONFIG)
+  const built = await buildApp(testAppConfig())
   t.after(() => built.close())
   return built
 }
@@ -124,7 +109,7 @@ test('tile routes are never rate-limited (the map bursts dozens per pan)', async
 })
 
 test('a host marked noindex says so on every response', async (t) => {
-  const server = await buildApp({ ...CONFIG, noIndex: true })
+  const server = await buildApp(testAppConfig({ noIndex: true }))
   t.after(() => server.close())
   const response = await server.inject('/api/search?q=a')
   assert.equal(response.headers['x-robots-tag'], 'noindex, nofollow, noarchive')

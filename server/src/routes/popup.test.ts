@@ -9,6 +9,7 @@ import { createGunzip } from 'node:zlib'
 import test, { after } from 'node:test'
 import { buildApp, type AppConfig } from '../app.ts'
 import { acceptsGzip } from './popup.ts'
+import { testAppConfig } from '../test-fixtures/app-config.ts'
 
 const FAKE_POPUP = join(import.meta.dirname, '..', 'test-fixtures', 'fake-qm-popup.ts')
 const PREPARED = '/prepared-release'
@@ -16,21 +17,7 @@ const scratch = await mkdtemp(join(tmpdir(), 'popup-route-test-'))
 after(() => rm(scratch, { recursive: true, force: true }))
 
 function config(overrides: Partial<AppConfig> = {}): AppConfig {
-  return {
-    popupBin: FAKE_POPUP,
-    rasterBin: '/nonexistent/qm-raster',
-    preparedDir: PREPARED,
-    years: ['2026', '2025'],
-    popupConcurrency: 2,
-    tilesDir: scratch,
-    basemapDir: null,
-    noIndex: false,
-    photonUrl: 'http://127.0.0.1:9',
-    valhallaUrl: 'http://127.0.0.1:9',
-    stay22: { aid: 'test-aid', apiKey: 'test-key' },
-    accounts: null,
-    ...overrides,
-  }
+  return testAppConfig({ popupBin: FAKE_POPUP, preparedDir: PREPARED, years: ['2026', '2025'], popupConcurrency: 2, tilesDir: scratch, ...overrides })
 }
 
 /** A listening app (streaming needs a real socket, `inject` buffers the whole reply). Requests
