@@ -268,7 +268,6 @@ mod tests {
             position: [x, 0.0],
             outward_bearing_deg: 0.0,
             index,
-            altitude_m: 4.0,
             reflection_db: 0.0,
         };
         Place {

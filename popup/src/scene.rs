@@ -200,23 +200,6 @@ impl Ground {
         terrain.sample(position).ok_or_else(|| no_data_at(position))
     }
 
-    /// The terrain height at `metres`, its fine detail added, `None` at a node without data;
-    /// an error where a tile was not read or its fine file fails.
-    pub fn read_height_m(&self, metres: [f64; 2]) -> Result<Option<f64>, String> {
-        let position = self.frame.to_mercator(metres).snapped_to_lattice();
-        let tile = TileId::containing(position);
-        let Some(terrain) = self.terrain_of(tile)? else {
-            return Ok(Some(OCEAN.height_m));
-        };
-        let Some((place, sample)) = terrain
-            .locate(position)
-            .and_then(|place| Some((place, terrain.sample_at(place)?)))
-        else {
-            return Ok(None);
-        };
-        Ok(Some(sample.height_m + self.detail_at(tile, place)?))
-    }
-
     /// A reader that caches the last tile and decoded fine-terrain block across lookups.
     pub fn height_reader(&self) -> HeightReader<'_> {
         HeightReader {
@@ -508,8 +491,8 @@ impl Ground {
     }
 }
 
-/// Repeated ground-height reader caching the last tile and decoded fine-terrain block.
-/// Bit-identical to [`Ground::read_height_m`] and [`Ground::at`]'s `height_m`.
+/// Repeated ground-height reader caching the last tile and decoded fine-terrain block, its heights
+/// bit-identical to [`Ground::at`]'s `height_m`.
 pub struct HeightReader<'a> {
     ground: &'a Ground,
     tile: Option<TileId>,
@@ -519,7 +502,8 @@ pub struct HeightReader<'a> {
 }
 
 impl<'a> HeightReader<'a> {
-    /// As [`Ground::read_height_m`]: `Ok(None)` at a node without data, `Err` on unread tiles.
+    /// The terrain height at `metres`, its fine detail added: `Ok(None)` at a node without data,
+    /// `Err` on unread tiles or a failing fine file.
     #[inline]
     pub fn read_height_m(&mut self, metres: [f64; 2]) -> Result<Option<f64>, String> {
         let pos = self.ground.frame.to_mercator(metres).snapped_to_lattice();

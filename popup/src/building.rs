@@ -16,7 +16,6 @@ pub struct Facade {
     pub outward_bearing_deg: f64,
     /// Canonical index among the building's exposed receivers.
     pub index: usize,
-    pub altitude_m: f64,
     pub reflection_db: f64,
 }
 

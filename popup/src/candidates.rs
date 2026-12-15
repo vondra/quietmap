@@ -391,9 +391,6 @@ fn collect_target(
     Ok((attributes, candidates))
 }
 
-/// The layers in answer order.
-pub const LAYERS: [Layer; 6] = Layer::ALL;
-
 #[cfg(test)]
 mod tests {
     use super::*;

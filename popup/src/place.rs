@@ -220,7 +220,6 @@ impl Place {
                         position: r.position,
                         outward_bearing_deg: r.outward_bearing_deg,
                         index,
-                        altitude_m,
                         reflection_db,
                     }),
                 })
