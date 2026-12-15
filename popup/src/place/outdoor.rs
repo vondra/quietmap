@@ -67,7 +67,13 @@ pub(crate) fn finalize_single(
         all_contributors(&selections).partition(|c| listed(c));
     let (mut rows, displays) = crate::rows::heard_rows(heard, &fields)?;
     let named: Vec<&Contributor> = rows.iter().flat_map(|r| r.parts.iter()).collect();
-    let shares = row_shares(&selections, &named, (&lines, steady), &place_curves);
+    let shares = row_shares(
+        &selections,
+        &named,
+        (&lines, steady),
+        &place_curves,
+        Resolution::CLICK.bin_db,
+    );
     crate::rows::rank_by_share(&mut rows, &shares.listed);
     let shown = rows.len().min(CONTRIBUTORS_SHOWN);
     let unlisted = rows[shown..].iter().flat_map(|row| row.parts.iter());

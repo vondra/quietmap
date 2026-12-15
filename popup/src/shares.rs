@@ -10,7 +10,7 @@
 
 use crate::distribution::Distribution;
 use crate::loudness::Curve;
-use crate::percentiles::{Line, Resolution, Shape, WEATHER_STATES, at_mean_flow, moment};
+use crate::percentiles::{Line, Shape, WEATHER_STATES, at_mean_flow, moment};
 use crate::selection::LayerSelection;
 use crate::update::Contributor;
 use physics::bands::{PERIOD_HOURS, PERIOD_PENALTY_DB, PERIODS};
@@ -29,49 +29,13 @@ pub struct RowShares {
 
 /// The shares of `listed` (the ground contributors the list names, in order), the aircraft layer
 /// (its flights and its airports' ground operations) and the rest, from the click's lines and what
-/// they leave steady ([`crate::percentiles::click_lines`]).
+/// they leave steady ([`crate::percentiles::click_lines`]), on levels binned `bin_db` wide.
 pub fn row_shares(
     selections: &[LayerSelection],
     listed: &[&Contributor],
     (lines, remainder): (&[Line], [f64; PERIODS]),
     curves: &[Curve; PERIODS],
-) -> RowShares {
-    row_shares_inner(
-        selections,
-        listed,
-        (lines, remainder),
-        curves,
-        Resolution::CLICK.bin_db,
-        true,
-    )
-}
-
-/// Same share decomposition at a caller-chosen level bin width (used with `Resolution::MAP.bin_db`
-/// for the multi-wall building pilot, already parallelised across walls).
-pub(crate) fn row_shares_at_bin_db(
-    selections: &[LayerSelection],
-    listed: &[&Contributor],
-    (lines, remainder): (&[Line], [f64; PERIODS]),
-    curves: &[Curve; PERIODS],
     bin_db: f64,
-) -> RowShares {
-    row_shares_inner(
-        selections,
-        listed,
-        (lines, remainder),
-        curves,
-        bin_db,
-        false,
-    )
-}
-
-fn row_shares_inner(
-    selections: &[LayerSelection],
-    listed: &[&Contributor],
-    (lines, remainder): (&[Line], [f64; PERIODS]),
-    curves: &[Curve; PERIODS],
-    bin_db: f64,
-    parallel: bool,
 ) -> RowShares {
     let mut lines = lines.to_vec();
     at_mean_flow(&mut lines);
@@ -120,7 +84,7 @@ fn row_shares_inner(
         let named: f64 = steady[..rest].iter().map(|energy| energy[period]).sum();
         steady[rest][period] = (remainder[period] - named).max(0.0);
     }
-    let shares = loudness_shares_inner(&lines, &owners, &steady, curves, bin_db, parallel);
+    let shares = loudness_shares(&lines, &owners, &steady, curves, bin_db);
     let whole: f64 = shares.iter().sum();
     let fraction = |share: f64| if whole > 0.0 { share / whole } else { 0.0 };
     RowShares {
@@ -135,29 +99,12 @@ fn row_shares_inner(
 
 /// The loudness each owner makes (sone as in Nden: the periods over their hours with the evening
 /// and night penalties): the `lines`' by their `owners` (one each) and `steady` per owner.
-pub fn loudness_shares(
-    lines: &[Line],
-    owners: &[usize],
-    steady: &[[f64; PERIODS]],
-    curves: &[Curve; PERIODS],
-) -> Vec<f64> {
-    loudness_shares_inner(
-        lines,
-        owners,
-        steady,
-        curves,
-        Resolution::CLICK.bin_db,
-        true,
-    )
-}
-
-fn loudness_shares_inner(
+fn loudness_shares(
     lines: &[Line],
     owners: &[usize],
     steady: &[[f64; PERIODS]],
     curves: &[Curve; PERIODS],
     bin_db: f64,
-    parallel: bool,
 ) -> Vec<f64> {
     let means: Vec<Vec<[f64; WEATHER_STATES]>> = (0..PERIODS)
         .map(|period| lines.iter().map(|line| line.state_means(period)).collect())
@@ -196,11 +143,7 @@ fn loudness_shares_inner(
             bin_db,
         )
     };
-    let unique_parts: Vec<Vec<f64>> = if parallel {
-        tasks.par_iter().map(run_task).collect()
-    } else {
-        tasks.iter().map(run_task).collect()
-    };
+    let unique_parts: Vec<Vec<f64>> = tasks.par_iter().map(run_task).collect();
     (0..steady.len())
         .map(|owner| {
             let mut total = 0.0;
