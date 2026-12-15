@@ -251,7 +251,8 @@ export default function MapView({
       {/* Noise and quiet zones share the map's context below data layers and labels. */}
       <HeatmapOverlay source={heatmapSource} metric={metric} zoomOffset={tileZoomOffset}
         quietThreshold={activeQuietThreshold} />
-      <DataLayersOverlay layers={dataLayers} />
+      {/* Mounted only while a data layer is on: it reads the whole style at every render and style change. */}
+      {dataLayers.length > 0 && <DataLayersOverlay layers={dataLayers} />}
       <FlyToLocation location={selectedLocation} onArrived={setFlyToPos} />
       <GoWhereStanding at={whereStanding} />
       <WhereStandingCircle />
