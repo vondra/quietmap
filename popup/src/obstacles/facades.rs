@@ -34,19 +34,11 @@ impl Scene<'_> {
     /// no qualifying segment keeps one receiver mid its longest edge before that test; an empty
     /// answer means the building has no exposed façade.
     pub fn facade_receivers(&self, footprint: &Footprint) -> Result<Vec<FacadeReceiver>, String> {
-        // Lengths within one int16 step of a limit read as the limit: a wall mapped as 10.00 m
-        // arrives 10.00 m +- one step after quantisation and must keep 2 intervals, not 3.
-        let resolution_m = self.lattice.metres_per_step[0].max(self.lattice.metres_per_step[1]);
-        let mut exposed = Vec::new();
-        for receiver in facade_receiver_positions(footprint, resolution_m) {
-            if !self.in_enclosed_building(receiver.position)? {
-                exposed.push(receiver);
-            }
-        }
-        Ok(exposed)
+        self.facade_receivers_grouped(footprint, 1, 0)
     }
 
-    /// The same receivers grouped along each wall for the painted map: every contiguous run of
+    /// The same receivers grouped along each wall for the painted map (a click's: each its own
+    /// group, `stride` 1 and `pair_up_to` 0): every contiguous run of
     /// exposed receivers along a wall stays in balanced pairs up to `pair_up_to` receivers and
     /// widens monotonically to balanced groups of at most `stride` neighbours on longer walls,
     /// each represented by `group[len / 2]` with the wall length of the whole group. What a click
@@ -61,6 +53,8 @@ impl Scene<'_> {
             stride >= 1,
             "facade receiver group stride must be at least 1"
         );
+        // Lengths within one int16 step of a limit read as the limit: a wall mapped as 10.00 m
+        // arrives 10.00 m +- one step after quantisation and must keep 2 intervals, not 3.
         let resolution_m = self.lattice.metres_per_step[0].max(self.lattice.metres_per_step[1]);
         let (receivers, wall_ends) = facade_walls(footprint, resolution_m);
         let mut exposed: Vec<FacadeReceiver> = Vec::new();
@@ -99,17 +93,12 @@ impl Scene<'_> {
     }
 }
 
-/// Every 2.8 receiver of a footprint in canonical order, before the party-wall test.
-pub(super) fn facade_receiver_positions(
-    footprint: &Footprint,
-    resolution_m: f64,
-) -> Vec<FacadeReceiver> {
-    facade_walls(footprint, resolution_m).0
-}
-
 /// Every 2.8 receiver of a footprint in canonical order, with where each wall's receivers end
 /// among them (a wall: one long edge, or one run of short edges).
-fn facade_walls(footprint: &Footprint, resolution_m: f64) -> (Vec<FacadeReceiver>, Vec<usize>) {
+pub(super) fn facade_walls(
+    footprint: &Footprint,
+    resolution_m: f64,
+) -> (Vec<FacadeReceiver>, Vec<usize>) {
     let mut receivers = Vec::new();
     let mut wall_ends = Vec::new();
     let mut longest: Option<Edge> = None;
