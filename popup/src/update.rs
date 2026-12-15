@@ -136,23 +136,6 @@ pub struct Update<'u> {
     pub display_record: &'u dyn Fn(DisplayRef, Layer) -> Result<serde_json::Value, String>,
 }
 
-pub fn layer_answers(selections: &[LayerSelection]) -> Vec<LayerAnswer> {
-    selections
-        .iter()
-        .map(|selection| LayerAnswer {
-            layer: selection.layer,
-            energy: selection.answer_energy(),
-            omitted_bound: selection.uncertainty(),
-            evaluated: selection.evaluated,
-            candidates: selection.covered + selection.pending.len(),
-            nden_sone: None,
-            share: None,
-            unlisted: None,
-            unlisted_sources: 0,
-        })
-        .collect()
-}
-
 /// Whether the visitor's list may name a ground contributor: above 0 dB Lden (the popup's display
 /// floor; those below go to their layer's unlisted part).
 pub fn listed(contributor: &Contributor) -> bool {
@@ -220,7 +203,6 @@ pub fn empty_answer(
     frame: LocalFrame,
     ground: &Ground,
     building: (BuildingClick, &Footprint),
-    selections: &[LayerSelection],
     surroundings: Option<crate::surroundings::Surroundings>,
     (reads, bytes, read_seconds, started): (usize, u64, f64, std::time::Instant),
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
@@ -244,7 +226,19 @@ pub fn empty_answer(
         building: Some(building),
         facade_exposure: None,
         surroundings,
-        layers: layer_answers(selections),
+        layers: (Layer::ALL.iter())
+            .map(|&layer| LayerAnswer {
+                layer,
+                energy: [0.0; PERIODS],
+                omitted_bound: [0.0; PERIODS],
+                evaluated: 0,
+                candidates: 0,
+                nden_sone: None,
+                share: None,
+                unlisted: None,
+                unlisted_sources: 0,
+            })
+            .collect(),
         rows: Vec::new(),
         flights: Vec::new(),
         pieces: Vec::new(),

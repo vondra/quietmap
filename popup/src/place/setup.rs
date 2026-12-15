@@ -17,7 +17,6 @@ use crate::place::select::PlaceLayer;
 use crate::place::{Place, building_anchor, ring_capacity};
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
-use crate::selection::LayerSelection;
 use crate::surroundings::{self, Surroundings, SurroundingsArchives};
 use crate::update::{Update, empty_answer};
 use physics::bound::ReceiverBound;
@@ -27,7 +26,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use tiles::Kind;
 use tiles::geo::{LocalFrame, Mercator, TileId};
-use tiles::sources::{Layer, Sources};
+use tiles::sources::Sources;
 use tiles::terrain::Terrain;
 
 /// Resolved click frame, ring-1 files, obstacle scene, weather and I/O counters.
@@ -185,8 +184,6 @@ pub(crate) fn classify_click_and_anchor<'a>(
             None,
             options.surroundings.as_ref(),
         );
-        let empty_selections: Vec<LayerSelection> =
-            Layer::ALL.iter().map(|&l| LayerSelection::new(l)).collect();
         empty_answer(
             lat,
             lon,
@@ -200,7 +197,6 @@ pub(crate) fn classify_click_and_anchor<'a>(
                 },
                 &footprint,
             ),
-            &empty_selections,
             surr,
             (reads, bytes, read_seconds, started),
             emit,

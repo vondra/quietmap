@@ -15,14 +15,12 @@ use crate::place::setup::{ResolvedRing1, compute_surroundings};
 use crate::place::{Place, building_anchor};
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
-use crate::selection::LayerSelection;
 use crate::update::{Update, empty_answer};
 use physics::bands::PERIODS;
 use rayon::prelude::*;
 use std::time::Instant;
 use tiles::Kind;
 use tiles::geo::{Mercator, TileId};
-use tiles::sources::Layer;
 
 /// Accumulated aircraft state across rings for every receiver of `place`.
 pub(crate) struct AircraftState {
@@ -201,15 +199,12 @@ pub(crate) fn build_place(
                 Some(&building.footprint),
                 options.surroundings.as_ref(),
             );
-            let empty_selections: Vec<LayerSelection> =
-                Layer::ALL.iter().map(|&l| LayerSelection::new(l)).collect();
             empty_answer(
                 lat,
                 lon,
                 setup.frame,
                 ground,
                 (building.click, &building.footprint),
-                &empty_selections,
                 surroundings,
                 io,
                 emit,
