@@ -186,36 +186,14 @@ impl<'a> Scene<'a> {
     /// Re-anchors the scene to `frame`, reusing every already-prepared `SceneTile` without
     /// re-parsing obstacle bytes or rebuilding per-outline / per-cell indices.
     pub fn reframe(&mut self, frame: LocalFrame) {
-        let old_centre = self.centre;
-        let old_radius = self.radius;
-        let old_side = 2 * old_radius + 1;
-        let old_slots = std::mem::take(&mut self.slots);
-        let tiles = i64::from(TILES_PER_AXIS);
-
-        let lattice = Lattice::new(&frame);
-        let [column, row] = lattice.origin_cell;
-        self.lattice = lattice;
-        self.centre = TileId {
-            x: (column / CELLS_PER_SIDE) as u32,
-            y: (row / CELLS_PER_SIDE) as u32,
-        };
-        self.origin_cell_in_centre = [column % CELLS_PER_SIDE, row % CELLS_PER_SIDE];
-        self.radius = 0;
-        self.slots = vec![Slot::NotRead];
-
-        for (index, slot) in old_slots.into_iter().enumerate() {
-            if matches!(slot, Slot::NotRead) {
+        let old = std::mem::replace(self, Scene::new(frame));
+        self.widest_outline_steps = old.widest_outline_steps;
+        let tiles: Vec<Option<TileId>> = (0..old.slots.len())
+            .map(|index| old.tile_of_slot(index))
+            .collect();
+        for (slot, tile) in old.slots.into_iter().zip(tiles) {
+            let Some(tile) = tile else {
                 continue;
-            }
-            let dx = index as i64 % old_side - old_radius;
-            let dy = index as i64 / old_side - old_radius;
-            let y = i64::from(old_centre.y) + dy;
-            if !(0..tiles).contains(&y) {
-                continue;
-            }
-            let tile = TileId {
-                x: (i64::from(old_centre.x) + dx).rem_euclid(tiles) as u32,
-                y: y as u32,
             };
             let moved = match slot {
                 Slot::Read(mut tile_data) => {
@@ -228,6 +206,20 @@ impl<'a> Scene<'a> {
             };
             self.put(tile, moved);
         }
+    }
+
+    /// The tile of slot `index`; `None` beyond the poles.
+    fn tile_of_slot(&self, index: usize) -> Option<TileId> {
+        let (side, tiles) = (2 * self.radius + 1, i64::from(TILES_PER_AXIS));
+        let (dx, dy) = (
+            index as i64 % side - self.radius,
+            index as i64 / side - self.radius,
+        );
+        let y = i64::from(self.centre.y) + dy;
+        (0..tiles).contains(&y).then(|| TileId {
+            x: (i64::from(self.centre.x) + dx).rem_euclid(tiles) as u32,
+            y: y as u32,
+        })
     }
 
     fn slot_index(&self, offset: [i64; 2]) -> Option<usize> {
@@ -307,26 +299,21 @@ impl<'a> Scene<'a> {
     /// What a copy of the scene elsewhere (the GPU painter) needs to answer as it does: the
     /// lattice and every slot, row-major over tile offsets `-radius..=radius`.
     pub fn layout(&self) -> SceneLayout<'_> {
-        let (side, tiles) = (2 * self.radius + 1, i64::from(TILES_PER_AXIS));
         let slots = (self.slots.iter().enumerate())
             .map(|(index, slot)| {
-                let (dx, dy) = (
-                    index as i64 % side - self.radius,
-                    index as i64 / side - self.radius,
-                );
-                let tile = TileId {
-                    x: (i64::from(self.centre.x) + dx).rem_euclid(tiles) as u32,
-                    y: (i64::from(self.centre.y) + dy).clamp(0, tiles - 1) as u32,
+                let tile = || {
+                    self.tile_of_slot(index)
+                        .expect("a slot read is a real tile")
                 };
                 match slot {
                     Slot::NotRead => None,
                     Slot::Empty => Some(SceneSlot {
-                        tile,
+                        tile: tile(),
                         offset: [0, 0],
                         cell_max_height_m: None,
                     }),
                     Slot::Read(read) => Some(SceneSlot {
-                        tile,
+                        tile: tile(),
                         offset: read.offset,
                         cell_max_height_m: Some(&read.cell_max_height_m),
                     }),
@@ -346,23 +333,9 @@ impl<'a> Scene<'a> {
 
     /// Every read tile with obstacles, ordered by tile id (whatever the click).
     fn read_tiles(&self) -> Vec<(TileId, &SceneTile<'a>)> {
-        let (side, tiles) = (2 * self.radius + 1, i64::from(TILES_PER_AXIS));
         let mut read: Vec<_> = (self.slots.iter().enumerate())
             .filter_map(|(index, slot)| match slot {
-                Slot::Read(tile) => {
-                    let (dx, dy) = (
-                        index as i64 % side - self.radius,
-                        index as i64 / side - self.radius,
-                    );
-                    let x = (i64::from(self.centre.x) + dx).rem_euclid(tiles) as u32;
-                    Some((
-                        TileId {
-                            x,
-                            y: (i64::from(self.centre.y) + dy) as u32,
-                        },
-                        &**tile,
-                    ))
-                }
+                Slot::Read(tile) => Some((self.tile_of_slot(index)?, &**tile)),
                 _ => None,
             })
             .collect();
