@@ -1,6 +1,7 @@
-//! How levels add over time: a distribution of the summed level on a grid of a half or a whole
-//! decibel that keeps each bin's mean intensity, and a line's intensities at fixed probabilities (Kurze's quantiles,
-//! `physics::percentile`), so independent sounds are added exactly in energy and nearly in level.
+//! How levels add over time: a distribution of the summed level on a grid of half a decibel for a
+//! click, two for the map, that keeps each bin's mean intensity, and a line's intensities at fixed
+//! probabilities (Kurze's quantiles, `physics::percentile`), so independent sounds are added
+//! exactly in energy and nearly in level.
 
 use physics::bands::energy;
 use physics::percentile::AtProbabilities;

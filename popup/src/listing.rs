@@ -1,9 +1,9 @@
 //! A source's sound path (`qm-popup --source KEYS`, an opened row's pieces): every piece of the
-//! asked sources, each evaluated with certainty, loudest first, with its emission, its own sound
-//! path account and the buildings and walls on the ray from its closest point; the
-//! [`TRACED_PIECES`] loudest also with every ray they were summed over, what it delivers and its
-//! terms, and the ground under the ray from the closest point; one asked piece (`--piece K`) with
-//! the ground and walls under each of its rays.
+//! asked sources, each evaluated with certainty, counted in how the source arrives; the
+//! [`TRACED_PIECES`] loudest listed, loudest first, each with its emission, its own sound path
+//! account, the ray from its closest point and every ray it was summed over with what that ray
+//! delivers and its terms; or one asked piece (`--piece K`) alone, with the ground and the walls
+//! under each of its rays.
 
 use crate::candidates::{Attributes, Candidate};
 use crate::evaluate::{Path, Received, Receiver, Scratch, period_sums, source_rays};

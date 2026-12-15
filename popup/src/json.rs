@@ -179,7 +179,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         let mut object = Map::new();
         object.insert("source_type".into(), json!(layer.layer.name()));
         periods(&mut object, &layer.energy);
-        // The aircraft layer is one row of the list: its own Nden, shown when the row opens.
+        // A layer's own Nden alone, shown when its row opens (the aircraft layer is one row).
         if let Some(own) = layer.nden_sone {
             object.insert("nden_sone".into(), json!(sone(own)));
         }
@@ -199,7 +199,8 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         if let (Layer::Aircraft, Some(events)) = (layer.layer, &update.aircraft_events) {
             object.insert("events".into(), aircraft_events(events));
         }
-        // Unrounded Lden for the benchmark's error measurement (fast against exact).
+        // Lden to a thousandth of a decibel for the benchmark's error measurement (fast against
+        // exact).
         let weighted = lden_energy(&layer.energy);
         if weighted > 0.0 {
             object.insert(

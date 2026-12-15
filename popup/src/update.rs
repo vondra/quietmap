@@ -25,8 +25,8 @@ pub struct LayerAnswer {
     pub omitted_bound: [f64; PERIODS],
     pub evaluated: usize,
     pub candidates: usize,
-    /// The aircraft layer's own Nden, its flights and its ground operations alone (the final
-    /// update's): shown when its row opens.
+    /// The layer's own Nden, its sources alone (the final update's; the aircraft layer's: its
+    /// flights and its airports' ground operations): shown when its row opens.
     pub nden_sone: Option<f64>,
     /// The aircraft row's share of the click's loudness (the final update's): what ranks it, one
     /// row, in the visitor's list.
@@ -94,7 +94,7 @@ pub struct Statistics {
 /// One streamed update.
 pub struct Update<'u> {
     pub partial: bool,
-    /// The levels exceeded 10, 50 and 90 % of the time (the final update's; none for a building
+    /// The levels exceeded 5, 10, 50 and 90 % of the time (the final update's; none for a building
     /// without a façade).
     pub percentiles: Option<crate::percentiles::Percentiles>,
     /// How loud the click sounds, Nden (the final update's).
