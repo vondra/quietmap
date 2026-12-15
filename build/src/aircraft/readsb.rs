@@ -193,7 +193,7 @@ impl<'de> Visitor<'de> for CellVisitor {
                     callsign = map
                         .next_value::<Option<String>>()?
                         .map(|text| text.trim().to_string())
-                        .filter(|text| !text.is_empty())
+                        .filter(|text| !is_placeholder_callsign(text))
                 }
                 Key::Category => {
                     emitter_category = category_code(map.next_value::<Option<String>>()?)
@@ -208,6 +208,15 @@ impl<'de> Visitor<'de> for CellVisitor {
             emitter_category,
         })
     }
+}
+
+/// Whether a broadcast callsign names nothing: empty, holding readsb's `@` for the identification
+/// character 0 (which no callsign uses), or only zeros. Of 529,031 trace callsigns on four days of
+/// 2025-2026, 13,793 held `@` (nearly all `@@@@@@@@`, the rest decoding errors such as `SIA309@`)
+/// and 583 were zeros; every other callsign outside A-Z and 0-9 was a registration or a ground
+/// crew's call (`F-OTOA`, `POZAR 5`).
+fn is_placeholder_callsign(callsign: &str) -> bool {
+    callsign.bytes().all(|b| b == b'0') || callsign.contains('@')
 }
 
 /// ADS-B emitter category `A0`-`D7` as 0xA0-0xD7; anything else 0.

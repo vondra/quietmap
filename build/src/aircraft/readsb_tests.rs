@@ -54,6 +54,24 @@ fn callsign_changes_are_recorded_once_each() {
     assert_eq!(trace.emitter_category, 0xa3);
 }
 
+/// A placeholder is no callsign: the next real one is the flight's.
+#[test]
+fn placeholder_callsigns_are_no_callsign() {
+    let raw = gz(r#"{"icao":"49d328","t":"S92","timestamp":1000,"trace":[
+            [10,50.0,14.0,1000.0,120.0,90.0,0,0,{"flight":"@@@@@@@@"}],
+            [20,50.001,14.001,1100.0,120.0,90.0,0,0,{"flight":"00000000"}],
+            [30,50.002,14.002,1200.0,120.0,90.0,0,0,{"flight":"OKBYR   "}],
+            [40,50.003,14.003,1300.0,120.0,90.0,0,0,{"flight":"   "}]
+        ]}"#);
+    let trace = parse_trace(&raw).unwrap().unwrap();
+    let changes: Vec<_> = trace
+        .callsigns
+        .iter()
+        .map(|c| (c.point_index, c.callsign.as_str()))
+        .collect();
+    assert_eq!(changes, [(2, "OKBYR")]);
+}
+
 /// Rows of 7 fields (no vertical rate) parse and shorter rows are skipped, as dev4 did; a row that
 /// is no array breaks the document.
 #[test]
