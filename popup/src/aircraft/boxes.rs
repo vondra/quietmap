@@ -37,6 +37,32 @@ pub const FLIGHT_SPEED_M_S: f64 = 70.0;
 /// business jets), propeller aircraft (Doc 29's engine installations) and helicopters.
 pub const FLIGHT_KINDS: usize = 4;
 
+/// A box's Lden energy by flight kind: each period's by that period's installation mix for a fixed
+/// wing's box (`fractions`), all of it helicopters' for a helicopter's.
+pub(crate) fn flight_kind_energies(
+    group: Group,
+    energy: &[f64; PERIODS],
+    fractions: &[[f64; 3]; PERIODS],
+) -> [f64; FLIGHT_KINDS] {
+    let period_lden: [f64; PERIODS] = std::array::from_fn(|period| {
+        let mut alone = [0.0; PERIODS];
+        alone[period] = energy[period];
+        lden_energy(&alone)
+    });
+    std::array::from_fn(|kind| {
+        (0..PERIODS)
+            .map(|period| {
+                let share = match (group, kind) {
+                    (Group::FixedWing, 0..=2) => fractions[period][kind],
+                    (Group::Helicopter, 3) => 1.0,
+                    _ => 0.0,
+                };
+                share * period_lden[period]
+            })
+            .sum()
+    })
+}
+
 /// One box at the receiver.
 struct BoxAnswer {
     energy: [f64; PERIODS],
@@ -547,21 +573,8 @@ pub fn tile_energy(
                 ReceiverArea::of(receiver),
                 impedance_db,
             );
-            // Each period's Lden energy by that period's installation mix.
-            let kinds = std::array::from_fn(|kind| {
-                (0..PERIODS)
-                    .map(|period| {
-                        let mut alone = [0.0; PERIODS];
-                        alone[period] = energy[period];
-                        let share = match (record.place.group, kind) {
-                            (Group::FixedWing, 0..=2) => sel.installation_fractions[period][kind],
-                            (Group::Helicopter, 3) => 1.0,
-                            _ => 0.0,
-                        };
-                        share * lden_energy(&alone)
-                    })
-                    .sum()
-            });
+            let kinds =
+                flight_kind_energies(record.place.group, &energy, &sel.installation_fractions);
             BoxAnswer {
                 energy,
                 passing,
@@ -681,21 +694,9 @@ pub fn tile_energy_many(
                         slot.energy[period] += e;
                         slot.passes.add_pass(period, e, passing[period]);
                     }
-                    for kind in 0..FLIGHT_KINDS {
-                        let mut ksum = 0.0;
-                        for period in 0..PERIODS {
-                            let mut alone = [0.0; PERIODS];
-                            alone[period] = energy[period];
-                            let share = match (group, kind) {
-                                (Group::FixedWing, 0..=2) => {
-                                    sel.installation_fractions[period][kind]
-                                }
-                                (Group::Helicopter, 3) => 1.0,
-                                _ => 0.0,
-                            };
-                            ksum += share * lden_energy(&alone);
-                        }
-                        slot.kinds[kind] += ksum;
+                    let kinds = flight_kind_energies(group, &energy, &sel.installation_fractions);
+                    for (sum, kind) in slot.kinds.iter_mut().zip(kinds) {
+                        *sum += kind;
                     }
                 }
             }

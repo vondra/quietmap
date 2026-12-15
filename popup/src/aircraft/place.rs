@@ -4,7 +4,7 @@
 
 use crate::aircraft::boxes::{
     AIRCRAFT_REACH_M, AircraftReceiver, FLIGHT_KINDS, ReceiverArea, ReceiverTileEnergy, box_at,
-    box_passing, tile_lamax_bounds,
+    box_passing, flight_kind_energies, tile_lamax_bounds,
 };
 use crate::aircraft::flights::FlightTotals;
 use crate::aircraft::{
@@ -81,23 +81,6 @@ fn box_ranking_score(
         }
     });
     lden_energy(&period_energies)
-}
-
-fn kinds_of(group: Group, energy: &[f64; PERIODS], fractions: &[[f64; 3]; PERIODS]) -> [f64; 4] {
-    std::array::from_fn(|kind| {
-        (0..PERIODS)
-            .map(|period| {
-                let mut alone = [0.0; PERIODS];
-                alone[period] = energy[period];
-                let share = match (group, kind) {
-                    (Group::FixedWing, 0..=2) => fractions[period][kind],
-                    (Group::Helicopter, 3) => 1.0,
-                    _ => 0.0,
-                };
-                share * lden_energy(&alone)
-            })
-            .sum()
-    })
 }
 
 /// Evaluates one ring's aircraft tiles for a place, returning per-receiver `RingAircraft` totals
@@ -265,7 +248,7 @@ pub(crate) fn evaluate_ring_aircraft(
                         &horizons[sampled_wall],
                         impedance_gains[sampled_wall],
                     );
-                    let kinds = kinds_of(
+                    let kinds = flight_kind_energies(
                         record.place.group,
                         &period_energy,
                         &sel.installation_fractions,
@@ -411,7 +394,7 @@ pub(crate) fn evaluate_ring_aircraft(
                             &horizons[rx],
                             impedance_gains[rx],
                         );
-                        let kinds = kinds_of(
+                        let kinds = flight_kind_energies(
                             record.place.group,
                             &period_energy,
                             &sel.installation_fractions,
