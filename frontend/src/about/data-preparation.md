@@ -595,6 +595,10 @@ Aircraft noise comes from a year of real flights, recorded by volunteers' receiv
 <abbr title="Automatic Dependent Surveillance–Broadcast, the position signal aircraft send">ADS-B</abbr>
 signal aircraft send. Each flight is as loud as its type at its height, its thrust and its flaps
 and gear. Where no receiver is near, low flights are missing and the map reads too quiet.
+Military jets mostly do not send the signal, so near their air bases the map reads far too quiet:
+on the airfield of Naval Air Station Oceana in Virginia Beach it gives 55 dB, where the Navy's own
+[noise zones](https://cnrma.cnic.navy.mil/Installations/NAS-Oceana/Operations-and-Management/Air-Operations/Sound/)
+reach 75 dB and more.
 
 <!-- AIRCRAFT WINDOW -->
 
