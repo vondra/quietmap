@@ -83,10 +83,7 @@ fn click_at(release: &Release, east_m: f64, north_m: f64) -> ClickResult {
         lon,
         &Options {
             exact: true,
-            source: Vec::new(),
-            piece: None,
-            surroundings: None,
-            address: false,
+            ..Options::default()
         },
         &mut |update| {
             let energy_of = |layer: Layer| {

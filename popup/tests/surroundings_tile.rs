@@ -149,11 +149,8 @@ impl Painted {
         }
         .to_degrees();
         let options = Options {
-            exact: false,
-            source: Vec::new(),
-            piece: None,
             surroundings: Some(self.archives.clone()),
-            address: false,
+            ..Options::default()
         };
         let mut last = None;
         answer(&self.release, lat, lon, &options, &mut |update| {

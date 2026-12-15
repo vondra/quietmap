@@ -83,10 +83,7 @@ fn a_source_tile_outside_reach_adds_no_reads_or_changes_to_the_answer() {
                 lon,
                 &Options {
                     exact: true,
-                    source: Vec::new(),
-                    piece: None,
-                    surroundings: None,
-                    address: false,
+                    ..Options::default()
                 },
                 &mut |update| {
                     let mut json: serde_json::Value =
