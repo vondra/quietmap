@@ -9,7 +9,7 @@ export const DEFAULT_BASEMAP: BasemapId = 'standard'
  *  Esri's imagery, asked a level deeper than the map's zoom, has its last real tiles at 19. */
 export const MAP_MAX_ZOOM = 18
 
-export interface BasemapDef {
+interface BasemapDef {
   id: BasemapId
   label: string
 }

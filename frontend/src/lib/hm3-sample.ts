@@ -15,7 +15,7 @@ export function displayedTileZoom(build: TileBuilds, viewZoom: number, zoomOffse
 }
 
 /** One HM3 cell: the tile index at zoom `z` and the cell inside it. */
-export interface HM3CellAddress {
+interface HM3CellAddress {
   z: number
   tx: number
   ty: number

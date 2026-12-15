@@ -3,7 +3,7 @@ import type { PopupError, PopupUpdate } from '../types/noise.ts'
 import { MAP_YEAR } from './map-year.ts'
 import type { DetailPosition } from './url-state.ts'
 
-export interface PopupStreamCallbacks {
+interface PopupStreamCallbacks {
   /** Each streamed update, the whole answer so far; `partial` stays true until the last one. */
   onUpdate: (update: PopupUpdate) => void
   /** The click failed: whatever was shown for it is incomplete. Never called after an abort. */

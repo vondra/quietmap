@@ -40,7 +40,7 @@ export function cellByte(metric: Metric, level: number): number {
   return metric === 'lden' ? 2 * level : 80 + 20 * Math.log2(level)
 }
 
-export interface DecodedHM3Tile {
+interface DecodedHM3Tile {
   /** `TILE_PX * TILE_PX` cells, row-major (py * TILE_PX + px). */
   cells: Uint8Array
   /** Layer discriminator from the header (frontend palette/legend metadata). */

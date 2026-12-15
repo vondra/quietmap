@@ -9,9 +9,9 @@ export interface HiddenRow {
 
 /** The share a row needs to be shown, and how many rows the list shows at least and
  *  at most. */
-export const SHOWN_SHARE_MIN = 0.01
-export const SHOWN_ROWS_MIN = 3
-export const SHOWN_ROWS_MAX = 10
+const SHOWN_SHARE_MIN = 0.01
+const SHOWN_ROWS_MIN = 3
+const SHOWN_ROWS_MAX = 10
 
 /** Which rows, in the list's order, it shows: before the final update gives their shares
  *  (`undefined`), the first ten; then the first three and every other meeting the share cutoff,

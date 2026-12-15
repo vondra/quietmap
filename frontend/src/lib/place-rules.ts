@@ -5,7 +5,7 @@
 import { samePoint, wrappedLongitude, type Point } from './coordinates.ts'
 
 /** A completed popup's levels and the exact point requested. */
-export interface PointLevels extends Point {
+interface PointLevels extends Point {
   sone: number | null
   lden: number | null
 }

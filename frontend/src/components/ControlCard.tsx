@@ -14,7 +14,7 @@ import AccountPanel, { type AccountProps } from './AccountPanel'
 import { isSignedIn } from '../lib/places-keeper'
 import { ICON_BUTTON } from './ui/button'
 
-export type CardTab = 'layers' | 'account'
+type CardTab = 'layers' | 'account'
 
 export default function ControlCard({ tab, onTabChange, account, onSignOut, onDeleteAccount, onSignedIn, ...layers }: LayerControlsBodyProps & AccountProps & {
   /** The tab open, or null while the card is folded. */

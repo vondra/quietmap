@@ -6,12 +6,12 @@
 import type { PlaceTitle, RecentPlace } from './place-rules.ts'
 import type { Point } from './coordinates.ts'
 
-export interface AccountPlaces {
+interface AccountPlaces {
   titles: PlaceTitle[]
   recent: RecentPlace[]
 }
 
-export interface Account extends AccountPlaces {
+interface Account extends AccountPlaces {
   email: string
 }
 

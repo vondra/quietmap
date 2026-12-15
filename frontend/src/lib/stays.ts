@@ -64,7 +64,7 @@ export function addDays(date: string, days: number): string {
   return new Date(Date.parse(date) + days * DAY_MS).toISOString().slice(0, 10)
 }
 
-export function nightsBetween(checkin: string, checkout: string): number {
+function nightsBetween(checkin: string, checkout: string): number {
   return Math.round((Date.parse(checkout) - Date.parse(checkin)) / DAY_MS)
 }
 

@@ -4,7 +4,7 @@
 // year's weapon classes, generated beside the datasets). Pure TypeScript, so it has unit tests.
 import classes from '../../../.generated/weapon-classes.json' with { type: 'json' }
 
-export interface WeaponClass { class: string, single_shot_dba: number, spectrum_db: number[] }
+interface WeaponClass { class: string, single_shot_dba: number, spectrum_db: number[] }
 
 export const WEAPON_CLASSES = (classes as { rows: WeaponClass[] }).rows
 
@@ -40,7 +40,7 @@ function sourceBandsDb(weapon: WeaponClass): number[] {
   return weapon.spectrum_db.map(relative => weapon.single_shot_dba + relative - shape)
 }
 
-export interface ShotLevel { weapon: string, dba: number, dbc: number }
+interface ShotLevel { weapon: string, dba: number, dbc: number }
 
 /** One shot of each of `weapons` at the click (dB(A) and dB(C), sound exposure level), from the shot
  *  of the first of them per band as the popup tells it; a class the year's table lacks is left out,

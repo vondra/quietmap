@@ -31,7 +31,7 @@ export const HEATMAP_LAYERS = [
 
 export type HeatmapLayer = (typeof HEATMAP_LAYERS)[number]
 /** Two to five layers shown together: their ids in the panel's order, joined by `+`. */
-export type LayerCombination = `${HeatmapLayer}+${string}`
+type LayerCombination = `${HeatmapLayer}+${string}`
 /** The archives a source reads: Nden's by the layer ids, Lden's by the same with `lden-` before
  *  each (the packer's `Metric::archive_layer`). */
 export type HeatmapSource = HeatmapLayer | 'total' | 'surroundings' | LayerCombination | `lden-${string}`

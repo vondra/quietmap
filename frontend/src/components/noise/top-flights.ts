@@ -65,7 +65,7 @@ export function contributorHighlight(c: Contributor): GeoJSON.FeatureCollection 
 /** In the order of the popup's period labels. */
 const PERIODS = ['day', 'evening', 'night'] as const
 
-export interface TopFlightCells {
+interface TopFlightCells {
   /** Whole decibels; the units are in the column headers. */
   lmax: string
   /** Kilometres to two decimals. */

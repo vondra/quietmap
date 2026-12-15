@@ -9,7 +9,7 @@
 // button) — auto-prompting for GPS on load is hostile UX and browsers
 // deprioritize it.
 
-export interface InitialView {
+interface InitialView {
   lat: number
   lng: number
   zoom: number

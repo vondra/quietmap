@@ -41,7 +41,7 @@ export interface Pending extends Upload {
   stands: number
 }
 
-export interface MediaShown {
+interface MediaShown {
   /** The account and the open place the items are for: null signed out, undefined while the session
    *  is not known yet. */
   account: string | null | undefined

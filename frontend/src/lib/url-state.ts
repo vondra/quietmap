@@ -17,7 +17,7 @@ export interface Position { lat: number; lng: number }
 /** The open place: a point, marked `address` when it is a house-number search result, which opens the
  *  building beside it too. The link keeps the mark (`d=lat,lng,address`): a reload asks the same. */
 export interface DetailPosition extends Position { address?: true }
-export interface CameraPadding { top: number; right: number; bottom: number; left: number }
+interface CameraPadding { top: number; right: number; bottom: number; left: number }
 // Padding is a fraction of canvas height/width, so the perspective survives other screen sizes.
 export interface MapCamera extends Position { zoom: number; bearing: number; pitch: number; padding: CameraPadding }
 export function pixelPadding(padding: CameraPadding, width: number, height: number): CameraPadding {
@@ -64,7 +64,7 @@ function number(raw: string | null | undefined, fallback: number, min: number, m
   const n = raw == null || raw.trim() === '' ? NaN : Number(raw)
   return Number.isFinite(n) && n >= min && n <= max ? n : fallback
 }
-export function position(raw: string | null): Position | null {
+function position(raw: string | null): Position | null {
   const parts = raw?.split(',')
   if (parts?.length !== 2) return null
   const lat = number(parts[0], NaN, -85.051129, 85.051129), lng = number(parts[1], NaN, -Infinity, Infinity)

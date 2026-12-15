@@ -8,7 +8,7 @@ const SIZES = {
 } as const
 
 /** The pill alone: its row's button takes the click. */
-export function Switch({ on, size = 'default' }: { on: boolean; size?: keyof typeof SIZES }) {
+function Switch({ on, size = 'default' }: { on: boolean; size?: keyof typeof SIZES }) {
   const s = SIZES[size]
   return (
     <span

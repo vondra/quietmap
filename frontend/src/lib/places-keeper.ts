@@ -20,7 +20,7 @@ interface Places {
   titles: PlaceTitle[]
 }
 
-export interface Shown extends Places {
+interface Shown extends Places {
   account: AccountState
   /** The server said who is signed in; until then, after a failed answer too, it is asked again, and
    *  what decides on the session (a take's way) waits. */

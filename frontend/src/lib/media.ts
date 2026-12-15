@@ -93,7 +93,7 @@ export async function listMedia(at: { lat: number, lng: number }): Promise<Media
 /** Why an upload was not kept, and whether the server refused it: then sending it unchanged again
  *  meets the same answer, while no answer, or a server that could not keep it then (5xx, 404, 408, too
  *  many uploads), may keep it later, from when a limit reopens if the server says (ms). */
-export interface NotKept {
+interface NotKept {
   problem: string
   refused: boolean
   retryAt?: number

@@ -5,7 +5,7 @@ import type { AircraftEvents } from '../../types/noise.ts'
 import { aircraftTypeName } from '../../utils/aircraft-types.ts'
 import { fmtCount } from '../../utils/formatters.ts'
 
-export interface AircraftEventRow {
+interface AircraftEventRow {
   /** "≥ 50 dB" */
   peak: string
   /** Flights a day: "412", "1.5", "0.05" */

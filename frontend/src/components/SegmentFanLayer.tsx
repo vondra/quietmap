@@ -14,7 +14,7 @@ const kind = (name: string): FilterSpecification => ['==', ['get', 'kind'], name
 /** The closest the map comes to frame an opened piece: a street's width stays readable. */
 const OPENED_PIECE_MAX_ZOOM = 18
 
-export function fanGeoJson(fan: SegmentFan): GeoJSON.FeatureCollection {
+function fanGeoJson(fan: SegmentFan): GeoJSON.FeatureCollection {
   const lonLat = ([lat, lon]: [number, number]) => [lon, lat]
   return {
     type: 'FeatureCollection',

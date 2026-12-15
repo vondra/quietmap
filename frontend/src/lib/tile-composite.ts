@@ -18,7 +18,7 @@ const COMPOSITE_MARGIN = 1
 // over-zoom threshold is lowered toward normal zoom).
 const MAX_COMPOSITE_TILES = 96
 
-export type Range = { z: number; x0: number; x1: number; y0: number; y1: number; cols: number; rows: number }
+type Range = { z: number; x0: number; x1: number; y0: number; y1: number; cols: number; rows: number }
 type Bounds = [number, number, number, number]
 export type Composite = { image: ImageData; bounds: Bounds }
 type LngLatBounds = { getWest(): number; getEast(): number; getNorth(): number; getSouth(): number }

@@ -6,7 +6,7 @@ import { DATASETS } from './datasets.ts'
 
 /** Prepared road traffic: effective vehicles/day per class plus the builder's estimated bitmask
  *  (light 1, medium 2, heavy 4, moto 8; bit set = estimate or prior, clear = observed count). */
-export interface RoadTrafficCounts {
+interface RoadTrafficCounts {
   aadt_light: number
   aadt_medium: number
   aadt_heavy: number
@@ -16,7 +16,7 @@ export interface RoadTrafficCounts {
 
 /** One train category at a railway: trains per day, evening and night, and what they rest on
  *  (0 unknown, 1 known count, 2 estimated). */
-export interface RailCategoryTraffic {
+interface RailCategoryTraffic {
   periods: [number, number, number]
   status: number
 }
