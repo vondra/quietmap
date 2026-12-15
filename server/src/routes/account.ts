@@ -54,11 +54,17 @@ const sessionCookie = (value: string, maxAgeMs: number) =>
 const body = (request: FastifyRequest) =>
   (typeof request.body === 'object' && request.body !== null ? request.body : {}) as Record<string, unknown>
 
+/** Answers `status` with `error`, for a check that then gives null: the request is answered. */
+export function answered(reply: FastifyReply, status: number, error: string): null {
+  void reply.status(status).send({ error })
+  return null
+}
+
 /** The accounts, once configured and, for a change, asked from the map's own pages; null after
  *  answering. */
 export function checked(accounts: Accounts | null, request: FastifyRequest, reply: FastifyReply, needs: { change?: boolean }): Accounts | null {
-  if (!accounts) return void reply.status(503).send({ error: 'Sign-in is not available here' }), null
-  if (needs.change && request.headers.origin !== accounts.origin) return void reply.status(403).send({ error: 'Not from the map' }), null
+  if (!accounts) return answered(reply, 503, 'Sign-in is not available here')
+  if (needs.change && request.headers.origin !== accounts.origin) return answered(reply, 403, 'Not from the map')
   reply.header('Cache-Control', 'no-store')
   return accounts
 }
@@ -70,10 +76,10 @@ export function signedIn(accounts: Accounts | null, request: FastifyRequest, rep
   if (!ready) return null
   const session = cookie(request.headers.cookie, COOKIE)
   const user = session ? ready.store.sessionUser(session, Date.now()) : null
-  if (!user) return void reply.status(401).send({ error: 'Not signed in' }), null
+  if (!user) return answered(reply, 401, 'Not signed in')
   if (user.renewed) reply.header('Set-Cookie', sessionCookie(session!, SESSION_MS))
   if (needs.change && request.headers[ACCOUNT_HEADER] !== user.email) {
-    return void reply.status(409).send({ error: 'Signed in as another account' }), null
+    return answered(reply, 409, 'Signed in as another account')
   }
   return [ready, user]
 }

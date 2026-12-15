@@ -30,7 +30,7 @@ import type { AnonymousRefusal, KeptFile, UploadInParts, UploadStands } from '..
 import { DAY_MS, HOUR_MS } from '../time.ts'
 import { MEDIA_KINDS, WAV_HEADER_BYTES, keptOf, soundOf, type MediaKind } from '../media/check.ts'
 import { wavFileOfFlac } from '../media/flac.ts'
-import { checked, signedIn, type Accounts } from './account.ts'
+import { answered, checked, signedIn, type Accounts } from './account.ts'
 
 /** An item's id: 128 random bits in hex. */
 const ID = /^[0-9a-f]{32}$/
@@ -123,20 +123,20 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
     const type = request.headers['content-type'] ?? ''
     // A body coded on its way would be read to another length than its headers were judged by.
     if (!(type in BODY_BYTES_MAX) || (owner.device !== null && type === MEDIA_KINDS.photo.mime) || request.headers['content-encoding'] !== undefined) {
-      return void reply.status(415).send({ error: owner.device === null ? 'An upload is a recording or a photo' : 'A take without an account is a recording' }), null
+      return answered(reply, 415, owner.device === null ? 'An upload is a recording or a photo' : 'A take without an account is a recording')
     }
-    if (!ID.test(request.params.id)) return void reply.status(400).send({ error: 'The id must be 32 hex digits' }), null
+    if (!ID.test(request.params.id)) return answered(reply, 400, 'The id must be 32 hex digits')
     const [offset, bodyBytes, said, samples] = ['upload-offset', 'upload-length', 'content-length', SAMPLES_HEADER]
       .map(name => /^\d{1,9}$/.test(String(request.headers[name])) ? Number(request.headers[name]) : NaN)
     // The empty part may come without a length, as any request without a body.
     const partBytes = request.headers['content-length'] === undefined && request.headers['transfer-encoding'] === undefined ? 0 : said
     if (!(bodyBytes >= 1 && offset + partBytes <= bodyBytes)) {
-      return void reply.status(400).send({ error: 'A part says where it begins, its length and its upload\'s, within which it lies' }), null
+      return answered(reply, 400, 'A part says where it begins, its length and its upload\'s, within which it lies')
     }
-    if (bodyBytes > BODY_BYTES_MAX[type]) return void reply.status(413).send({ error: 'Too large to keep' }), null
+    if (bodyBytes > BODY_BYTES_MAX[type]) return answered(reply, 413, 'Too large to keep')
     // A FLAC is no longer than its samples verbatim, so the room held for its WAV covers its body too.
     if (type === FLAC_MIME && !(samples >= 1 && samples <= RECORDING_SAMPLES_MAX && bodyBytes <= flacBytesMax(samples))) {
-      return void reply.status(400).send({ error: `${SAMPLES_HEADER} must be the FLAC's samples, at most ${RECORDING_SAMPLES_MAX}, and its bytes no more than theirs` }), null
+      return answered(reply, 400, `${SAMPLES_HEADER} must be the FLAC's samples, at most ${RECORDING_SAMPLES_MAX}, and its bytes no more than theirs`)
     }
     return { id: request.params.id, ...owner, bodyBytes, keptBytes: type === FLAC_MIME ? WAV_HEADER_BYTES + samples * 2 : bodyBytes, type, offset, partBytes }
   }
@@ -150,10 +150,13 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
    *  come, as it begins an upload free to begin, which has its room, with no bytes, so that none are read
    *  before the upload is admitted, or goes on where the upload stands; else the answer is sent. */
   const partComes = (request: FastifyRequest, reply: FastifyReply, part: Part, about: ReturnType<typeof parseAbout>) => {
-    if (typeof about === 'string') return void reply.status(400).send({ error: about }), false
+    if (typeof about === 'string') return answered(reply, 400, about)
     const now = Date.now()
     const stands = accounts!.store.media.uploadStands(part, now)
-    if (stands === null ? part.offset + part.partBytes > 0 : stands !== part.offset) return void sendStands(reply, stands ?? 0, now), false
+    if (stands === null ? part.offset + part.partBytes > 0 : stands !== part.offset) {
+      void sendStands(reply, stands ?? 0, now)
+      return null
+    }
     parts.set(request, { part, about, continues: stands !== null })
     return true
   }
@@ -240,22 +243,22 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
   const deviceOf = (request: FastifyRequest, reply: FastifyReply) => {
     const device = request.headers[DEVICE_HEADER]
     if (typeof device === 'string' && ID.test(device)) return device
-    return void reply.status(400).send({ error: `${DEVICE_HEADER} must be 32 hex digits` }), null
+    return answered(reply, 400, `${DEVICE_HEADER} must be 32 hex digits`)
   }
   /** A take without an account's headers, all checked before its body is read: its device, point, time
    *  and length, else null with the answer sent. */
   const anonymousHeaders = (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
     if (!checked(accounts, request, reply, { change: true })) return null
     if (request.headers['content-type'] !== MEDIA_KINDS.sound.mime || request.headers['content-encoding'] !== undefined) {
-      return void reply.status(415).send({ error: 'A take without an account is a recording' }), null
+      return answered(reply, 415, 'A take without an account is a recording')
     }
-    if (!ID.test(request.params.id)) return void reply.status(400).send({ error: 'The id must be 32 hex digits' }), null
+    if (!ID.test(request.params.id)) return answered(reply, 400, 'The id must be 32 hex digits')
     const device = deviceOf(request, reply)
     if (!device) return null
     const about = parseAbout(request.headers[ABOUT_HEADER], Date.now(), true)
-    if (typeof about === 'string') return void reply.status(400).send({ error: about }), null
+    if (typeof about === 'string') return answered(reply, 400, about)
     const bytes = Number(request.headers['content-length'])
-    if (!Number.isInteger(bytes) || bytes <= 0) return void reply.status(411).send({ error: 'A take without an account says its length' }), null
+    if (!Number.isInteger(bytes) || bytes <= 0) return answered(reply, 411, 'A take without an account says its length')
     return { device, about, bytes }
   }
   // The takes without an account being read now: a body is read only once one is admitted, within the
@@ -270,7 +273,7 @@ export async function mediaRoutes(app: FastifyInstance, { accounts }: { accounts
   const mayBeRead = (request: FastifyRequest, reply: FastifyReply) => {
     if (anonymousInFlight >= ANONYMOUS_IN_FLIGHT_MAX) {
       reply.header('Retry-After', String(ANONYMOUS_BUSY_RETRY_S))
-      return void reply.status(503).send({ error: 'The map is taking other recordings now. Yours goes again in a moment.' }), false
+      return answered(reply, 503, 'The map is taking other recordings now. Yours goes again in a moment.')
     }
     anonymousInFlight++
     admitted.add(request)
