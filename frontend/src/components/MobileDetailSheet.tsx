@@ -1,5 +1,5 @@
 // The phone popup's bottom sheet, with a drag handle, a collapsed peek and the streamed answer.
-import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useViewScroll } from '../hooks/useViewScroll'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import type { Metric } from '../lib/hm3-decoder'
@@ -9,7 +9,7 @@ import StayHeader from './StayHeader'
 import type { PopupUpdate, SegmentFan } from '../types/noise'
 import type { Stay } from '../lib/stays'
 import type { DetailPosition } from '../lib/url-state'
-import { resolveSheetTouchEnd } from '../lib/sheet-drag'
+import { useSheetDrag } from '../hooks/useSheetDrag'
 import { sheetHeightRef } from '../lib/sheet-height'
 import { ICON_BUTTON } from './ui/button'
 
@@ -50,68 +50,16 @@ interface MobileDetailSheetProps {
 export default function MobileDetailSheet({ metric, expanded, onExpandedChange: setExpanded, data, position, error, onClose, onHighlight, calculationOpen, onCalculationToggle, onFan, stay, stayMessage }: MobileDetailSheetProps) {
   const desktop = useIsDesktop()
   const scrollRef = useViewScroll('detail', !desktop)
-  const [dismissing, setDismissing] = useState(false)
-  const [dragOffset, setDragOffset] = useState(0)
-  const dragRef = useRef({ startY: 0, isDragging: false })
-  // Pending swipe-dismiss `setTimeout` handle — cancelled on a fresh
-  // click so a 300 ms swipe animation doesn't clear the user's new
-  // selection.
-  const dismissTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // A fresh click opens the sheet expanded and resets a previous dismiss; the streamed updates of
-  // one point keep whatever the visitor made of the sheet since.
-  useEffect(() => {
-    if (position) {
-      setDismissing(false)
-      setDragOffset(0)
-      if (dismissTimeoutRef.current !== null) {
-        clearTimeout(dismissTimeoutRef.current)
-        dismissTimeoutRef.current = null
-      }
-    }
-  }, [position])
-
-  const onTouchStart = useCallback((e: React.TouchEvent) => {
-    dragRef.current = { startY: e.touches[0].clientY, isDragging: true }
-  }, [])
-
-  const onTouchMove = useCallback((e: React.TouchEvent) => {
-    if (!dragRef.current.isDragging) return
-    const deltaY = e.touches[0].clientY - dragRef.current.startY
-    if (deltaY > 0) setDragOffset(deltaY)
-  }, [])
-
-  const onTouchEnd = useCallback((e: React.TouchEvent) => {
-    if (!dragRef.current.isDragging) return
-    const { cancelClick, dismiss } = resolveSheetTouchEnd(e.changedTouches[0].clientY - dragRef.current.startY, e.currentTarget.parentElement!.offsetHeight)
-    dragRef.current.isDragging = false
-    if (cancelClick) {
-      e.preventDefault()
-      e.stopPropagation()
-    }
-    if (dismiss) {
-      setDismissing(true)
-      setDragOffset(0)
-      dismissTimeoutRef.current = setTimeout(() => {
-        dismissTimeoutRef.current = null
-        onClose()
-      }, 300)
-    } else {
-      setDragOffset(0)
-    }
-  }, [onClose])
+  const sheet = useSheetDrag(onClose)
+  // A fresh click opens the sheet in place, a swipe still sliding the last one away cancelled; the
+  // streamed updates of one point keep whatever the visitor made of the sheet since.
+  const { reset } = sheet
+  useEffect(() => { if (position) reset() }, [position, reset])
 
   // Require an active position for ANY render: a late update after Close must not reopen the
   // sheet with stale data.
   if (!position) return null
   const showSkeleton = !data
-
-  const transform = dismissing
-    ? 'translateY(100%)'
-    : dragOffset > 0
-      ? `translateY(${dragOffset}px)`
-      : undefined
-  const transition = dragRef.current.isDragging ? 'none' : 'transform 0.3s ease-out'
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-[2000] md:hidden">
@@ -119,7 +67,7 @@ export default function MobileDetailSheet({ metric, expanded, onExpandedChange: 
         ref={sheetHeightRef}
         data-testid="mobile-detail-sheet"
         className="relative bg-background rounded-t-xl shadow-2xl"
-        style={{ transform, transition }}
+        style={sheet.style}
       >
         {/* A finger closes the sheet by its handle (owner 2026-11-17: no X on a phone); a mouse in a narrow
             window cannot swipe it and sees the X, as does a keyboard's focus; a screen reader reads it. */}
@@ -128,9 +76,7 @@ export default function MobileDetailSheet({ metric, expanded, onExpandedChange: 
         </button>
         <div
           className="flex items-center justify-center cursor-grab"
-          onTouchStart={onTouchStart}
-          onTouchMove={onTouchMove}
-          onTouchEnd={onTouchEnd}
+          {...sheet.handle}
           onClick={() => setExpanded(!expanded)}
           style={{ height: SHEET_CHROME_PX, touchAction: 'none' }}
           role="button"
