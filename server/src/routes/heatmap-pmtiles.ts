@@ -62,12 +62,11 @@ export async function heatmapPmtilesRoutes(app: FastifyInstance, { tilesDir }: {
         if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
           return reply.code(404).send('no such archive')
         }
-        reply.header('Cache-Control', 'no-store')
-        app.log?.error?.(`heatmap-pmtiles read ${layer}.${build}/${z}/${x}/${y}: ${(e as Error).message}`)
-        return reply.code(500).send('archive read failed')
+        req.log.error({ err: e, tile: req.params }, 'heatmap tile read failed')
+        return reply.code(500).header('Cache-Control', 'no-store').send('archive read failed')
       }
-
-      return sendTile(reply, tile?.data && new Uint8Array(tile.data))
+      // The archive's bytes as they lie in its range read, uncopied.
+      return sendTile(reply, tile && Buffer.from(tile.data))
     },
   )
 }

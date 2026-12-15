@@ -50,12 +50,12 @@ export const TILE_ROUTE_OPTIONS = {
  *  assessed, never to silence. The body is a custom binary format (HM3) stored as a whole-file
  *  Brotli stream, declared so the browser decompresses natively; a miss carries no encoding (an
  *  empty stream is not valid Brotli). */
-export function sendTile(reply: FastifyReply, stream: Uint8Array | undefined, cacheControl = 'public, max-age=31536000, immutable'): FastifyReply {
+export function sendTile(reply: FastifyReply, stream: Buffer | undefined, cacheControl = 'public, max-age=31536000, immutable'): FastifyReply {
   reply.header('Cache-Control', cacheControl)
   if (stream === undefined) return reply.send(Buffer.alloc(0))
   reply.header('Content-Type', 'application/octet-stream')
   reply.header('Content-Encoding', 'br')
-  return reply.send(Buffer.from(stream))
+  return reply.send(stream)
 }
 
 export interface TileParams {
