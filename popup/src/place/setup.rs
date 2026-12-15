@@ -6,6 +6,7 @@ use crate::aircraft::horizons::{Horizons, TERRAIN_REACH_M};
 use crate::aircraft::reads_fine_boxes;
 use crate::answer::{Options, rings_needed};
 use crate::building::BuildingClick;
+use crate::building::is_own_home_plant;
 use crate::candidates::{
     Attributes, Candidate, GROUND_REACH_M, TileCandidates, collect, collect_for_box,
 };
@@ -299,15 +300,14 @@ pub(crate) fn collect_ring_candidates(
         for mut candidate in candidates {
             candidate.attribute.list = list;
             if let (Some(building), Some(parts)) = (&place.building, &own_parts) {
-                let src = &attributes[candidate.attribute];
-                if src.home_plant
-                    && src.footprint_id == building.footprint.id
-                    && obstacles.footprint_owns_point_among(
-                        parts,
-                        &building.footprint,
-                        candidate.ends_m[0],
-                    )
-                {
+                let source = &attributes[candidate.attribute];
+                if is_own_home_plant(
+                    parts,
+                    &building.footprint,
+                    source,
+                    candidate.ends_m[0],
+                    obstacles,
+                ) {
                     continue;
                 }
             }

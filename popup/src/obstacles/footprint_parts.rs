@@ -89,14 +89,8 @@ impl Scene<'_> {
                 .any(|hole| self.ring_contains(hole, point))
     }
 
-    /// Whether a same-id source at `point` (click metres) belongs to `footprint` among the
-    /// currently loaded exteriors of `footprint.id`.
-    pub fn footprint_owns_point(&self, footprint: &Footprint, point: [f64; 2]) -> bool {
-        let parts = self.building_parts(footprint.id).into_vec();
-        self.footprint_owns_point_among(&parts, footprint, point)
-    }
-
-    /// Same as [`Scene::footprint_owns_point`] with pre-collected `parts` of `footprint.id`:
+    /// Whether a same-id source at `point` (click metres) belongs to `footprint` among `parts`, the
+    /// loaded exteriors of `footprint.id`:
     /// - A single-part record always owns its id's source (including concave or courtyard centroids).
     /// - Among multiple exteriors: first the smallest exterior whose solid area contains `point`;
     ///   else the smallest exterior whose outer ring encloses `point` (a courtyard hole); else the
