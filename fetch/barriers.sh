@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# The noise screens of one national topographic database for the obstacles (a manifest `barriers` input), one per line: `source height_m lat lon lat lon ...`
-# (tab-separated; height 0 when the database gives none). Needs curl, unzip and GDAL's ogr2ogr;
-# the downloads stay in OUT_DIR, and one already there is not fetched again.
+# The screens of one database for the obstacles (a manifest `barriers` input), one per line: `source height_m lat lon lat lon ...`
+# (tab-separated; height 0 when the database gives none): a national topographic database's noise
+# screens, or OpenStreetMap's free-standing walls. Needs curl, unzip and GDAL's ogr2ogr, for osm
+# osmium-tool and Python 3; the downloads stay in OUT_DIR, and one already there is not fetched again.
 #
 #   barriers.sh bdot10k|bdtopo OUT_DIR
+#   barriers.sh osm OUT_DIR PLANET.osm.pbf
 #
 # bdot10k: Poland's BDOT10k (GUGiK; "dostępna bezpłatnie i możliwa do dowolnego wykorzystania"):
 # every county's package (about 17 GB), found by trying each TERYT code, and of it the lines of
@@ -14,6 +16,9 @@
 # `BDTOPO_V3:construction_lineaire` of nature "Mur anti-bruit" that are in service, a thousand a
 # page. The class has no height attribute; a vertex's altitude is dropped (the wall's top to
 # 1.5 m, absent on 508 of the 1,817 walls). OpenStreetMap maps 96 of their 530 km (2 December 2026).
+#
+# osm: the planet's garden, cemetery, field and city walls (`osm_walls.py`; ODbL), which the OSM
+# classifier leaves out as it reads only noise barriers.
 set -euo pipefail
 database=$1 out=$2
 
@@ -72,12 +77,23 @@ bdtopo() {
     done
 }
 
+osm() {
+    osmium tags-filter "$planet" w/barrier=wall,city_wall -o "$out/osm/walls.osm.pbf" --overwrite
+    osmium export "$out/osm/walls.osm.pbf" -f geojsonseq -u type_id -o "$out/osm/walls.geojsonseq" --overwrite
+    python3 "$(dirname "$0")/osm_walls.py" "$out/osm/walls.geojsonseq"
+}
+
 case $database in
     bdot10k) minimum=5000 ;;
     bdtopo) minimum=1500 ;;
-    *) echo "usage: barriers.sh bdot10k|bdtopo OUT_DIR" >&2; exit 2 ;;
+    osm) minimum=1000000 planet=$3 ;;
+    *) echo "usage: barriers.sh bdot10k|bdtopo OUT_DIR, barriers.sh osm OUT_DIR PLANET" >&2; exit 2 ;;
 esac
 mkdir -p "$out/$database"
-"$database" | screens "$database" > "$out/barriers.txt.part"
+if [ "$database" = osm ]; then
+    osm > "$out/barriers.txt.part"
+else
+    "$database" | screens "$database" > "$out/barriers.txt.part"
+fi
 test "$(wc -l < "$out/barriers.txt.part")" -gt "$minimum"
 mv "$out/barriers.txt.part" "$out/barriers.txt"

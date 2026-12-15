@@ -93,7 +93,7 @@ impl YearInputs {
         }
     }
 
-    /// An explicitly unavailable national wall supplement leaves the mapped structures intact.
+    /// Wall inputs declared unavailable leave the mapped structures intact.
     pub fn barrier_paths(&self) -> Result<&[PathBuf], String> {
         if self.paths.contains_key(&Kind::Barriers) {
             self.paths(Kind::Barriers)
@@ -105,7 +105,7 @@ impl YearInputs {
         {
             Ok(&[])
         } else {
-            Err("declare the national wall supplement or its absence".into())
+            Err("declare the wall inputs or their absence".into())
         }
     }
 

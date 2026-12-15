@@ -1,7 +1,7 @@
-//! Noise screens that OpenStreetMap lacks, from national topographic databases
-//! (`fetch/barriers.sh`), by the z9 square of their first point: walls for the obstacles beside
-//! dev4's, each but those whose middle lies within [`DUPLICATE_M`] of a wall already read (the
-//! same screen mapped in OpenStreetMap).
+//! Screens beside the structures' walls (`fetch/barriers.sh`): national topographic databases'
+//! noise screens and OpenStreetMap's free-standing walls, which its classifier leaves out, by the z9
+//! square of their first point: walls for the obstacles beside dev4's, each but those whose middle
+//! lies within [`DUPLICATE_M`] of a wall already read (the same screen mapped in OpenStreetMap).
 
 use crate::dev4::{Square, degrees_to_z30};
 use crate::screening::{RowGeometry, ScreeningOutline, row_outlines};
