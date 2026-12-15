@@ -146,6 +146,10 @@ pub(crate) fn read_outer_ring(
         kinds.extend([Kind::Aircraft, Kind::AircraftFar, Kind::AircraftRolls]);
     }
     let fine = |tile: TileId| reads_fine_boxes(&place.frame, tile);
+    // A metre for a source's, a box centroid's or a roll start's rounding to tile steps. The
+    // builder cuts every flight segment at the z12 tile edges before it cuts it into box pieces
+    // (build/src/boxes/place.rs `cut_into_pieces`), so a box's centroid, its pieces' weighted
+    // middle, lies in its own tile: a tile further away than the reach holds none in it.
     let files = RingFiles::read(release, tiles, kinds, |tile, kind| match kind {
         Kind::Sources => place.tile_gap_m(tile) <= GROUND_REACH_M + 1.0,
         Kind::Aircraft => fine(tile),

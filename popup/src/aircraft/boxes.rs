@@ -231,25 +231,12 @@ fn own_impedance_gain(record: &AircraftBox, impedance_gain: f64) -> f64 {
     }
 }
 
-/// Each average piece of the tile's boxes within the aircraft reach of the receiver, before its
-/// horizons are asked (the map's sums by direction, `paint/src/flight_directions.rs`), with its
+/// Each average piece of the tile's boxes within the aircraft reach of each receiver of a batch
+/// (`receivers.len() <= 16`, bit `i` of `active_mask` set when receiver `i` hears `tile`), before
+/// its horizons are asked (the map's sums by direction, `paint/src/flight_directions.rs`), with its
 /// energy per period and the share of each period it is in progress as [`tile_flight_passes`]
 /// takes a box's with `weight` at its horizontal distance, a half of its box's where the box is
-/// read as two pieces.
-pub fn tile_flight_pieces(
-    aircraft: &Aircraft<'_>,
-    tile: TileId,
-    frame: &LocalFrame,
-    receiver: AircraftReceiver,
-    weight: &dyn Fn(f64) -> f64,
-    visit: &mut dyn FnMut(PieceAtReceiver, [f64; PERIODS]),
-) {
-    let mut one = |_, p, ps| visit(p, ps);
-    tile_flight_pieces_many(aircraft, tile, frame, &[receiver], 1, weight, &mut one);
-}
-
-/// As [`tile_flight_pieces`], evaluated across a batch (`receivers.len() <= 16`, bit `i` of
-/// `active_mask` set when receiver `i` hears `tile`) so each box decodes once in exact box order.
+/// read as two pieces. Each box decodes once, in box order.
 pub fn tile_flight_pieces_many(
     aircraft: &Aircraft<'_>,
     tile: TileId,

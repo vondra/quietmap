@@ -33,21 +33,6 @@ pub fn reads_fine_boxes(frame: &LocalFrame, tile: TileId) -> bool {
     frame.tile_gap_m(tile, [0.0, 0.0]) <= FINE_BOXES_WITHIN_M
 }
 
-/// Whether `tile` can hold the start of a roll within the rolls' reach of a receiver at `position`
-/// (click metres), a metre for the start's rounding to tile steps.
-pub fn holds_rolls_in_reach(frame: &LocalFrame, tile: TileId, position: [f64; 2]) -> bool {
-    frame.tile_gap_m(tile, position) <= rolls::ROLL_REACH_M + 1.0
-}
-
-/// Whether `tile` can hold a box within the aircraft reach of a receiver at `position` (click
-/// metres). The builder cuts every flight segment at the z12 tile edges before it cuts it into
-/// box pieces (build/src/boxes/place.rs `cut_into_pieces`), so a box's centroid, its pieces'
-/// weighted middle, lies in its own tile: a tile further away than the reach holds none in it
-/// (a metre for the centroid's rounding to tile steps).
-pub fn holds_boxes_in_reach(frame: &LocalFrame, tile: TileId, position: [f64; 2]) -> bool {
-    frame.tile_gap_m(tile, position) <= boxes::AIRCRAFT_REACH_M + 1.0
-}
-
 /// The classes of the flights' passes: [`PASS_CLASS_DB`] wide from [`PASS_LOWEST_DB`] (dB). The
 /// real flights of 34 days of the year past 14 places, each moment a class of its own level, read
 /// their time series' loudness within 4 % in classes of 1 and of 3 dB, 4 to 8 % louder in classes
@@ -284,20 +269,17 @@ mod tests {
     use super::*;
     use tiles::geo::Mercator;
 
-    /// Around Prague a z12 tile is 6.28 km wide; from the centre of the click's tile the third tile
-    /// east begins 15.7 km away, within the 16 km reach, the fifth 28.3 km away: no box of it can
-    /// be heard, unless the receiver stands 13 km nearer it (the rule follows the receiver).
+    /// Around Prague a z12 tile is 6.28 km wide: from the centre of the click's tile the second
+    /// tile east begins 9.4 km away, beyond the 3 km of the fine boxes.
     #[test]
-    fn a_tile_beyond_the_reach_holds_no_box_in_reach() {
+    fn a_tile_beyond_three_kilometres_reads_its_far_boxes() {
         let centre = TileId::containing(Mercator::from_degrees(50.08, 14.42));
         let frame = LocalFrame::at(centre.centre());
         let east = |tiles: u32| TileId {
             x: centre.x + tiles,
             ..centre
         };
-        assert!(holds_boxes_in_reach(&frame, east(3), [0.0, 0.0]));
-        assert!(!holds_boxes_in_reach(&frame, east(5), [0.0, 0.0]));
-        assert!(holds_boxes_in_reach(&frame, east(5), [13_000.0, 0.0]));
+        assert!(reads_fine_boxes(&frame, east(0)));
         assert!(!reads_fine_boxes(&frame, east(2)));
     }
 }
