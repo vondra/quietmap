@@ -181,3 +181,69 @@ fn the_datum_follows_the_geometric_altitude_on_the_runway() {
     late[2].geometric_altitude_ft = (terrain_m + 5.0) / M_PER_FT + 100.0;
     assert_eq!(datum(&late, &geoid), Ok(GeometricDatum::MeanSeaLevel));
 }
+
+/// The regional offset of three other aircraft at `offset_m`, each sampled at `timestamps` and
+/// `barometric_ft`.
+fn neighbours_at(offset_m: f32, timestamps: &[f64], barometric_ft: f32) -> RegionalOffsets {
+    let geoid = Geoid::uniform(UNDULATION_M);
+    let geometric_ft = barometric_ft + (offset_m + UNDULATION_M as f32) / M_PER_FT;
+    let others: Vec<Vec<TracePoint>> = (0..3)
+        .map(|_| {
+            timestamps
+                .iter()
+                .map(|&t| point(t, barometric_ft, geometric_ft))
+                .collect()
+        })
+        .collect();
+    let traces: Vec<(&[TracePoint], GeometricDatum)> = others
+        .iter()
+        .map(|t| (t.as_slice(), GeometricDatum::Ellipsoid))
+        .collect();
+    RegionalOffsets::build(&traces, &geoid)
+}
+
+/// A wide-body's spoofed GNSS altitude at cruise, 600 m under the aircraft around it, lies within
+/// the absolute bound but is no weather: the flight takes its neighbours' offset.
+#[test]
+fn an_offset_far_from_the_neighbours_is_not_plausible() {
+    let cruise_ft = 36_000.0;
+    let timestamps: Vec<f64> = (0..20).map(|i| f64::from(i) * 5.0).collect();
+    let spoofed_ft = cruise_ft + (-600.0 + UNDULATION_M as f32) / M_PER_FT;
+    let points: Vec<_> = timestamps
+        .iter()
+        .map(|&t| point(t, cruise_ft, spoofed_ft))
+        .collect();
+    let regional = neighbours_at(20.0, &timestamps, cruise_ft);
+    let (altitudes, source) = corrected(&points, &regional);
+    assert_eq!(source, AltitudeSource::Regional);
+    let expected = cruise_ft * M_PER_FT + 20.0;
+    assert!(
+        altitudes.iter().all(|a| (a - expected).abs() < 0.01),
+        "{altitudes:?}"
+    );
+}
+
+/// An offset measured at cruise is not carried down a descent of half an hour without geometric
+/// altitude: the approach takes its neighbours' offset there, or none where there is none; within
+/// the reach of a plausible sample the flight's own offset still holds.
+#[test]
+fn an_own_offset_does_not_reach_across_a_long_gap() {
+    let cruise = [
+        point(0.0, 36_000.0, 36_000.0 + 300.0 / M_PER_FT),
+        point(5.0, 36_000.0, 36_000.0 + 300.0 / M_PER_FT),
+    ];
+    let soon = point(10.0 + OWN_OFFSET_REACH_S / 2.0, 35_000.0, f32::NAN);
+    let approach_times = [1_800.0, 1_810.0];
+    let approach = approach_times.map(|t| point(t, 2_000.0, f32::NAN));
+    let points = [cruise[0], cruise[1], soon, approach[0], approach[1]];
+    let own = 300.0 - UNDULATION_M as f32;
+    let (altitudes, source) = corrected(&points, &neighbours_at(15.0, &approach_times, 2_000.0));
+    assert_eq!(source, AltitudeSource::Geometric);
+    assert!((altitudes[2] - (35_000.0 * M_PER_FT + own)).abs() < 0.01);
+    assert!(
+        (altitudes[4] - (2_000.0 * M_PER_FT + 15.0)).abs() < 0.01,
+        "{altitudes:?}"
+    );
+    let (altitudes, _) = corrected(&points, &no_regional());
+    assert_eq!(altitudes[4], 2_000.0 * M_PER_FT);
+}

@@ -4,11 +4,13 @@
 //! p95 +17.8 m on the runway, the aircraft being a few metres up), the rest report mean sea level.
 //! The rule per sample: barometric altitude plus an offset, the offset being (1) the sample's own
 //! geometric minus geoid minus barometric where plausible (within 300 m + 6 % of the pressure
-//! altitude, and within 100 m of the running median of +-5 geometric samples); (2) between a flight's plausible offsets, linear in time (a 60 s gap
-//! errs p5 -16, p95 +15 m below 1,000 m); (3) for a flight without geometric altitude, the median
-//! offset of at least two other aircraft in the same 1 degree cell, UTC hour and 500 m pressure band
-//! (p5 -23, p95 +30 m below 1,000 m); (4) else none (barometric alone errs p5 -96, p95 +145 m
-//! below 10,000 ft). A surface report sits on the terrain.
+//! altitude, within 100 m of the regional offset of (3) where there is one, and within 100 m of the
+//! running median of +-5 such samples); (2) between a flight's plausible offsets, linear in time,
+//! and beyond its first and last the nearest, up to 2 minutes from a plausible offset (a 60 s gap
+//! errs p5 -16, p95 +15 m below 1,000 m); (3) elsewhere the median offset of at least two aircraft
+//! in the same 1 degree cell, UTC hour and 500 m pressure band (p5 -23, p95 +30 m below 1,000 m);
+//! (4) else none (barometric alone errs p5 -96, p95 +145 m below 10,000 ft). A surface report sits
+//! on the terrain.
 
 use super::dem::{LastSquare, TerrainHeights};
 use super::filters::point_is_sane;
@@ -19,8 +21,19 @@ use std::collections::HashMap;
 
 pub const M_PER_FT: f32 = 0.3048;
 /// A geometric sample further than this from the running median offset of its neighbours is a
-/// bad velocity-message delta (0.05 % of samples).
+/// bad velocity-message delta (0.05 % of samples). Further than this from the regional offset of
+/// the other aircraft around it, it is no weather either: on four days the samples per metre of
+/// that distance fall 2,000-fold from 0 to 100 m (p99 51-53 m in every pressure band) and then lie
+/// nearly flat out to 300 m, where spoofed and jammed GNSS altitudes are (a wide-body's 449 m
+/// under its neighbours' at 11.6 km over Bohemia, held 77 minutes down to 15 m over Kew).
 const PLAUSIBLE_OFFSET_DEVIATION_M: f32 = 100.0;
+/// A flight's own offset reaches this far in time from its nearest plausible sample. Hidden from
+/// 9 M plausible samples below 3,000 m on four days, the linear interpolation across a gap errs
+/// p95 30 m at 2 minutes from the nearest sample left and 38 m at 2.5, the regional offset of the
+/// other aircraft 31 m, none 147 m: the offset changes with the pressure altitude (a median 300 m
+/// of climb or descent in 2 minutes). Beyond a flight's last sample the held offset errs more (p95
+/// 53 m at 2 minutes).
+const OWN_OFFSET_REACH_S: f64 = 120.0;
 /// True minus pressure altitude beyond 300 m + 6 % of the pressure altitude is no weather: the
 /// measured p0.1-p99.9 are -200..+158 m below 500 m, -316..+302 m at 2-4 km, -597..+696 m at
 /// 7-10 km; beyond lie clusters at +-760 and -960 m (a saturated GNSS-minus-baro field) and zeros.
@@ -228,7 +241,13 @@ pub fn samples(
 ) -> (Vec<Sample>, AltitudeSource) {
     let own: Vec<Option<f32>> = points
         .iter()
-        .map(|p| own_offset_m(p, datum, geoid))
+        .map(|point| {
+            let offset = own_offset_m(point, datum, geoid)?;
+            regional
+                .offset_m(point, point.altitude_ft * M_PER_FT)
+                .is_none_or(|regional| (offset - regional).abs() <= PLAUSIBLE_OFFSET_DEVIATION_M)
+                .then_some(offset)
+        })
         .collect();
     let with_geometric: Vec<usize> = (0..points.len()).filter(|&i| own[i].is_some()).collect();
     let mut plausible: Vec<(f64, f32)> = Vec::with_capacity(with_geometric.len());
@@ -243,7 +262,7 @@ pub fn samples(
             plausible.push((points[index].timestamp, offset));
         }
     }
-    let (mut regional_hits, mut airborne) = (0usize, 0usize);
+    let (mut own_hits, mut regional_hits, mut airborne) = (0usize, 0usize, 0usize);
     let samples = points
         .iter()
         .zip(terrain_m)
@@ -258,12 +277,13 @@ pub fn samples(
             };
             airborne += 1;
             let barometric = barometric_ft * M_PER_FT;
-            let offset = if plausible.is_empty() {
+            let offset = if let Some(own) = own_offset_at(&plausible, point.timestamp) {
+                own_hits += 1;
+                own
+            } else {
                 let regional = regional.offset_m(point, barometric);
                 regional_hits += usize::from(regional.is_some());
                 regional.unwrap_or(0.0)
-            } else {
-                interpolated_offset(&plausible, point.timestamp)
             };
             let altitude = barometric + offset;
             Sample {
@@ -274,7 +294,7 @@ pub fn samples(
             }
         })
         .collect();
-    let source = if !plausible.is_empty() {
+    let source = if own_hits > 0 {
         AltitudeSource::Geometric
     } else if airborne > 0 && 2 * regional_hits >= airborne {
         AltitudeSource::Regional
@@ -284,19 +304,24 @@ pub fn samples(
     (samples, source)
 }
 
-/// The offset at `timestamp`: exact at a plausible sample, linear in time between two, the nearest
-/// beyond the ends. `plausible` is in time order and not empty.
-fn interpolated_offset(plausible: &[(f64, f32)], timestamp: f64) -> f32 {
+/// The flight's own offset at `timestamp`: exact at a plausible sample, linear in time between
+/// two, the nearest beyond the ends; none further than [`OWN_OFFSET_REACH_S`] from every plausible
+/// sample. `plausible` is in time order.
+fn own_offset_at(plausible: &[(f64, f32)], timestamp: f64) -> Option<f32> {
     let after = plausible.partition_point(|&(t, _)| t < timestamp);
-    match (
+    let (before, next) = (
         after.checked_sub(1).map(|i| plausible[i]),
-        plausible.get(after),
-    ) {
-        (_, Some(&(t, offset))) if t == timestamp => offset,
-        (Some((t0, a)), Some(&(t1, b))) => a + (b - a) * ((timestamp - t0) / (t1 - t0)) as f32,
-        (Some((_, a)), None) => a,
-        (None, Some(&(_, b))) => b,
-        (None, None) => 0.0,
+        plausible.get(after).copied(),
+    );
+    let near = |sample: Option<(f64, f32)>| {
+        sample.is_some_and(|(t, _)| (t - timestamp).abs() <= OWN_OFFSET_REACH_S)
+    };
+    match (before, next) {
+        _ if !near(before) && !near(next) => None,
+        (_, Some((t, offset))) if t == timestamp => Some(offset),
+        (Some((t0, a)), Some((t1, b))) => Some(a + (b - a) * ((timestamp - t0) / (t1 - t0)) as f32),
+        (Some((_, offset)), None) | (None, Some((_, offset))) => Some(offset),
+        (None, None) => None,
     }
 }
 
