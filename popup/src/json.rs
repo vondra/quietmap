@@ -1,8 +1,13 @@
 //! One streamed click update as JSON: levels, precise shares, source records and read statistics.
 
+mod pieces;
+mod rows;
+
 use crate::building::{ExposedFacade, Facade};
 use crate::update::Update;
 use physics::bands::{PERIODS, lden_energy};
+use pieces::{arrival_json, piece_json};
+use rows::row_json;
 use serde_json::{Map, Value, json};
 use tiles::geo::LocalFrame;
 use tiles::sources::Layer;
@@ -25,24 +30,6 @@ fn periods(object: &mut Map<String, Value>, energies: &[f64; PERIODS]) {
         object.insert((*name).into(), level(*value));
     }
     object.insert("lden".into(), lden(energies));
-}
-
-/// The contributor's label: its name, else its reference or address, else its class or type.
-fn label(display: &Value) -> String {
-    [
-        "name",
-        "ref",
-        "address",
-        "road_class",
-        "rail_type",
-        "building_type",
-        "source_type",
-    ]
-    .iter()
-    .filter_map(|key| display.get(*key).and_then(Value::as_str))
-    .find(|text| !text.is_empty())
-    .unwrap_or("")
-    .to_string()
 }
 
 /// The aircraft layer's kinds as their shares of its Lden energy (to 0.1 %, so the largest stays
@@ -118,28 +105,6 @@ fn path_account(
     })
 }
 
-/// One shot of a range as it is heard at the click, per octave band (dB, the unweighted sound
-/// exposure level, the mean of the range's firing points): the energy the range delivers in a day
-/// over its shots a day. `None` for a source that is no range, and for a range nothing of which
-/// was heard band by band.
-fn shot_bands_db(display: &Value, contributor: &crate::update::Contributor) -> Option<Value> {
-    display.get("weapons")?.as_str()?;
-    let shots_per_day: f64 = (display.get("events_per_day")?.as_array()?.iter())
-        .filter_map(Value::as_f64)
-        .sum();
-    let heard = contributor.band_hours.iter().any(|&hours| hours > 0.0);
-    (shots_per_day > 0.0 && heard).then(|| {
-        let level = |band: usize| {
-            let exposure = contributor.band_hours[band] * 3_600.0 / shots_per_day;
-            let unweighted = 10.0 * exposure.log10() - physics::bands::A_WEIGHTING_DB[band];
-            (exposure > 0.0).then(|| (unweighted * 10.0).round() / 10.0)
-        };
-        json!(std::array::from_fn::<_, { physics::bands::BANDS }, _>(
-            level
-        ))
-    })
-}
-
 /// What flies over the receiver: per band (maximum level at or above) the flights a day and at
 /// night, their mean height above the ground there and type (none without flights); the
 /// helicopters a day above the lowest band.
@@ -159,13 +124,24 @@ fn aircraft_events(cell: &tiles::aircraft_events::EventCell) -> Value {
     })
 }
 
-/// A receiver's [lat, lon] to 1e-7 degrees, a centimetre: it stands 0.1 m in front of its wall.
-const RECEIVER_PER_DEGREE: f64 = 1e7;
-/// An outline's to 1e-6 degrees, a decimetre: its vertices lie on the obstacles' 0.2 to 0.3 m step
-/// lattice, and a decimetre is less than a pixel at any zoom the map shows. The Louvre's 2,308
-/// vertices, the most of 5.65 million buildings in Paris, London, New York and Tel Aviv, then add
-/// 48 kB to an update.
-const OUTLINE_PER_DEGREE: f64 = 1e6;
+/// A number to a tenth (dB, m).
+fn tenth(value: f64) -> f64 {
+    (value * 10.0).round() / 10.0
+}
+
+/// A group's or a footprint's id as the list and the map name it: 16 hex digits.
+fn hex_id(key: u64) -> String {
+    format!("{key:016x}")
+}
+
+/// [lat, lon] to 1e-7 degrees, a centimetre: a façade receiver (it stands 0.1 m in front of its
+/// wall) and an opened row's piece's ends.
+const CENTIMETRE_PER_DEGREE: f64 = 1e7;
+/// [lat, lon] to 1e-6 degrees, a decimetre: what the map draws (outlines, lines, rays). An
+/// outline's vertices lie on the obstacles' 0.2 to 0.3 m step lattice, and a decimetre is less
+/// than a pixel at any zoom the map shows. The Louvre's 2,308 vertices, the most of 5.65 million
+/// buildings in Paris, London, New York and Tel Aviv, then add 48 kB to an update.
+const DECIMETRE_PER_DEGREE: f64 = 1e6;
 
 /// A point of the click's frame (metres) as [lat, lon], rounded to `1 / per_degree` degrees.
 fn lat_lon(frame: &LocalFrame, metres: [f64; 2], per_degree: f64) -> [f64; 2] {
@@ -177,7 +153,7 @@ fn lat_lon(frame: &LocalFrame, metres: [f64; 2], per_degree: f64) -> [f64; 2] {
 /// receiver's index among the building's exposed ones.
 fn facade_receiver(frame: &LocalFrame, facade: &Facade) -> Value {
     json!({
-        "receiver": lat_lon(frame, facade.position, RECEIVER_PER_DEGREE),
+        "receiver": lat_lon(frame, facade.position, CENTIMETRE_PER_DEGREE),
         "bearing_deg": facade.outward_bearing_deg.round(),
         "index": facade.index,
     })
@@ -237,203 +213,17 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         object.insert("candidates".into(), json!(layer.candidates));
         layers.push(Value::Object(object));
     }
-    let mut contributors = Vec::new();
-    for row in &update.rows {
-        let contributor = row.principal();
-        let parts_display = row
-            .parts
-            .iter()
-            .map(|part| (update.display_record)(part.display, part.layer))
-            .collect::<Result<Vec<Value>, String>>()?;
-        let mut display = parts_display[0].clone();
-        // An object is named by its first part that has a name (a bar's building may have none).
-        let named = |display: &Value| {
-            let name = display.get("name").and_then(Value::as_str);
-            name.filter(|name| !name.is_empty()).map(str::to_string)
-        };
-        if named(&display).is_none()
-            && let Some(name) = parts_display.iter().find_map(named)
-        {
-            display["name"] = json!(name);
-        }
-        let mut object = Map::new();
-        object.insert(
-            "id".into(),
-            json!(format!("{:016x}", contributor.group_key)),
-        );
-        object.insert("source_type".into(), json!(contributor.layer.name()));
-        object.insert("name".into(), json!(label(&display)));
-        object.insert(
-            "subtype".into(),
-            display
-                .get("road_class")
-                .or_else(|| display.get("subtype"))
-                .cloned()
-                .unwrap_or(Value::Null),
-        );
-        object.insert("distance_m".into(), json!(row.distance_m().round()));
-        let mut received = Map::new();
-        periods(&mut received, &row.energy());
-        object.insert(
-            "received_lden".into(),
-            received.get("lden").cloned().unwrap_or(Value::Null),
-        );
-        object.insert("received".into(), Value::Object(received));
-        if let Some(own) = row.nden_sone {
-            object.insert("nden_sone".into(), json!(sone(own)));
-        }
-        if let Some(part) = row.share {
-            object.insert("share".into(), json!(part));
-        }
-        if update.building.is_none() {
-            object.insert(
-                "path".into(),
-                path_account(&row.path(), &row.energy(), update.reflection_db),
-            );
-        }
-        if let Some(bands) = shot_bands_db(&display, contributor) {
-            object.insert("shot_bands_db".into(), bands);
-        }
-        if let Some(heard) = contributor.heard {
-            let rate = |value: f64| (value * 100.0).round() / 100.0;
-            object.insert(
-                "heard".into(),
-                json!({
-                    "per_hour": {"day": rate(heard.per_hour[0]), "evening": rate(heard.per_hour[1]),
-                        "night": rate(heard.per_hour[2])},
-                    "steady": heard.steady,
-                }),
-            );
-        }
-        object.insert("metadata".into(), display);
-        // An object of several sources: each part, the largest share first, with its display,
-        // what it delivers and its share.
-        if row.parts.len() > 1 {
-            let mut parts = Vec::new();
-            for (part, metadata) in row.parts.iter().zip(parts_display) {
-                let mut levels = Map::new();
-                periods(&mut levels, &part.energy);
-                parts.push(json!({
-                    "id": format!("{:016x}", part.group_key),
-                    "source_type": part.layer.name(),
-                    "metadata": metadata,
-                    "received": levels,
-                    // Its share of the row's loudness (of the click's, the row has its own).
-                    "share": part
-                        .share
-                        .zip(row.share.filter(|whole| *whole > 0.0))
-                        .map(|(part, whole)| part / whole),
-                }));
-            }
-            object.insert("parts".into(), Value::Array(parts));
-        }
-        // What the map draws of it as lines of [lat, lon], one point for a point source: all of it
-        // within the reach in the final update (what the shared budget leaves it, maybe nothing),
-        // its loudest pieces before.
-        let degrees = |metres: &[f64; 2]| {
-            let (lat, lon) = update.frame.to_mercator(*metres).to_degrees();
-            json!([(lat * 1e6).round() / 1e6, (lon * 1e6).round() / 1e6])
-        };
-        let geometry: Vec<Value> = if update.partial {
-            let mut pieces = contributor.pieces.clone();
-            crate::selection::loudest_pieces(&mut pieces);
-            pieces
-                .iter()
-                .map(|(ends, _)| {
-                    if ends[0] == ends[1] {
-                        json!([degrees(&ends[0])])
-                    } else {
-                        json!([degrees(&ends[0]), degrees(&ends[1])])
-                    }
-                })
-                .collect()
-        } else {
-            row.parts
-                .iter()
-                .flat_map(|part| part.lines.iter())
-                .map(|line| Value::Array(line.iter().map(degrees).collect()))
-                .collect()
-        };
-        object.insert("geometry".into(), Value::Array(geometry));
-        contributors.push(Value::Object(object));
-    }
+    let contributors = (update.rows.iter())
+        .map(|row| row_json(update, row))
+        .collect::<Result<Vec<Value>, String>>()?;
     let piece_reflection_db = update
         .arrival
         .as_ref()
         .and_then(|arrival| arrival.facade)
         .map_or(update.reflection_db, |facade| facade.reflection_db);
-    let mut pieces = Vec::new();
-    for piece in &update.pieces {
-        let ends: Vec<[f64; 2]> = piece
-            .candidate
-            .ends_m
-            .iter()
-            .take(if piece.candidate.line { 2 } else { 1 })
-            .map(|&end| {
-                let (lat, lon) = update.frame.to_mercator(end).to_degrees();
-                [(lat * 1e7).round() / 1e7, (lon * 1e7).round() / 1e7]
-            })
-            .collect();
-        let mut received = Map::new();
-        periods(&mut received, &piece.energy);
-        let mut emission = Map::new();
-        periods(&mut emission, &piece.emission);
-        let trace = piece.trace.as_ref().map(|trace| {
-            json!({
-                "receiver_altitude_m": (trace.receiver_altitude_m * 10.0).round() / 10.0,
-                "ray": trace.ray_m.map(|end| {
-                    let (lat, lon) = update.frame.to_mercator(end).to_degrees();
-                    [(lat * 1e6).round() / 1e6, (lon * 1e6).round() / 1e6]
-                }),
-            })
-        });
-        let candidate = &piece.candidate;
-        let metadata =
-            (update.display_record)(candidate.display, candidate.layer).unwrap_or(Value::Null);
-        pieces.push(json!({
-            "metadata": metadata,
-            "trace": trace,
-            "source_type": candidate.layer.name(),
-            "id": format!("{:016x}", candidate.group_key),
-            "ends": ends,
-            "distance_m": (candidate.distance_m * 10.0).round() / 10.0,
-            // Every ray the piece was summed over: [lat, lon] it leaves from, the in-plane angle
-            // it stands for (rad, 0 for a point), the Lden it delivers and its terms (dB: ground
-            // and screening calm and bent, screening alone calm and bent, air; slant m; tree
-            // crowns calm and bent, dB).
-            "rays": piece.rays.iter().map(|ray| {
-                let (lat, lon) = update.frame.to_mercator(ray.from_m).to_degrees();
-                let tenth = |value: f64| (value * 10.0).round() / 10.0;
-                let t = &ray.terms;
-                let terms = json!([
-                    tenth(t.boundary_db[0]), tenth(t.boundary_db[1]),
-                    tenth(t.without_ground_db[0]), tenth(t.without_ground_db[1]),
-                    tenth(t.air_db), t.slant_m.round(),
-                    tenth(t.foliage_db[0]), tenth(t.foliage_db[1]),
-                ]);
-                let mut listed = json!([(lat * 1e6).round() / 1e6, (lon * 1e6).round() / 1e6,
-                    (ray.angle_rad * 1e6).round() / 1e6, lden(&ray.energy), terms]);
-                // The asked piece's rays: the ground (distance from the source m, altitude m, G),
-                // the source's altitude and the walls (distance m, height m, a building's) under each.
-                if let Some(profile) = &ray.profile {
-                    let metres = |value: f64| (value * 10.0).round() / 10.0;
-                    listed.as_array_mut().expect("an array").push(json!({
-                        "ground": profile.ground.iter().map(|[distance, altitude, g]| {
-                            json!([metres(*distance), metres(*altitude), (g * 100.0).round() / 100.0])
-                        }).collect::<Vec<_>>(),
-                        "source_altitude_m": metres(profile.source_altitude_m),
-                        "walls": profile.walls.iter().map(|(distance, height, building)| {
-                            json!([metres(*distance), metres(*height), building])
-                        }).collect::<Vec<_>>(),
-                    }));
-                }
-                listed
-            }).collect::<Vec<_>>(),
-            "received": received,
-            "path": path_account(&piece.path, &piece.energy, piece_reflection_db),
-            "emission": emission,
-        }));
-    }
+    let pieces: Vec<Value> = (update.pieces.iter())
+        .map(|piece| piece_json(update, piece, piece_reflection_db))
+        .collect();
     let period_names = ["day", "evening", "night"];
     let flights: Vec<Value> = update
         .flights
@@ -445,8 +235,8 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
                 "type": flight.type_designator,
                 "start_unix": flight.start_unix,
                 "period": period_names.get(usize::from(flight.period)).copied().unwrap_or(""),
-                "sel_db": (flight.sel_db * 10.0).round() / 10.0,
-                "lmax_db": (flight.lmax_db * 10.0).round() / 10.0,
+                "sel_db": tenth(flight.sel_db),
+                "lmax_db": tenth(flight.lmax_db),
                 "closest_m": flight.closest_m.round(),
                 "altitude_m": flight.altitude_m.round(),
                 "track": flight.track.iter().map(|line| {
@@ -464,19 +254,19 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         "seq": sequence,
         "partial": update.partial,
         "center": [update.lat, update.lon],
-        "elevation_m": ((update.receiver_altitude_m - crate::answer::RECEIVER_HEIGHT_M) * 10.0).round() / 10.0,
+        "elevation_m": tenth(update.receiver_altitude_m - crate::answer::RECEIVER_HEIGHT_M),
         "building": update.building.map(|(click, footprint)| {
             // Its outline, as the map draws it: each ring closed, the exterior first.
             let outline: Vec<Vec<[f64; 2]>> = (footprint.rings.iter())
                 .map(|ring| {
                     (ring.points.iter())
-                        .map(|&point| lat_lon(&update.frame, point, OUTLINE_PER_DEGREE))
+                        .map(|&point| lat_lon(&update.frame, point, DECIMETRE_PER_DEGREE))
                         .collect()
                 })
                 .collect();
             let mut building = json!({
-                "id": format!("{:016x}", click.footprint_id),
-                "height_m": (click.height_m * 10.0).round() / 10.0,
+                "id": hex_id(click.footprint_id),
+                "height_m": tenth(click.height_m),
                 "facade_receivers": click.receivers,
                 "outline": outline,
             });
@@ -499,7 +289,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         "sources": layers,
         "percentiles": update.percentiles.map(|p| {
             let periods = |levels: [f64; PERIODS]| {
-                let round = |value: f64| value.is_finite().then(|| (value * 10.0).round() / 10.0);
+                let round = |value: f64| value.is_finite().then(|| tenth(value));
                 json!({"day": round(levels[0]), "evening": round(levels[1]), "night": round(levels[2])})
             };
             json!({"l5": periods(p.l5), "l10": periods(p.l10), "l50": periods(p.l50), "l90": periods(p.l90)})
@@ -536,27 +326,8 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
     if !pieces.is_empty() {
         line["pieces"] = Value::Array(pieces);
     }
-    // How the asked source's sound arrives in calm air: the share of its energy whose rays see the
-    // point, bend over a building or wall, or over terrain, and what the screening takes of each.
     if let Some(arrival) = &update.arrival {
-        let calm: f64 = arrival.edges.iter().map(|edge| edge[2]).sum();
-        let mut arrival_json = json!({
-            "pieces": arrival.pieces,
-            "edges": crate::listing::EDGES
-                .iter()
-                .zip(&arrival.edges)
-                .filter(|(_, edge)| edge[2] > 0.0)
-                .map(|(name, edge)| json!({
-                    "edge": name,
-                    "share": edge[2] / calm,
-                    "screening_db": (100.0 * (edge[1] / edge[0]).log10()).round() / 10.0,
-                }))
-                .collect::<Vec<_>>(),
-        });
-        if let Some(facade) = &arrival.facade {
-            arrival_json["facade"] = facade_receiver(&update.frame, facade);
-        }
-        line["arrival"] = arrival_json;
+        line["arrival"] = arrival_json(update, arrival);
     }
     Ok(line.to_string())
 }
