@@ -4,9 +4,8 @@
 // a day from all clients, keep a page failing in a loop, or a flood, from filling the log.
 import type { FastifyInstance } from 'fastify'
 import { ERROR_REPORT_FIELD_MAX, ERROR_REPORT_URL, type ErrorReport } from '../../../frontend/src/lib/error-report.ts'
+import { DAY_MS, HOUR_MS } from '../time.ts'
 
-const HOUR_MS = 3_600_000
-const DAY_MS = 86_400_000
 /** Reports one client may send in an hour (an IPv4 address or an IPv6 /64, as ../rate-limit.ts keys them). */
 const REPORTS_A_CLIENT_AN_HOUR = { config: { rateLimit: { max: 10, timeWindow: HOUR_MS } } }
 /** Reports written in a day: at most about 10 MB of the log. */

@@ -27,7 +27,7 @@ import { UPLOAD_PART_BYTES_MAX } from '../../../frontend/src/lib/upload-in-parts
 import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX } from '../../../frontend/src/lib/wav.ts'
 import { point } from '../accounts/places.ts'
 import type { AnonymousRefusal, KeptFile, UploadInParts, UploadStands } from '../accounts/media-store.ts'
-import { HOUR_MS } from '../time.ts'
+import { DAY_MS, HOUR_MS } from '../time.ts'
 import { MEDIA_KINDS, WAV_HEADER_BYTES, keptOf, soundOf, type MediaKind } from '../media/check.ts'
 import { wavFileOfFlac } from '../media/flac.ts'
 import { checked, signedIn, type Accounts } from './account.ts'
@@ -57,7 +57,6 @@ const ANONYMOUS_IN_FLIGHT_MAX = 4
 const ANONYMOUS_BUSY_RETRY_S = 10
 /** The browser's random id its takes without an account carry (frontend/src/lib/media.ts). */
 const DEVICE_HEADER = 'x-quietmap-device'
-const DAY_MS = 86_400_000
 
 /** An upload's point, time and details as its header sends them, or what is wrong with them; a take
  *  without an account carries its point and time alone. */

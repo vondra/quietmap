@@ -6,6 +6,7 @@
 // otherwise pass through Resend's redirect.
 import { readFileSync } from 'node:fs'
 import { LINK_MS } from '../../../frontend/src/lib/sign-in-code.ts'
+import { MINUTE_MS } from '../time.ts'
 
 /** Sends a sign-in link and its code; throws when the mail could not be handed over. */
 export type SendLink = (to: string, url: string, code: string) => Promise<void>
@@ -27,7 +28,7 @@ export function signInMail(url: string, code: string): { subject: string, html: 
   const link = escape(url)
   const preview = 'Sign in to Quiet Map with the link or the code in this mail.'
   // One instruction for both forms of the mail.
-  const use = `Open the link, or type the code in the map's field: either signs you in once, within ${LINK_MS / 60_000} minutes, and using one spends both.`
+  const use = `Open the link, or type the code in the map's field: either signs you in once, within ${LINK_MS / MINUTE_MS} minutes, and using one spends both.`
   // The digits stay one word, for a phone's code AutoFill and a copy; the gap between the halves only shows.
   const digits = `<span style="font-weight:600;white-space:nowrap;">${code.slice(0, 3)}<span style="padding-left:0.3em;">${code.slice(3)}</span></span>`
   const purpose = 'Your named places and the places you opened then follow you to every device you sign in on.'

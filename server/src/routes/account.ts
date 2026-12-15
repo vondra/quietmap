@@ -10,7 +10,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import type { SendLink } from '../accounts/mail.ts'
 import { parseRecent, parseTitle, parseTitles } from '../accounts/places.ts'
 import { CODE_FORM, SECRET_FORM, SESSION_MS, newSecret, type AccountStore, type SessionUser } from '../accounts/store.ts'
-import { HOUR_MS } from '../time.ts'
+import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts'
 
 export interface Accounts {
   store: AccountStore
@@ -32,13 +32,12 @@ const LINKS_A_CLIENT_AN_HOUR = 10
 const LINK_USES_A_CLIENT_AN_HOUR = 30
 /** Codes one client may type in an hour, as many as the links it may ask for. */
 const CODES_A_CLIENT_AN_HOUR = 10
-const DAY_MS = 86_400_000
 /** An address in plain ASCII: a lookalike letter from another script, a direction mark or a
  *  zero-width character would show the confirming page one address and mail another. */
 const EMAIL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/
 const EMAIL_MAX = 254
 /** Ended links and sessions are forgotten this often. */
-const FORGET_MS = 10 * 60_000
+const FORGET_MS = 10 * MINUTE_MS
 
 /** The value of cookie `name` in a Cookie header. */
 function cookie(header: string | undefined, name: string): string | null {

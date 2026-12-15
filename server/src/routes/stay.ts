@@ -6,14 +6,14 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { EXPENSIVE_ROUTE_RATE_LIMIT, rateLimitClientKey } from '../rate-limit.ts'
 import { CURRENCY, Stay22Busy, Stay22Refusal, searchStays, type Box, type Budget, type Listing, type StaySearch } from '../stay22.ts'
 import { coordinate } from '../../../frontend/src/lib/coordinates.ts'
+import { DAY_MS, MINUTE_MS } from '../time.ts'
 
 /** The widest box searched: zoom 7, where the layer starts, on a screen 2,900 pixels wide. A wider
  *  view is answered for its middle. */
 const MAX_SPAN_DEG = 16
 /** Stay22's lifetime of an answer, as its API documentation gave it (2026-07). */
-const LIFETIME_MS = 55 * 60_000
+const LIFETIME_MS = 55 * MINUTE_MS
 const CACHE_MAX = 300
-const MINUTE_MS = 60_000
 /** Stay22's calls a minute for a key (measured 2026-10-08: the 151st within a minute is answered
  *  429). */
 const KEY_CALLS_PER_MINUTE = 150
@@ -170,7 +170,7 @@ export async function stayRoutes(app: FastifyInstance, { stay22 }: { stay22: { a
       const { checkin, checkout } = query.search
       search = searchStays(box, query.search, stay22, budget(rateLimitClientKey(request.ip)))
         .then(({ listings, failure }) => {
-          const nights = Math.round((Date.parse(checkout) - Date.parse(checkin)) / 86_400_000)
+          const nights = Math.round((Date.parse(checkout) - Date.parse(checkin)) / DAY_MS)
           const answer = { listings, nights, expires: asked + LIFETIME_MS, failure }
           if (failure == null) keep(key, answer)
           return answer
