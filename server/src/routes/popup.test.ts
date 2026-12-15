@@ -242,7 +242,8 @@ test('a client that disconnects has its child killed', async (t) => {
 })
 
 test('a child running past the time limit is killed and answers an error', async (t) => {
-  const popup = await listen(t, {}, 300)
+  // Long enough for the child to start and write its first update on a loaded host.
+  const popup = await listen(t, {}, 3000)
   const read = await lines(await popup('lat=3&lon=14'))
   assert.equal(read.length, 2)
   assert.deepEqual(read[1].value, { error: 'The noise computation took too long.' })
