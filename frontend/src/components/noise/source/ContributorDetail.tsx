@@ -6,7 +6,7 @@ import type { AircraftEvents, AircraftKind, Contributor, ContributorPart, Period
 import { fmtCount, fmtDbValue, fmtPercent, fmtSone, wholePercents } from '../../../utils/formatters'
 import { TEXT_LINK } from '../../ui/button'
 import { FadingText } from '../../ui/fading-text'
-import { HoverText } from '../../ui/info-tip'
+import { HoverText } from '../../ui/hover-text'
 import { aircraftEventRows } from '../aircraft-events'
 import { aircraftKindShares, contributorClass, labelNamesClass, partLabel, subtypeLabel } from '../labels'
 import { SegmentsSection, type SegmentsClick } from '../segments/SegmentsSection'

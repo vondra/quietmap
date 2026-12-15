@@ -6,7 +6,7 @@ import { fmtDbValue as level, fmtInt, fmtSone, wholePercents } from '../../utils
 import { SOURCE_LABELS } from '../noise/labels'
 import { CAPTION, DETAIL_TEXT, DetailTable, lineRow, PERIOD_LABELS_DETAIL } from '../noise/shared'
 import { REFLECTIONS } from '../noise/source/PathTable'
-import { HoverText } from '../ui/info-tip'
+import { HoverText } from '../ui/hover-text'
 
 /** END periods: their hours of the day and the penalty Lden adds, for each period's share. */
 const PERIODS = [

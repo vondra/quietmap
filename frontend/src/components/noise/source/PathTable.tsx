@@ -1,7 +1,7 @@
 // A source's sound path: its spreading, absorption, screening, ground, trees and reflections.
 import { ABOUT_WEATHER } from '../../../lib/page-paths'
 import type { SourcePath } from '../../../types/noise'
-import { HoverText } from '../../ui/info-tip'
+import { HoverText } from '../../ui/hover-text'
 import { DetailTable } from '../shared'
 
 const DISTANCE_ONLY = 'Its sound power spread over the distance, with nothing in between'

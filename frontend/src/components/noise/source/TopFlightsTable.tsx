@@ -3,7 +3,7 @@
 // (or tapped on a phone) highlights the flight's track on the map.
 import type { TopFlight } from '../../../types/noise'
 import { FadingText } from '../../ui/fading-text'
-import { HoverText } from '../../ui/info-tip'
+import { HoverText } from '../../ui/hover-text'
 import { CAPTION, COLUMN_NAME, PERIOD_LABELS_DETAIL } from '../shared'
 import { topFlightCells, topFlightKey } from '../top-flights'
 

@@ -4,7 +4,7 @@
 import type { Contributor } from '../../../types/noise'
 import { fmtCompact } from '../../../utils/formatters'
 import { TEXT_LINK } from '../../ui/button'
-import { HoverText } from '../../ui/info-tip'
+import { HoverText } from '../../ui/hover-text'
 import { lineRow } from '../shared'
 import { shotLevels, shotsPerYear, weaponWord } from '../shots'
 

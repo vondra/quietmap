@@ -2,7 +2,7 @@
 import { lazy, Suspense, useEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { paletteHex } from '../lib/heatmap-palette'
 import { fmtDbValue, fmtSone, wholePercents } from '../utils/formatters'
-import { HoverText } from './ui/info-tip'
+import { HoverText } from './ui/hover-text'
 import { restSources, shownRows, type HiddenRow } from './noise/rest'
 import { Chevron } from './noise/shared'
 import { AircraftLayerRow, ContributorRow, RestRow, rowRank } from './noise/source/ContributorRow'
