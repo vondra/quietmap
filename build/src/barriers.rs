@@ -97,6 +97,12 @@ impl Barriers {
             .by_square
             .get(&(square.x, square.y))
             .map_or(&[][..], Vec::as_slice);
+        // The walls among the outlines once, not once a screen: a dense city's nine squares hold
+        // millions of building rings and tens of thousands of screens.
+        let read_walls: Vec<&ScreeningOutline> = read
+            .iter()
+            .filter(|outline| outline.kind == OutlineKind::Wall)
+            .collect();
         let mut out = Vec::new();
         for (index, screen) in screens.iter().enumerate() {
             let vertices: Vec<GlobalSteps> = screen
@@ -110,9 +116,8 @@ impl Barriers {
             let middle = vertices[vertices.len() / 2];
             let (lat, _) = screen.points[screen.points.len() / 2];
             let reach = DUPLICATE_M / (EQUATOR_M_PER_STEP * lat.to_radians().cos());
-            let duplicate = read
+            let duplicate = read_walls
                 .iter()
-                .filter(|outline| outline.kind == OutlineKind::Wall)
                 .flat_map(|wall| wall.vertices.windows(2))
                 .any(|pair| distance_to_segment(middle, pair[0], pair[1]) <= reach);
             if duplicate {
