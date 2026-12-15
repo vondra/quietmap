@@ -1,20 +1,17 @@
 // The phone popup's bottom sheet, with a drag handle, a collapsed peek and the streamed answer.
-import { lazy, Suspense, useEffect } from 'react'
+import { useEffect } from 'react'
 import { useViewScroll } from '../hooks/useViewScroll'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import type { Metric } from '../lib/hm3-decoder'
 import { X } from 'lucide-react'
-import DetailSkeleton from './DetailSkeleton'
-import StayHeader from './StayHeader'
+import PopupAnswer from './PopupAnswer'
+import PopupStay from './PopupStay'
 import type { PopupUpdate, SegmentFan } from '../types/noise'
 import type { Stay } from '../lib/stays'
 import type { DetailPosition } from '../lib/url-state'
 import { useSheetDrag } from '../hooks/useSheetDrag'
 import { sheetHeightRef } from '../lib/sheet-height'
 import { ICON_BUTTON } from './ui/button'
-
-// Lazy popup body: see DetailCard.
-const NoiseDetailContent = lazy(() => import('./NoiseDetailContent'))
 
 // The handle above the sheet's body: the sheet's only control, a tap opens or collapses it and a
 // swipe down closes it (owner 2026-11-17: "Tam má být jen ta čárka ... ten křížek vyhodit").
@@ -35,8 +32,8 @@ interface MobileDetailSheetProps {
   data: PopupUpdate | null
   // Same contract as DetailCard: the sheet springs open on click (position) with a skeleton and
   // redraws on every streamed update.
-  position?: DetailPosition | null
-  error?: string | null
+  position: DetailPosition | null
+  error: string | null
   onClose: () => void
   onHighlight: (key: string | null) => void
   calculationOpen: boolean
@@ -59,7 +56,6 @@ export default function MobileDetailSheet({ metric, expanded, onExpandedChange: 
   // Require an active position for ANY render: a late update after Close must not reopen the
   // sheet with stale data.
   if (!position) return null
-  const showSkeleton = !data
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-[2000] md:hidden">
@@ -88,22 +84,10 @@ export default function MobileDetailSheet({ metric, expanded, onExpandedChange: 
         {/* Collapsed = a peek at the top of the detail (place + level) under
             a fixed cap; the tap now reaches onClick, so this state is real
             (review 2026-09-10: `auto` let a tall detail grow on Collapse). */}
-        {stay && <StayHeader stay={stay} />}
-        {stayMessage && <p role="status" data-testid="stay-status" className="border-b border-border px-2.5 py-2 text-xs text-muted-foreground">{stayMessage}</p>}
+        <PopupStay stay={stay} message={stayMessage} />
         <div key={`${position.lat},${position.lng}`} ref={scrollRef} className={`pb-1 overflow-x-clip ${expanded ? 'overflow-y-auto max-h-[calc(40dvh-16px)]' : 'overflow-hidden max-h-24'}`}>
-          {!desktop && (showSkeleton
-            ? <DetailSkeleton position={position} error={error} />
-            : <Suspense fallback={<DetailSkeleton position={position} error={error} />}>
-                <NoiseDetailContent
-                  metric={metric}
-                  data={data}
-                  place={position}
-                  onHighlight={onHighlight}
-                  calculationOpen={calculationOpen}
-                  onCalculationToggle={onCalculationToggle}
-                  onFan={onFan}
-                />
-              </Suspense>)}
+          {!desktop && <PopupAnswer metric={metric} data={data} error={error} place={position} onHighlight={onHighlight}
+            calculationOpen={calculationOpen} onCalculationToggle={onCalculationToggle} onFan={onFan} />}
         </div>
       </div>
     </div>

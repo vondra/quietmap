@@ -1,10 +1,21 @@
 // The place to stay a click on its pin opened, above the popup of its point: its photo, name, stars
-// and guests' score, the price of the stay, what it offers, and the link to the offer.
+// and guests' score, the price of the stay, what it offers, and the link to the offer; or what became
+// of the stay's search.
 import { ExternalLink } from 'lucide-react'
 import { formatPrice, pricePerNight, type Stay } from '../lib/stays'
 import { PRIMARY_BUTTON } from './ui/button'
 
-export default function StayHeader({ stay }: { stay: Stay }) {
+/** Above the popup, the desktop's card and the phone's sheet alike. */
+export default function PopupStay({ stay, message }: { stay: Stay | null; message: string | null }) {
+  return (
+    <>
+      {stay && <StayHeader stay={stay} />}
+      {message && <p role="status" data-testid="stay-status" className="border-b border-border px-2.5 py-2 text-xs text-muted-foreground">{message}</p>}
+    </>
+  )
+}
+
+function StayHeader({ stay }: { stay: Stay }) {
   const night = pricePerNight(stay)
   const offers = [
     stay.guests != null ? `sleeps ${stay.guests}` : null,

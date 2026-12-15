@@ -1,21 +1,16 @@
 // The desktop popup card: its head the place's loudness, the close beside it, then the place to stay
 // whose pin opened it, and a skeleton from the click on, then the streamed answer, or the error.
-import { lazy, Suspense } from 'react'
 import { useViewScroll } from '../hooks/useViewScroll'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import type { Metric } from '../lib/hm3-decoder'
 import { X } from 'lucide-react'
 import FloatingCard from './FloatingCard'
-import DetailSkeleton from './DetailSkeleton'
-import StayHeader from './StayHeader'
+import PopupAnswer from './PopupAnswer'
+import PopupStay from './PopupStay'
 import { ICON_BUTTON } from './ui/button'
 import type { PopupUpdate, SegmentFan } from '../types/noise'
 import type { Stay } from '../lib/stays'
 import type { DetailPosition } from '../lib/url-state'
-
-// Lazy: the popup body is a separate chunk, off first paint. App pre-warms it on click (its
-// detailPosition effect) so it downloads while the first answer is computed.
-const NoiseDetailContent = lazy(() => import('./NoiseDetailContent'))
 
 interface DetailCardProps {
   /** The quantity the popup leads with. */
@@ -23,8 +18,8 @@ interface DetailCardProps {
   noiseData: PopupUpdate | null
   // The position arrives at click time, before the first streamed update: the card opens at
   // once with a skeleton and the coordinate.
-  position?: DetailPosition | null
-  error?: string | null
+  position: DetailPosition | null
+  error: string | null
   onNoiseClose: () => void
   onHighlight: (key: string | null) => void
   calculationOpen: boolean
@@ -42,7 +37,6 @@ export default function DetailCard({ metric, noiseData, position, error, onNoise
   // Require an active position for ANY render: a late update resolving after Close must never
   // reopen the card with stale content.
   if (!position) return null
-  const showSkeleton = !noiseData
 
   // max-h-[50dvh] keeps half the viewport for the map; with the calculation open the card takes
   // the rest of its column. The column's flex shrink (min-h-0) squeezes the card further on
@@ -57,21 +51,9 @@ export default function DetailCard({ metric, noiseData, position, error, onNoise
           <X className="size-4 pointer-coarse:size-5" />
         </button>
       </div>
-      {stay && <StayHeader stay={stay} />}
-      {stayMessage && <p role="status" data-testid="stay-status" className="border-b border-border px-2.5 py-2 text-xs text-muted-foreground">{stayMessage}</p>}
-      {desktop && (showSkeleton
-        ? <DetailSkeleton position={position} error={error} />
-        : <Suspense fallback={<DetailSkeleton position={position} error={error} />}>
-            <NoiseDetailContent
-              metric={metric}
-              data={noiseData}
-              place={position}
-              onHighlight={onHighlight}
-              calculationOpen={calculationOpen}
-              onCalculationToggle={onCalculationToggle}
-              onFan={onFan}
-            />
-          </Suspense>)}
+      <PopupStay stay={stay} message={stayMessage} />
+      {desktop && <PopupAnswer metric={metric} data={noiseData} error={error} place={position} onHighlight={onHighlight}
+        calculationOpen={calculationOpen} onCalculationToggle={onCalculationToggle} onFan={onFan} />}
     </FloatingCard>
   )
 }
