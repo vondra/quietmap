@@ -1,11 +1,13 @@
 //! The ring loop on a synthetic release (flat ocean, one tile of road pieces): the fast answer
 //! stays within 0.1 dB of the exact one while evaluating fewer pieces, the list's last row counts
 //! the sources it holds, a click inside a building answers at the façade facing the road, a road on
-//! a bridge emits from its deck, and a complete release is required.
+//! a bridge emits from its deck, a click answers the same bytes every time, and a complete release
+//! is required.
 
 use physics::bands::{BANDS, PERIODS};
 use physics::weather::{COLUMNS, ROWS, SECTORS, WeatherNode, encode as encode_weather};
 use popup::answer::{Options, answer};
+use popup::json::update_line;
 use popup::release::Release;
 use std::path::{Path, PathBuf};
 use tiles::Kind;
@@ -233,6 +235,70 @@ fn the_last_row_counts_the_sources_the_list_leaves_out() {
     )
     .unwrap();
     assert_eq!(last.unwrap(), (30, 10));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// A click answers the same bytes every time: nothing it sums or ranks follows the order of a
+/// hashed map, which changes from run to run (Prague's Vinohrady read its rest share an ulp apart).
+/// 300 road pieces of 20 streets, each street a row of many parts.
+#[test]
+fn a_click_answers_the_same_bytes_every_time() {
+    let root = release_root("same-bytes");
+    let steps_per_metre = steps_per_metre();
+    let half = (50.0 * steps_per_metre).round() as i16;
+    let pieces: Vec<Piece> = (0..300)
+        .map(|i| {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let x = (side * (15.0 + 7.3 * f64::from(i)) * steps_per_metre).round() as i16;
+            Piece {
+                ends: [[x, -half], [x, half]],
+                attribute: i,
+            }
+        })
+        .collect();
+    let attributes: Vec<Attribute> = (0..300u32)
+        .map(|piece| Attribute {
+            layer: Layer::Road,
+            height_m: 0.05,
+            ground_percent: 0,
+            platform_half_width_m: 5.0,
+            exclusion_radius_m: 0.0,
+            footprint_id: 0,
+            group_key: u64::from(piece) + 1,
+            emission: [[60.0 + f64::from(piece % 7); BANDS]; PERIODS],
+            display: vec![serde_json::Value::from(format!("street {}", piece % 20))],
+        })
+        .collect();
+    write_tiles(
+        &root.join("2026"),
+        Kind::Sources,
+        &[(TILE, encode(&pieces, &attributes, &[]))],
+    )
+    .unwrap();
+    tiles::mark_year_complete(
+        &root.join("2026"),
+        br#"{"year":"2026","as_of":"2026-10-31"}"#,
+        "test",
+    )
+    .unwrap();
+    let release = Release::open(&root, "2026").unwrap();
+    let (lat, lon) = TILE.centre().to_degrees();
+    let final_answer = || {
+        let mut last = None;
+        answer(&release, lat, lon, &Options::default(), &mut |update| {
+            let mut line: serde_json::Value =
+                serde_json::from_str(&update_line(update, 1)?).unwrap();
+            line.as_object_mut().unwrap().remove("stats");
+            last = Some(line.to_string());
+            Ok(())
+        })
+        .unwrap();
+        last.unwrap()
+    };
+    let first = final_answer();
+    for _ in 0..4 {
+        assert_eq!(final_answer(), first);
+    }
     std::fs::remove_dir_all(&root).unwrap();
 }
 

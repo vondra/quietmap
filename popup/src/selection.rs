@@ -19,7 +19,7 @@ use crate::sampling::BoundSample;
 use crate::update::{CONTRIBUTOR_PIECES, Contributor};
 use physics::bands::{BANDS, PERIOD_HOURS, PERIODS};
 use rayon::prelude::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use tiles::sources::Layer;
 
 /// The omitted energy may reach this fraction of the evaluated energy: 0.1 dB.
@@ -43,7 +43,7 @@ pub struct LayerSelection {
     pub evaluated: usize,
     /// Pieces no longer pending: evaluated with certainty or covered by an estimate.
     pub covered: usize,
-    pub contributors: HashMap<u64, Contributor>,
+    pub contributors: BTreeMap<u64, Contributor>,
     /// The pieces of the source whose sound path is asked for, every one evaluated.
     pub pieces: Vec<EvaluatedPiece>,
     /// The received band energies of every evaluated piece, certain and sampled alike: the
@@ -61,7 +61,7 @@ impl LayerSelection {
             variance: [0.0; PERIODS],
             evaluated: 0,
             covered: 0,
-            contributors: HashMap::new(),
+            contributors: BTreeMap::new(),
             pieces: Vec::new(),
             spectrum: [[0.0; BANDS]; PERIODS],
         }
