@@ -2,6 +2,7 @@
 // layers, the places to stay, the optional sign-in with a signed-in visitor's recordings and photos,
 // and what fails in visitors' browsers, behind per-client rate limits on the expensive routes. The
 // static frontend is added by server.ts (web.ts).
+import { STATUS_CODES } from 'node:http'
 import Fastify from 'fastify'
 import type { FastifyError, FastifyInstance, FastifyServerOptions } from 'fastify'
 import compress from '@fastify/compress'
@@ -48,15 +49,15 @@ export async function buildApp(
 
   // disableRequestLogging also silences the default error handler, which would
   // make 5xx stack traces invisible. Log server errors here; client errors (4xx)
-  // stay out. Like the default handler, the status is set BEFORE send:
+  // stay out. A server error's message names files and internal state, so the visitor
+  // gets its status's name alone. Like the default handler, the status is set BEFORE send:
   // @fastify/rate-limit throws its 429 payload as a plain object, and
   // reply.send() of a non-Error keeps the current status (200) unless it is set here first.
   app.setErrorHandler((error: FastifyError, request, reply) => {
     const statusCode = error.statusCode ?? 500
-    if (statusCode >= 500) {
-      request.log.error({ err: error }, error.message)
-    }
-    reply.status(statusCode).send(error)
+    if (statusCode < 500) return reply.status(statusCode).send(error)
+    request.log.error({ err: error }, error.message)
+    return reply.status(statusCode).send({ error: STATUS_CODES[statusCode] ?? 'Server Error' })
   })
 
   if (config.noIndex) {
