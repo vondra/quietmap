@@ -5,7 +5,7 @@ import Map, { NavigationControl, GeolocateControl, useMap, type ViewStateChangeE
 import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance, type StyleSpecification } from 'maplibre-gl'
 // The package's exports name its ES module only; MapLibre's workers load this script file.
 import rtlTextPlugin from '../../node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url'
-import FlyToLocation from './FlyToLocation'
+import FlyToLocation, { type SelectedLocation } from './FlyToLocation'
 import WhereStandingCircle from './WhereStandingCircle'
 import DetailPopup from './DetailPopup'
 import FlightTrackLayer from './FlightTrackLayer'
@@ -23,9 +23,7 @@ import type { Stay, StaySearch } from '../lib/stays'
 import type { DataLayerId } from '../lib/data-layers'
 import MapStateSync from './MapStateSync'
 import PublicOverlayOrder from './PublicOverlayOrder'
-import { DEFAULT_BASEMAP, MAP_MAX_ZOOM, basemapStyle, type BasemapId } from '../utils/basemaps'
-import { QUIET_THRESHOLD_DEFAULT } from '../lib/url-state'
-import type { SelectedLocation } from './FlyToLocation'
+import { MAP_MAX_ZOOM, basemapStyle, type BasemapId } from '../utils/basemaps'
 import { pixelPadding, type DetailPosition, type MapCamera, type Position } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
 import type { SegmentFan } from '../types/noise'
@@ -86,59 +84,54 @@ function GoWhereStanding({ at }: { at: Position | Stood | null }) {
 
 interface MapViewProps {
   isCurrentDetailPosition: (position: { lat: number; lng: number }) => boolean
-  selectedLocation?: SelectedLocation | null
+  selectedLocation: SelectedLocation | null
   view: MapCamera
-  basemap?: BasemapId
+  basemap: BasemapId
   onViewChange: (view: MapCamera) => void
-  onDetailPositionChange?: (pos: DetailPosition | null) => void
-  detailPosition?: DetailPosition | null
+  onDetailPositionChange: (pos: DetailPosition | null) => void
+  detailPosition: DetailPosition | null
   /** The outline of the building the open place answers for: its rings of [lat, lon]. */
-  buildingOutline?: [number, number][][] | null
+  buildingOutline: [number, number][][] | null
   /** What the popup highlights: a loudest flight's track or a contributor. */
-  highlight?: GeoJSON.FeatureCollection | null
+  highlight: GeoJSON.FeatureCollection | null
   /** An opened row's segments and the rays of the one selected. */
-  segmentFan?: SegmentFan | null
+  segmentFan: SegmentFan | null
   /** The area reachable from the open place, once drawn. */
-  isochron?: GeoJSON.FeatureCollection | null
-  fitIsochron?: boolean
+  isochron: GeoJSON.FeatureCollection | null
+  fitIsochron: boolean
   /** The quantity the heatmap, its hover and the quiet zones show. */
-  metric?: Metric
-  quietClustersEnabled?: boolean
-  quietThreshold?: number
+  metric: Metric
+  quietClustersEnabled: boolean
+  quietThreshold: number
   /** The heatmap shows each place's surroundings (of every layer together) instead of its level. */
-  surroundings?: boolean
-  heatmapLayers?: Record<string, boolean>
-  dataLayers?: DataLayerId[]
+  surroundings: boolean
+  heatmapLayers: Record<string, boolean>
+  dataLayers: DataLayerId[]
   /** The places to stay for the stay searched, when shown; a click on one selects it. */
-  stays?: { search: StaySearch; maxPrice: number | null; onSelect: (stay: Stay) => void } | null
+  stays: { search: StaySearch; maxPrice: number | null; onSelect: (stay: Stay) => void } | null
   /** Hands the parent a function that fires the map's GeolocateControl — the
    *  mobile locate box in the BasemapBar row triggers GPS through it. */
-  registerGeolocateTrigger?: (trigger: () => void) => void
+  registerGeolocateTrigger: (trigger: () => void) => void
   /** True while the map is actively following the user's position. */
-  onGeolocateActiveChange?: (active: boolean) => void
+  onGeolocateActiveChange: (active: boolean) => void
   /** True once the GeolocateControl is mounted and the browser has a
    *  geolocation API — before that a trigger tap would silently no-op. */
-  onGeolocateReadyChange?: (ready: boolean) => void
+  onGeolocateReadyChange: (ready: boolean) => void
 }
 
 export default function MapView({
   isCurrentDetailPosition, selectedLocation, view,
   basemap, onViewChange, onDetailPositionChange, detailPosition, buildingOutline, highlight, segmentFan, isochron, fitIsochron,
-  metric = 'nden', quietClustersEnabled, quietThreshold, surroundings, heatmapLayers, dataLayers, stays,
+  metric, quietClustersEnabled, quietThreshold, surroundings, heatmapLayers, dataLayers, stays,
   registerGeolocateTrigger, onGeolocateActiveChange, onGeolocateReadyChange,
 }: MapViewProps) {
-  const bm = basemap ?? DEFAULT_BASEMAP
-  const activeQuietThreshold = quietClustersEnabled ? quietThreshold ?? QUIET_THRESHOLD_DEFAULT[metric] : null
+  const activeQuietThreshold = quietClustersEnabled ? quietThreshold : null
   const denseScreen = useMediaQuery('(min-resolution: 1.5dppx), (-webkit-min-device-pixel-ratio: 1.5)')
   // A shared quiet-area cutoff needs the same finer grid on every screen.
   const tileZoomOffset = denseScreen || activeQuietThreshold !== null ? 1 : 0
   const [mapUnavailable, setMapUnavailable] = useState(false)
   const [flyToPos, setFlyToPos] = useState<DetailPosition | null>(null)
-  const mapStyle = useMemo(() => basemapStyle(bm, window.location.origin), [bm])
-
-  const handleArrived = useCallback((pos: DetailPosition) => {
-    setFlyToPos(pos)
-  }, [])
+  const mapStyle = useMemo(() => basemapStyle(basemap, window.location.origin), [basemap])
 
   // The place where the visitor stands opens at the position lib/record-here.ts takes from its one watch,
   // not at the first the locate control gets: a phone's first answers can be its Wi-Fi's, its cell's or a
@@ -160,20 +153,20 @@ export default function MapView({
   useEffect(() => {
     if (placeShown.current === detailPosition) return
     placeShown.current = detailPosition
-    recordHere.shows(detailPosition ?? null)
+    recordHere.shows(detailPosition)
   }, [detailPosition])
   useEffect(() => {
     // The place opens as the very selection given: the page knows by it who opened the place.
     recordHere.opensWith(at => {
       setFlyToPos(at)
       setWhereStanding(at)
-    }, setWhereStanding, placeShown.current ?? null)
+    }, setWhereStanding, placeShown.current)
     if (recordHere.standing().wish) recordHere.ask()
   }, [])
 
   const geolocateRef = useRef<GeolocateControlInstance | null>(null)
   useEffect(() => {
-    registerGeolocateTrigger?.(() => geolocateRef.current?.trigger())
+    registerGeolocateTrigger(() => geolocateRef.current?.trigger())
   }, [registerGeolocateTrigger])
   // Stable ref callback: an inline arrow would re-fire the control's
   // useImperativeHandle layout effect on EVERY MapView render (React appends
@@ -181,7 +174,7 @@ export default function MapView({
   // tree per unrelated state change.
   const setGeolocateRef = useCallback((instance: GeolocateControlInstance | null) => {
     geolocateRef.current = instance
-    onGeolocateReadyChange?.(instance !== null && 'geolocation' in navigator)
+    onGeolocateReadyChange(instance !== null && 'geolocation' in navigator)
   }, [onGeolocateReadyChange])
 
   const tileBuild = useTileBuild()
@@ -191,7 +184,7 @@ export default function MapView({
   const heatmapSource = useMemo((): HeatmapSource | null => {
     if (tileBuild !== null && !publishes(tileBuild, metric)) return null
     if (surroundings) return surroundingsOf(metric)
-    const active = HEATMAP_LAYERS.filter(s => !!heatmapLayers?.[s])
+    const active = HEATMAP_LAYERS.filter(s => !!heatmapLayers[s])
     if (active.length === HEATMAP_LAYERS.length) return sourceOf(active, metric)
     return sourceOf(active.filter(s => tileBuild === null || s in tileBuild.byLayer), metric)
   }, [heatmapLayers, tileBuild, metric, surroundings])
@@ -223,7 +216,7 @@ export default function MapView({
       dragPan={{ deceleration: 4000, maxSpeed: 1100 }}
     >
       <NavigationControl position="bottom-left" showCompass={false} />
-      <MapCredits folds={bm === 'standard'} />
+      <MapCredits folds={basemap === 'standard'} />
       <AboutControl />
       {/* Precise location is user-triggered (Google pattern): the initial view
           only approximates from browser language (utils/initial-view.ts); GPS
@@ -240,7 +233,7 @@ export default function MapView({
         fitBoundsOptions={{ maxZoom: 14 }}
         onTrackUserLocationStart={() => {
           recordHere.ask()
-          onGeolocateActiveChange?.(true)
+          onGeolocateActiveChange(true)
         }}
         // Fires for BACKGROUND (user panned away while tracking) as well as
         // OFF. The row's icon deliberately shows blue only while actively
@@ -248,25 +241,25 @@ export default function MapView({
         // _watchState, and the location dot stays visible either way.
         onTrackUserLocationEnd={() => {
           recordHere.cancel()
-          onGeolocateActiveChange?.(false)
+          onGeolocateActiveChange(false)
         }}
         // PERMISSION_DENIED goes straight to OFF without a
         // trackuserlocationend — without this the row's icon stays blue. The page's own watch hears the
         // refusal itself; a position not found yet keeps the control's watch, and the page's waits it out.
-        onError={() => onGeolocateActiveChange?.(false)}
+        onError={() => onGeolocateActiveChange(false)}
       />
       {/* Noise and quiet zones share the map's context below data layers and labels. */}
       <HeatmapOverlay source={heatmapSource} metric={metric} zoomOffset={tileZoomOffset}
         quietThreshold={activeQuietThreshold} />
-      <DataLayersOverlay layers={dataLayers ?? []} />
-      <FlyToLocation location={selectedLocation ?? null} onArrived={handleArrived} />
+      <DataLayersOverlay layers={dataLayers} />
+      <FlyToLocation location={selectedLocation} onArrived={setFlyToPos} />
       <GoWhereStanding at={whereStanding} />
       <WhereStandingCircle />
       <HoverTooltip source={heatmapSource} zoomOffset={tileZoomOffset} />
       <DetailPopup
         isCurrentDetailPosition={isCurrentDetailPosition}
-        detailPosition={detailPosition ?? null}
-        buildingOutline={buildingOutline ?? null}
+        detailPosition={detailPosition}
+        buildingOutline={buildingOutline}
         triggerPosition={flyToPos}
         onDetailPositionChange={onDetailPositionChange}
         onStaySelect={stays?.onSelect}
@@ -276,9 +269,9 @@ export default function MapView({
         metric={metric} quietThreshold={activeQuietThreshold} />}
       {/* The segments above the opened row's highlight: a style rebuild adds the layers in this
           order. */}
-      <IsochronLayer area={isochron ?? null} fit={fitIsochron ?? false} />
-      <FlightTrackLayer highlight={highlight ?? null} />
-      <SegmentFanLayer fan={segmentFan ?? null} />
+      <IsochronLayer area={isochron} fit={fitIsochron} />
+      <FlightTrackLayer highlight={highlight} />
+      <SegmentFanLayer fan={segmentFan} />
       <PublicOverlayOrder />
       <ReloadStyleOnContextRestore mapStyle={mapStyle} />
       <MapStateSync view={view} onViewChange={onViewChange} />

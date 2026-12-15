@@ -37,13 +37,13 @@ function keepInSight(map: MaplibreMap, at: { lat: number; lng: number }, revealO
   }
 }
 
-export interface DetailPopupProps {
+interface DetailPopupProps {
   isCurrentDetailPosition: (position: { lat: number; lng: number }) => boolean
   detailPosition: DetailPosition | null
   /** The outline of the building the open place answers for: its rings of [lat, lon]. */
   buildingOutline: [number, number][][] | null
   triggerPosition: DetailPosition | null
-  onDetailPositionChange?: (pos: DetailPosition | null) => void
+  onDetailPositionChange: (pos: DetailPosition | null) => void
   /** A click on a place to stay opens the place (at its point) instead. */
   onStaySelect?: (stay: Stay) => void
 }
@@ -80,7 +80,7 @@ export default function DetailPopup({ isCurrentDetailPosition, detailPosition, b
       }
       const { lat, lng } = e.lngLat.wrap()
       localSelection.current = { lat, lng }
-      onDetailPositionChange?.({ lat, lng })
+      onDetailPositionChange({ lat, lng })
     }
 
     map.on('mousedown', onMouseDown)
@@ -94,7 +94,7 @@ export default function DetailPopup({ isCurrentDetailPosition, detailPosition, b
   useEffect(() => {
     if (triggerPosition) {
       localSelection.current = triggerPosition
-      onDetailPositionChange?.(triggerPosition)
+      onDetailPositionChange(triggerPosition)
     }
   }, [triggerPosition, onDetailPositionChange])
 
@@ -122,25 +122,21 @@ export default function DetailPopup({ isCurrentDetailPosition, detailPosition, b
     }
   }, [detailPosition, map, visibilityCheck, isCurrentDetailPosition])
 
-  return (
-    <>
-      {detailPosition && (
-        <Source id="clicked-point" type="geojson" data={{
-          type: 'FeatureCollection', features: [
-            { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [detailPosition.lng, detailPosition.lat] } },
-            ...(buildingOutline?.length ? [{ type: 'Feature' as const, properties: {}, geometry: {
-              type: 'Polygon' as const, coordinates: buildingOutline.map(ring => ring.map(([lat, lon]) => [lon, lat])),
-            } }] : []),
-          ],
-        }}>
-          {/* In the marker's colours: the building an address opened, or the one a click stands in. */}
-          <Layer id="clicked-point-building-casing" type="line" filter={OUTLINE} paint={{ 'line-color': '#ffffff', 'line-width': 3.5 }} />
-          <Layer id="clicked-point-building" type="line" filter={OUTLINE} paint={{ 'line-color': '#3b82f6', 'line-width': 1.5 }} />
-          <Layer id="clicked-point-marker" type="circle" filter={POINT} paint={{
-            'circle-radius': 6, 'circle-color': '#3b82f6', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
-          }} />
-        </Source>
-      )}
-    </>
+  return detailPosition && (
+    <Source id="clicked-point" type="geojson" data={{
+      type: 'FeatureCollection', features: [
+        { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [detailPosition.lng, detailPosition.lat] } },
+        ...(buildingOutline?.length ? [{ type: 'Feature' as const, properties: {}, geometry: {
+          type: 'Polygon' as const, coordinates: buildingOutline.map(ring => ring.map(([lat, lon]) => [lon, lat])),
+        } }] : []),
+      ],
+    }}>
+      {/* In the marker's colours: the building an address opened, or the one a click stands in. */}
+      <Layer id="clicked-point-building-casing" type="line" filter={OUTLINE} paint={{ 'line-color': '#ffffff', 'line-width': 3.5 }} />
+      <Layer id="clicked-point-building" type="line" filter={OUTLINE} paint={{ 'line-color': '#3b82f6', 'line-width': 1.5 }} />
+      <Layer id="clicked-point-marker" type="circle" filter={POINT} paint={{
+        'circle-radius': 6, 'circle-color': '#3b82f6', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2,
+      }} />
+    </Source>
   )
 }

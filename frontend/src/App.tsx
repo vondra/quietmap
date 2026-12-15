@@ -8,12 +8,12 @@ import IsochronPanel from './components/IsochronPanel'
 import { ICON_BUTTON } from './components/ui/button'
 import DetailCard from './components/DetailCard'
 import LayersPanel from './components/LayersPanel'
+import type { LayerControlsBodyProps } from './components/LayerControlsBody'
 import MobileDetailSheet from './components/MobileDetailSheet'
 import BasemapBar from './components/BasemapBar'
 import { useUrlState } from './hooks/useUrlState'
 import { QUIET_THRESHOLD_DEFAULT, sameDetailPosition } from './lib/url-state'
 import { streamPopup } from './lib/popup-stream'
-import type { Metric } from './lib/hm3-decoder'
 import type { SelectedLocation } from './components/FlyToLocation'
 import { ADDRESS_FLIGHT_ZOOM, SEARCH_FLIGHT_ZOOM } from './lib/search-flight'
 import type { PopupUpdate, SegmentFan } from './types/noise'
@@ -31,7 +31,6 @@ import { startRecording } from './lib/recorder'
 import { awaitedCode, forgetAwaitedCode } from './lib/sign-in-code'
 import { DESKTOP_QUERY, useIsDesktop } from './hooks/useIsDesktop'
 import { useSourceOutline } from './hooks/useSourceOutline'
-import type { DataLayerId } from './lib/data-layers'
 import { firstCheckin, type Stay, type StaySearch } from './lib/stays'
 
 import { PopupStateContext } from './hooks/usePopupState'
@@ -205,8 +204,6 @@ export default function App() {
       : [])
   }, [detailPosition, detailTitle, detailPlaceName, detailTotalLden])
 
-  const handleHeatmapLayersChange = (heatmapLayers: Record<string, boolean>) => updateUrl({ heatmapLayers })
-  const handleDataLayersChange = (dataLayers: DataLayerId[]) => updateUrl({ dataLayers })
   const handleStaysChange = (stays: boolean) => { setStaySeed(null); updateUrl({ stays, stayId: null }) }
   const handleStaySearchChange = useCallback((staySearch: StaySearch) => {
     setStaySeed(null)
@@ -228,10 +225,6 @@ export default function App() {
     return () => { clearInterval(minute); document.removeEventListener('visibilitychange', roll) }
   }, [updateUrl])
   const handleViewChange = useCallback((view: MapCamera) => updateUrl(view), [updateUrl])
-  const handleQuietClustersChange = (quietClusters: boolean) => updateUrl({ quietClusters })
-  const handleSurroundingsChange = (surroundings: boolean) => updateUrl({ surroundings })
-  const handleQuietThresholdChange = (quietThreshold: number) => updateUrl({ quietThreshold })
-  const handleMetricChange = (metric: Metric) => updateUrl(s => s.metric === metric ? {} : { metric, quietThreshold: QUIET_THRESHOLD_DEFAULT[metric] })
 
   // A different point discards its answer and map overlays, including when a pasted link changes it.
   useEffect(() => {
@@ -295,10 +288,19 @@ export default function App() {
       />
     </div>
   )
-  const stayControls = { staysOn, onStaysChange: handleStaysChange, staySearch, onStaySearchChange: handleStaySearchChange,
-    stayMaxPrice, onStayMaxPriceChange: (stayMaxPrice: number | null) => updateUrl({ stayMaxPrice }),
+  // The layer controls, the same in the desktop's card and the phone's panel.
+  const layerControls: LayerControlsBodyProps = {
+    heatmapLayers, onHeatmapLayersChange: heatmapLayers => updateUrl({ heatmapLayers }),
+    surroundings, onSurroundingsChange: surroundings => updateUrl({ surroundings }),
+    quietClustersEnabled, onQuietClustersChange: quietClusters => updateUrl({ quietClusters }),
+    metric, onMetricChange: metric => updateUrl(s => s.metric === metric ? {} : { metric, quietThreshold: QUIET_THRESHOLD_DEFAULT[metric] }),
+    quietThreshold, onQuietThresholdChange: quietThreshold => updateUrl({ quietThreshold }),
+    dataLayers, onDataLayersChange: dataLayers => updateUrl({ dataLayers }),
+    staysOn, onStaysChange: handleStaysChange, staySearch, onStaySearchChange: handleStaySearchChange,
+    stayMaxPrice, onStayMaxPriceChange: stayMaxPrice => updateUrl({ stayMaxPrice }),
     reachLabel: state.reach ? `${state.reach.minutes} min from ${reachName}` : null, onClearReach: clearIsochron,
-    advanced: state.advanced, onAdvancedChange: (advanced: boolean) => updateUrl({ advanced }) }
+    advanced: state.advanced, onAdvancedChange: advanced => updateUrl({ advanced }),
+  }
 
   return (
     // The app is the box the fixed controls stand in: a phone browser's 100vh reaches under its
@@ -361,19 +363,7 @@ export default function App() {
             tab={desktop ? cardTab : null}
             onTabChange={setCardTab}
             {...accountPanel}
-            surroundings={surroundings}
-            onSurroundingsChange={handleSurroundingsChange}
-            quietClustersEnabled={quietClustersEnabled}
-            onQuietClustersChange={handleQuietClustersChange}
-            metric={metric}
-            onMetricChange={handleMetricChange}
-            quietThreshold={quietThreshold}
-            onQuietThresholdChange={handleQuietThresholdChange}
-            heatmapLayers={heatmapLayers}
-            onHeatmapLayersChange={handleHeatmapLayersChange}
-            dataLayers={dataLayers}
-            onDataLayersChange={handleDataLayersChange}
-            {...stayControls}
+            {...layerControls}
           />
           <DetailCard
             metric={metric}
@@ -447,19 +437,7 @@ export default function App() {
         <LayersPanel
           open={layersOpen && !desktop}
           onClose={() => setLayersOpen(false)}
-          surroundings={surroundings}
-          onSurroundingsChange={handleSurroundingsChange}
-          quietClustersEnabled={quietClustersEnabled}
-          onQuietClustersChange={handleQuietClustersChange}
-          metric={metric}
-          onMetricChange={handleMetricChange}
-          quietThreshold={quietThreshold}
-          onQuietThresholdChange={handleQuietThresholdChange}
-          heatmapLayers={heatmapLayers}
-          onHeatmapLayersChange={handleHeatmapLayersChange}
-          dataLayers={dataLayers}
-          onDataLayersChange={handleDataLayersChange}
-          {...stayControls}
+          {...layerControls}
         />
       </div>
 
