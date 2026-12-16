@@ -211,7 +211,7 @@ pub fn box_lamax_bound_over(
 }
 
 /// The LAmax bound of every box of one tile at a single receiver without re-evaluating box energies.
-pub fn tile_lamax_bounds(
+pub(crate) fn tile_lamax_bounds(
     aircraft: &Aircraft<'_>,
     tile: TileId,
     frame: &LocalFrame,

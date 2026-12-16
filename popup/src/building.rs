@@ -75,7 +75,7 @@ pub(crate) fn loudest_and_quietest(
 /// Whether `source` at `point` (click metres) is the receiving home `footprint`'s own statistical
 /// outdoor plant and should leave that home's own façade level: a home plant of its id that the
 /// footprint owns among its id's loaded exteriors `parts` ([`Scene::footprint_owns_point_among`]).
-pub fn is_own_home_plant(
+pub(crate) fn is_own_home_plant(
     parts: &[Footprint],
     footprint: &Footprint,
     source: &SourceAttribute,

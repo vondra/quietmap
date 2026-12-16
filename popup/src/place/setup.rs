@@ -235,14 +235,14 @@ pub(crate) fn collect_ring_candidates(
         .building
         .as_ref()
         .map(|b| obstacles.building_parts(b.footprint.id).into_vec());
+    let target = if place.is_outdoor() {
+        CollectTarget::Point(place.receivers[0].position)
+    } else {
+        CollectTarget::Box(place.rx_low, place.rx_high)
+    };
     let collected: Vec<Result<TileCandidates, String>> = ring_sources
         .par_iter()
         .map(|(tile_index, tile, sources)| {
-            let target = if place.is_outdoor() {
-                CollectTarget::Point(place.receivers[0].position)
-            } else {
-                CollectTarget::Box(place.rx_low, place.rx_high)
-            };
             collect_for_target(
                 sources,
                 *tile,

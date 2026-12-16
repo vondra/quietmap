@@ -224,7 +224,7 @@ pub fn loud(bound: &[f64; PERIODS]) -> bool {
 /// What [`collect_for_target`] measures a piece's distance to: one receiver, or the box around a
 /// building's façade receivers.
 #[derive(Clone, Copy)]
-pub enum CollectTarget {
+pub(crate) enum CollectTarget {
     Point([f64; 2]),
     Box([f64; 2], [f64; 2]),
 }

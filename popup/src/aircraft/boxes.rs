@@ -23,9 +23,8 @@ mod bounds;
 mod pieces;
 
 use bounds::lamax_bound;
-pub use bounds::{
-    ReceiverArea, box_lamax_bound, box_lamax_bound_over, minimum_box_slant_m, tile_lamax_bounds,
-};
+pub(crate) use bounds::tile_lamax_bounds;
+pub use bounds::{ReceiverArea, box_lamax_bound, box_lamax_bound_over, minimum_box_slant_m};
 pub use pieces::{tile_flight_passes, tile_flight_pieces_many};
 
 /// Aircraft within this horizontal distance of the receiver are heard (dev4's airborne reach;

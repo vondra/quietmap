@@ -255,7 +255,8 @@ fn lines<'a>(
         .filter(|group| (0..PERIODS).any(|p| group.energy[p] > share_min * total[p]))
         .filter_map(|group| (passes(&group).map(|passes| Line::of(&group, &passes))).transpose())
         .collect::<Result<Vec<Line>, String>>()?;
-    // The contributors come from hash maps: a fixed order keeps a click's rounding the same.
+    // Groups come layer by layer: one key order across the layers keeps a click's sums, and so
+    // its rounding, the same whoever calls.
     lines.sort_by_key(|line| line.key);
     let steady = std::array::from_fn(|p| {
         (total[p] - lines.iter().map(|line| line.energy[p]).sum::<f64>()).max(0.0)

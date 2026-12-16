@@ -100,12 +100,11 @@ pub(crate) fn finish_wall(
     let sounds = layer_sounds(&selections);
     let place_curves = curves(&sounds, &flight_sound);
     let own_layer_curves = layer_curves(&sounds, &flight_sound);
-    let mut groups: Vec<Group> = selections
+    let groups: Vec<Group> = selections
         .iter()
         .flat_map(|s| s.contributors.values())
         .map(Contributor::group)
         .collect();
-    groups.sort_unstable_by_key(|g| g.key);
     let place = place_loudness(
         &groups,
         &sounds,
@@ -267,13 +266,12 @@ pub(crate) fn build_wall_pilots(
                         },
                     })
                     .collect();
-                let mut groups: Vec<Group> = state
+                let groups: Vec<Group> = state
                     .selections
                     .iter()
                     .flat_map(|s| s.contributors.values())
                     .map(Contributor::group)
                     .collect();
-                groups.sort_unstable_by_key(|g| g.key);
                 let pl = place_loudness(
                     &groups,
                     &sounds,
