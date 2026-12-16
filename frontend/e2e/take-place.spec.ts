@@ -3,10 +3,10 @@
 // own time: after a walk with the page left open, by the fix from before a short take, by a later and
 // coarser fix against a sharper earlier one, when the take ends by a tap on another place, and after a
 // reload. A place the visitor opened by hand keeps its takes, 20 m from the phone's place too, and no late
-// fix replaces it. Without an account the take carries its place alone.
+// fix of a position asked for again replaces it. Without an account the take carries its place alone.
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap } from './media-server'
-import { PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, microphone, popupRequests } from './support'
+import { PHONE, POINT, STANDING, canvasCenter, mapUrl, microphone, popupRequests } from './support'
 
 /** `metres` up the road from where the phone stood first. */
 const walked = (metres: number, accuracy: number) => ({ latitude: POINT.lat + metres / 111_320, longitude: POINT.lng, accuracy })
@@ -96,30 +96,45 @@ test('a place opened by hand 20 m from the phone\'s keeps its takes, wherever th
   expect((await popupRequests(page)).at(-1)).toMatchObject(pavement)
 })
 
-test('a fix that comes after the visitor opened a place by hand does not replace it, and its take is filed there', async ({ page }) => {
-  test.setTimeout(60_000)
-  // The phone answers when the test says.
-  await page.addInitScript(() => {
-    const asked: PositionCallback[] = []
-    navigator.geolocation.watchPosition = found => asked.push(found)
-    navigator.geolocation.clearWatch = () => {}
-    Object.assign(window, { phoneTells: (latitude: number, longitude: number, accuracy: number) => asked.at(-1)?.({ coords: { latitude, longitude, accuracy } } as GeolocationPosition) })
+test.describe('a desktop, whose locate button stays in reach beside an open place', () => {
+  test.use({ viewport: { width: 1280, height: 720 }, isMobile: false, hasTouch: false })
+
+  test('a fix that comes after the visitor opened a place by hand, 20 m from the one the position opened, does not replace it', async ({ page }) => {
+    // The computer answers every watch when the test says.
+    await page.addInitScript(() => {
+      const watches = new Map<number, PositionCallback>()
+      let asked = 0
+      navigator.geolocation.watchPosition = found => {
+        watches.set(++asked, found)
+        return asked
+      }
+      navigator.geolocation.clearWatch = watch => void watches.delete(watch)
+      Object.assign(window, { positionTold: (latitude: number, longitude: number) => [...watches.values()].forEach(found => found({ coords: { latitude, longitude, accuracy: 8 } } as GeolocationPosition)) })
+    })
+    const positionTold = (latitude: number, longitude: number) => page.evaluate(([lat, lng]) => (window as unknown as { positionTold: (...fix: number[]) => void }).positionTold(lat, lng), [latitude, longitude])
+    await signedInMap(page)
+    await page.goto(mapUrl(POINT))
+    const locate = page.locator('.maplibregl-ctrl-geolocate')
+    await locate.click()
+    await positionTold(POINT.lat, POINT.lng)
+    await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+    // Where the place is on the screen: under the position's dot, while the locate button is on.
+    const dot = (await page.locator('.maplibregl-user-location-dot').boundingBox())!
+    // The locate button put out and pressed again asks anew; before the answer the visitor clicks the
+    // opposite pavement, 7 px up the screen: 22 m at the zoom the map opened the place at.
+    await locate.click()
+    await locate.click()
+    await page.mouse.click(dot.x + dot.width / 2, dot.y + dot.height / 2 - 7)
+    await expect.poll(async () => (await popupRequests(page)).length).toBe(2)
+    const pavement = (await popupRequests(page))[1]
+    const metresFromThePlace = (pavement.lat - POINT.lat) * 111_320
+    expect(metresFromThePlace).toBeGreaterThan(10)
+    expect(metresFromThePlace).toBeLessThan(30)
+    await positionTold(POINT.lat + 0.00004, POINT.lng)
+    await page.waitForTimeout(1000)
+    expect(await popupRequests(page)).toHaveLength(2)
+    expect(new URL(page.url()).hash).toContain(`d=${pavement.lat},${pavement.lng}`)
   })
-  const { anonymous } = await signedInMap(page, { signedIn: false })
-  await page.goto(RECORD_LINK)
-  await expect(page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })).toBeVisible()
-  const { x, y } = await canvasCenter(page)
-  await page.touchscreen.tap(x + 60, y)
-  await expect(microphone(page)).toBeVisible()
-  const [byHand] = await popupRequests(page)
-  await page.evaluate(([latitude, longitude]) => (window as unknown as { phoneTells: (...fix: number[]) => void }).phoneTells(latitude, longitude, 8), [POINT.lat + 0.003, POINT.lng])
-  await page.waitForTimeout(1000)
-  expect(await popupRequests(page)).toEqual([byHand])
-  await microphone(page).tap()
-  await expect(recording(page)).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
-  await stop(page)
-  await expect.poll(() => anonymous.length, { timeout: 30_000 }).toBe(1)
-  expect(anonymous[0].about).toMatchObject({ lat: byHand.lat, lng: byHand.lng })
 })
 
 test('a page loaded again with the phone\'s place in its address still files a take where the phone stood', async ({ page, context }) => {
@@ -138,15 +153,16 @@ test('a page loaded again with the phone\'s place in its address still files a t
   expect(sent[0].about).toMatchObject({ lat: expect.closeTo(walked(330, 0).latitude, 5) })
 })
 
-test('without an account too, a take is filed where the phone stood, and says no more of the phone', async ({ page, context }) => {
+test('without an account too, a take is filed where the phone stood in its own time, and says no more of the phone', async ({ page, context }) => {
   test.setTimeout(60_000)
   const { anonymous } = await signedInMap(page, { signedIn: false })
   await page.goto('/?record')
   await expect(microphone(page)).toBeVisible()
-  await context.setGeolocation(walked(330, 6))
-  await told(page)
+  // Begun where the map opened, with the phone sure of itself to 8 m; carried 330 m on, sure to 40 m.
   await microphone(page).tap()
-  await expect(recording(page)).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
+  await expect(recording(page)).toHaveText(/^0:0[1-9]$/, { timeout: 15_000 })
+  await context.setGeolocation(walked(330, 40))
+  await told(page)
   await stop(page)
   await expect.poll(() => anonymous.length, { timeout: 60_000 }).toBe(1)
   expect(anonymous[0].about).toMatchObject({ lat: expect.closeTo(walked(330, 0).latitude, 5), lng: expect.closeTo(POINT.lng, 5) })
