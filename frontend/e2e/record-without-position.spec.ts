@@ -223,6 +223,8 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     await page.goto(RECORD_LINK)
     await microphone(page).tap()
     const handOver = await page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari' }).getAttribute('href')
+    // Safari is another browser: what the app's browser kept for its tab is not there.
+    await page.evaluate(() => sessionStorage.clear())
     await page.goto(handOver!.replace('x-safari-', ''))
     await expect(microphone(page)).toBeVisible()
     await context.setGeolocation({ latitude: POINT.lat + 0.003, longitude: POINT.lng, accuracy: 8 })
