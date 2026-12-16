@@ -80,7 +80,7 @@ function stands(change: Partial<Standing>) {
  *  phone's place to (real-browser.ts). */
 const KEPT = 'quietmap.place-by-phone'
 const keptAs = (place: Position) => `${place.lat},${place.lng}`
-const startsAtThePhonesPlace = named !== null && (new URLSearchParams(window.location.search).get(HANDED_OVER) === AT_THE_PHONES_PLACE
+let startsAtThePhonesPlace = named !== null && (new URLSearchParams(window.location.search).get(HANDED_OVER) === AT_THE_PHONES_PLACE
   || (tabKeeps.get(KEPT) === keptAs(named) && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'))
 let placeByPhone: Position | null = null
 function byPhone(place: Position | null) {
@@ -161,7 +161,9 @@ export const recordHere = {
    *  goes to a circle the phone may stand in, and the place the page started with. */
   opensWith(open: (at: Position) => void, near: (at: Stood) => void, started: Position | null) {
     map = { open, near }
+    // Once: a map drawn again later starts with whatever place is open then.
     if (startsAtThePhonesPlace) byPhone(started)
+    startsAtThePhonesPlace = false
   },
 
   /** Asks the phone where it stands, to open the place there: at once at a fix within SAME_PLACE_M, the
