@@ -186,13 +186,13 @@ impl<'a> Scene<'a> {
     /// Re-anchors the scene to `frame`, reusing every already-prepared `SceneTile` without
     /// re-parsing obstacle bytes or rebuilding per-outline / per-cell indices.
     pub fn reframe(&mut self, frame: LocalFrame) {
-        let old = std::mem::replace(self, Scene::new(frame));
+        let mut old = std::mem::replace(self, Scene::new(frame));
         self.widest_outline_steps = old.widest_outline_steps;
-        let tiles: Vec<Option<TileId>> = (0..old.slots.len())
-            .map(|index| old.tile_of_slot(index))
-            .collect();
-        for (slot, tile) in old.slots.into_iter().zip(tiles) {
-            let Some(tile) = tile else {
+        for (index, slot) in std::mem::take(&mut old.slots).into_iter().enumerate() {
+            if matches!(slot, Slot::NotRead) {
+                continue;
+            }
+            let Some(tile) = old.tile_of_slot(index) else {
                 continue;
             };
             let moved = match slot {
@@ -201,8 +201,7 @@ impl<'a> Scene<'a> {
                     tile_data.reflection_coverage = OnceLock::new();
                     Slot::Read(tile_data)
                 }
-                Slot::Empty => Slot::Empty,
-                Slot::NotRead => continue,
+                other => other,
             };
             self.put(tile, moved);
         }
@@ -301,23 +300,16 @@ impl<'a> Scene<'a> {
     pub fn layout(&self) -> SceneLayout<'_> {
         let slots = (self.slots.iter().enumerate())
             .map(|(index, slot)| {
-                let tile = || {
-                    self.tile_of_slot(index)
-                        .expect("a slot read is a real tile")
+                let (offset, cell_max_height_m) = match slot {
+                    Slot::NotRead => return None,
+                    Slot::Empty => ([0, 0], None),
+                    Slot::Read(read) => (read.offset, Some(read.cell_max_height_m.as_slice())),
                 };
-                match slot {
-                    Slot::NotRead => None,
-                    Slot::Empty => Some(SceneSlot {
-                        tile: tile(),
-                        offset: [0, 0],
-                        cell_max_height_m: None,
-                    }),
-                    Slot::Read(read) => Some(SceneSlot {
-                        tile: tile(),
-                        offset: read.offset,
-                        cell_max_height_m: Some(&read.cell_max_height_m),
-                    }),
-                }
+                Some(SceneSlot {
+                    tile: (self.tile_of_slot(index)).expect("a slot read is a real tile"),
+                    offset,
+                    cell_max_height_m,
+                })
             })
             .collect();
         SceneLayout {
