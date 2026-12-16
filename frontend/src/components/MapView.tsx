@@ -2,7 +2,7 @@
 // click popup and the track of the loudest flight highlighted in it.
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import Map, { NavigationControl, GeolocateControl, useMap, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
-import { LngLat, LngLatBounds, setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance, type StyleSpecification } from 'maplibre-gl'
+import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance, type StyleSpecification } from 'maplibre-gl'
 // The package's exports name its ES module only; MapLibre's workers load this script file.
 import rtlTextPlugin from '../../node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url'
 import FlyToLocation from './FlyToLocation'
@@ -55,17 +55,27 @@ function ReloadStyleOnContextRestore({ mapStyle }: { mapStyle: StyleSpecificatio
   return null
 }
 
+/** Marks the camera's moves to where the phone stands, as the locate control marks its own: only a move
+ *  of the visitor's ends the wait for the phone. */
+const TO_WHERE_STANDING = { toWhereStanding: true }
+/** The equator's length (m), MapLibre's own figure, at 512 px a tile. */
+const EQUATOR_M = 40_075_017
+
 /** The map goes where the phone stands: to the place opened there, or, its position coarser than a
  *  street block, to the circle it may stand in, for the visitor to choose the place. Inside the map, so
  *  that a position that came before the map did is gone to as the map comes. The place's room is the
- *  phone's sheet's; the circle's, with no place open, is the screen under the search field, which a phone
- *  on its side has too. */
+ *  phone's sheet's; the circle's, with no place open, is the screen under the search field, its zoom
+ *  reckoned here: a fit adds the room the map keeps for a sheet, and on a phone on its side finds none
+ *  and does nothing. */
 function GoWhereStanding({ at }: { at: Position | Stood | null }) {
   const { current: map } = useMap()
   useEffect(() => {
     if (!at || !map) return
-    if ('accuracyM' in at) map.fitBounds(LngLatBounds.fromLngLat(new LngLat(at.lng, at.lat), at.accuracyM), { maxZoom: SEARCH_FLIGHT_ZOOM, padding: { top: 120, bottom: 24, left: 24, right: 24 } })
-    else map.easeTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 } })
+    const center: [number, number] = [at.lng, at.lat]
+    if (!('accuracyM' in at)) return void map.easeTo({ center, zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 } }, TO_WHERE_STANDING)
+    const room = Math.min(window.innerWidth, window.innerHeight - 120)
+    const zoom = Math.log2(room * EQUATOR_M * Math.cos(at.lat * Math.PI / 180) / (512 * 2 * at.accuracyM))
+    map.easeTo({ center, zoom: Math.min(zoom, SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: 0, left: 0, right: 0 } }, TO_WHERE_STANDING)
   }, [at, map])
   return null
 }
@@ -135,10 +145,11 @@ export default function MapView({
   // The map goes to the place it opens: the control moves the camera only on its own positions, which
   // may never come (an iPhone opened the place and stayed at the country's zoom).
   const [whereStanding, setWhereStanding] = useState<Position | Stood | null>(null)
-  // The control marks its own camera moves; a resize of the map's box (a phone turned) is no move of the
-  // visitor's either, and MapLibre's follow skips it the same way, by the entries it carries.
-  const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, 0?: unknown }) => {
-    if (!e.geolocateSource && !(e[0] instanceof ResizeObserverEntry)) recordHere.cancel()
+  // The control marks its own camera moves, and the page its own to where the phone stands; a resize of
+  // the map's box (a phone turned) is no move of the visitor's either, and MapLibre's follow skips it the
+  // same way, by the entries it carries.
+  const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, toWhereStanding?: boolean, 0?: unknown }) => {
+    if (!e.geolocateSource && !e.toWhereStanding && !(e[0] instanceof ResizeObserverEntry)) recordHere.cancel()
   }, [])
   // Not the place the page started with: an ask begun as it starts runs before this effect first does.
   const placeShown = useRef(detailPosition)

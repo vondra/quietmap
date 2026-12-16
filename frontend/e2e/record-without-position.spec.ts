@@ -134,6 +134,24 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await expect(page.getByTestId('record-here')).toHaveCount(0)
   })
 
+  test('a sharp fix after a coarse one opens the place, the visitor having touched nothing: the map\'s own move to the circle ends no wait', async ({ page, context }) => {
+    await context.grantPermissions(['microphone', 'geolocation'])
+    await context.setGeolocation({ ...STANDING, accuracy: 500 })
+    await signedInMap(page, { signedIn: false })
+    await page.clock.install()
+    await page.goto('/?record#lat=40&lng=0&z=4')
+    await expect(askButton(page)).toBeVisible()
+    await page.waitForTimeout(1500)
+    await page.clock.fastForward(20_000)
+    await expect(page.getByTestId('where-standing-said')).toHaveText('Your position was not found. Open your place on the map.')
+    await expect.poll(() => Number(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('z'))).toBeGreaterThan(11)
+    // Five seconds on, the GPS has the phone.
+    await page.clock.fastForward(5_000)
+    await context.setGeolocation(STANDING)
+    await expect(microphone(page)).toBeVisible()
+    await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+  })
+
   test('a position that comes after the browser\'s own wait passed, the question still open, is taken', async ({ page }) => {
     // The browser says after 20 s that it has none, as some do with their question unanswered; the
     // visitor allows it and the phone answers at 25 s.
