@@ -27,8 +27,9 @@ const wayOut = (() => {
  *  offer, `children`. */
 export function OpenInRealBrowser({ className = ROW, children }: { className?: string, children: ReactNode }) {
   if (!wayOut) return children
+  const address = () => wayOut.opens(window.location.href, recordHere.atThePhonesPlace())
   return (
-    <a className={className} href={wayOut.opens(window.location.href)} onClick={event => { event.currentTarget.href = wayOut.opens(window.location.href) }}>
+    <a className={className} href={address()} onClick={event => { event.currentTarget.href = address() }}>
       <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
       Open in {wayOut.name}
     </a>

@@ -191,6 +191,29 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     })
   }
 
+  test('the hand-over of the place the phone opened says so: the page Safari opens goes on asking the phone, and a take after a walk is filed where it stood', async ({ page, context }) => {
+    test.setTimeout(60_000)
+    await context.grantPermissions(['geolocation', 'microphone'])
+    // The app's browser gives the position and keeps the microphone; the page opened by its link, Safari's, has both.
+    await page.addInitScript(() => {
+      if (new URLSearchParams(location.search).has('browser')) return
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Permission denied', 'NotAllowedError') }
+    })
+    const { anonymous } = await signedInMap(page, { signedIn: false })
+    await page.goto(RECORD_LINK)
+    await microphone(page).tap()
+    const handOver = await page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari' }).getAttribute('href')
+    await page.goto(handOver!.replace('x-safari-', ''))
+    await expect(microphone(page)).toBeVisible()
+    await context.setGeolocation({ latitude: POINT.lat + 0.003, longitude: POINT.lng, accuracy: 8 })
+    await page.waitForTimeout(300)
+    await microphone(page).tap()
+    await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
+    await page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
+    await expect.poll(() => anonymous.length, { timeout: 30_000 }).toBe(1)
+    expect(anonymous[0].about).toMatchObject({ lat: expect.closeTo(POINT.lat + 0.003, 5) })
+  })
+
   test('the tap asks for the microphone once and the place offers Safari', async ({ page }) => {
     // Refused at once, as a browser refuses that never asks its visitor, or whose own question is on its way.
     await page.addInitScript(() => {
@@ -208,7 +231,7 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     await expect(link).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
     // The place is in the address Safari opens.
-    expect(await link.getAttribute('href')).toMatch(/^x-safari-http:\/\/127\.0\.0\.1:4173\/\?browser#.*&d=/)
+    expect(await link.getAttribute('href')).toMatch(/^x-safari-http:\/\/127\.0\.0\.1:4173\/\?browser=here#.*&d=/)
     await page.screenshot(shot('microphone-kept-iphone'))
     // Asked again by itself, a browser's question closed as it opened.
     await page.waitForTimeout(3500)

@@ -15,9 +15,11 @@ test('an iPhone opens the page in Safari, from an app whose browser gives Safari
   for (const userAgent of [SAFARI, INSTAGRAM_IPHONE]) {
     const browser = realBrowser(userAgent)
     assert.equal(browser?.name, 'Safari')
-    assert.equal(browser?.opens('https://quietmap.org/?record#lat=47.6&lng=-122.3&z=5'), 'x-safari-https://quietmap.org/?record&browser#lat=47.6&lng=-122.3&z=5')
-    assert.equal(browser?.opens('https://quietmap.org/#lat=47.6&d=47.6,-122.3'), 'x-safari-https://quietmap.org/?browser#lat=47.6&d=47.6,-122.3')
-    assert.equal(browser?.opens('https://quietmap.org/'), 'x-safari-https://quietmap.org/?browser')
+    assert.equal(browser?.opens('https://quietmap.org/?record#lat=47.6&lng=-122.3&z=5', false), 'x-safari-https://quietmap.org/?record&browser#lat=47.6&lng=-122.3&z=5')
+    assert.equal(browser?.opens('https://quietmap.org/#lat=47.6&d=47.6,-122.3', false), 'x-safari-https://quietmap.org/?browser#lat=47.6&d=47.6,-122.3')
+    // A place the phone's position opened says so, for the page there to go on asking the phone.
+    assert.equal(browser?.opens('https://quietmap.org/#lat=47.6&d=47.6,-122.3', true), 'x-safari-https://quietmap.org/?browser=here#lat=47.6&d=47.6,-122.3')
+    assert.equal(browser?.opens('https://quietmap.org/', false), 'x-safari-https://quietmap.org/?browser')
   }
 })
 
@@ -25,8 +27,8 @@ test('an Android app\'s browser opens the page in Chrome, its place kept before 
   const browser = realBrowser(WEBVIEW_ANDROID)
   assert.equal(browser?.name, 'Chrome')
   assert.equal(
-    browser?.opens('https://quietmap.org/?record#lat=47.6&d=47.6,-122.3'),
-    'intent://quietmap.org/?record&browser#lat=47.6&d=47.6,-122.3#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fquietmap.org%2F%3Frecord%26browser%23lat%3D47.6%26d%3D47.6%2C-122.3;end',
+    browser?.opens('https://quietmap.org/?record#lat=47.6&d=47.6,-122.3', true),
+    'intent://quietmap.org/?record&browser=here#lat=47.6&d=47.6,-122.3#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fquietmap.org%2F%3Frecord%26browser%3Dhere%23lat%3D47.6%26d%3D47.6%2C-122.3;end',
   )
 })
 

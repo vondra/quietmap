@@ -6,6 +6,7 @@
 // own time. A query, not a fragment: opened while the map is open, it loads the page again.
 import { parseHash, type Position } from './url-state.ts'
 import { SAME_PLACE_M } from './place-rules.ts'
+import { AT_THE_PHONES_PLACE, HANDED_OVER } from './real-browser.ts'
 import { COARSE_POSITION_M, type Fix, type Stood } from './take-place.ts'
 
 /** How long the phone is given, from the ask, to find its position to within SAME_PLACE_M: a phone's GPS
@@ -71,11 +72,12 @@ function stands(change: Partial<Standing>) {
 /** The place the phone's position opened, while it is the one shown: the very selection that act made,
  *  so that the same point chosen again by hand, from the history or a link, is the visitor's. A reload of
  *  the page keeps it: the point is kept for the tab, and the page that starts by a reload with that point
- *  in its address takes its starting place for the phone's. */
+ *  in its address takes its starting place for the phone's; so does the page another browser handed the
+ *  phone's place to (real-browser.ts). */
 const KEPT = 'quietmap.place-by-phone'
 const keptAs = (place: Position) => `${place.lat},${place.lng}`
-const startsAtThePhonesPlace = named !== null && tabKeeps.get(KEPT) === keptAs(named)
-  && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
+const startsAtThePhonesPlace = named !== null && (new URLSearchParams(window.location.search).get(HANDED_OVER) === AT_THE_PHONES_PLACE
+  || (tabKeeps.get(KEPT) === keptAs(named) && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'))
 let placeByPhone: Position | null = null
 function byPhone(place: Position | null) {
   placeByPhone = place
@@ -148,7 +150,7 @@ export const recordHere = {
    *  goes to a circle the phone may stand in, and the place the page started with. */
   opensWith(open: (at: Position) => void, near: (at: Stood) => void, started: Position | null) {
     map = { open, near }
-    if (startsAtThePhonesPlace) placeByPhone = started
+    if (startsAtThePhonesPlace) byPhone(started)
   },
 
   /** Asks the phone where it stands, to open the place there: at once at a fix within SAME_PLACE_M, the
@@ -199,6 +201,9 @@ export const recordHere = {
     }
     if (place) stands({ wish: null })
   },
+
+  /** Whether the place shown is one the phone's position opened, for the address handed to another browser. */
+  atThePhonesPlace: () => placeByPhone !== null,
 
   /** Whether `place` is the one the phone's position opened: a take captures it as it starts. */
   openedByPhone: (place: Position) => place === placeByPhone,
