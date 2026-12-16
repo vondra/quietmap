@@ -48,7 +48,7 @@ fn aircraft_kinds(kinds: &[f64; 5]) -> Value {
         for (name, part) in NAMES.iter().zip(kinds) {
             let share = part / total;
             if share >= 0.005 {
-                object.insert((*name).into(), json!((share * 1000.0).round() / 1000.0));
+                object.insert((*name).into(), json!(rounded(share, 1000.0)));
             }
         }
     }
@@ -109,7 +109,7 @@ fn path_account(
 /// night, their mean height above the ground there and type (none without flights); the
 /// helicopters a day above the lowest band.
 fn aircraft_events(cell: &tiles::aircraft_events::EventCell) -> Value {
-    let per_day = |value: f32| (f64::from(value) * 1000.0).round() / 1000.0;
+    let per_day = |value: f32| rounded(f64::from(value), 1000.0);
     let bands = &cell.bands;
     json!({
         "above_db": tiles::aircraft_events::EVENT_BANDS_DB,
@@ -124,9 +124,14 @@ fn aircraft_events(cell: &tiles::aircraft_events::EventCell) -> Value {
     })
 }
 
+/// A number to the nearest `1 / per_unit`.
+fn rounded(value: f64, per_unit: f64) -> f64 {
+    (value * per_unit).round() / per_unit
+}
+
 /// A number to a tenth (dB, m).
 fn tenth(value: f64) -> f64 {
-    (value * 10.0).round() / 10.0
+    rounded(value, 10.0)
 }
 
 /// A group's or a footprint's id as the list and the map name it: 16 hex digits.
@@ -146,7 +151,7 @@ const DECIMETRE_PER_DEGREE: f64 = 1e6;
 /// A point of the click's frame (metres) as [lat, lon], rounded to `1 / per_degree` degrees.
 fn lat_lon(frame: &LocalFrame, metres: [f64; 2], per_degree: f64) -> [f64; 2] {
     let (lat, lon) = frame.to_mercator(metres).to_degrees();
-    [lat, lon].map(|degrees| (degrees * per_degree).round() / per_degree)
+    [lat, lon].map(|degrees| rounded(degrees, per_degree))
 }
 
 /// A façade receiver: [lat, lon] 0.1 m in front of its wall, the wall's outward bearing and the
@@ -242,7 +247,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
                 "altitude_m": flight.altitude_m.round(),
                 "track": flight.track.iter().map(|line| {
                     line.iter().map(|[lat, lon]| {
-                        [(lat * 1e5).round() / 1e5, (lon * 1e5).round() / 1e5]
+                        [rounded(*lat, 1e5), rounded(*lon, 1e5)]
                     }).collect::<Vec<_>>()
                 }).collect::<Vec<_>>(),
             })
@@ -251,7 +256,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
     let mut totals = Map::new();
     periods(&mut totals, &total);
     let statistics = &update.statistics;
-    let line = json!({
+    let mut line = json!({
         "seq": sequence,
         "partial": update.partial,
         "center": [update.lat, update.lon],
@@ -283,7 +288,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         // and the air's absorption per octave band (dB/km).
         "weather": update.weather.map(|weather| json!({
             "favourable_percent": weather.favourable.by_sector.map(|row| row.map(|p| (p * 100.0).round() as u8)),
-            "alpha_db_per_km": weather.alpha_db_per_km.map(|alpha| (alpha * 100.0).round() / 100.0),
+            "alpha_db_per_km": weather.alpha_db_per_km.map(|alpha| rounded(alpha, 100.0)),
         })),
         "total_lden": totals.get("lden"),
         "total": totals,
@@ -313,7 +318,6 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
             "elapsed_ms": (statistics.elapsed_seconds * 1000.0).round(),
         },
     });
-    let mut line = line;
     if let Some(surroundings) = update.surroundings {
         line["surroundings"] = json!({
             "radius_m": surroundings.radius_m,
@@ -328,7 +332,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         line["pieces"] = Value::Array(pieces);
     }
     if let Some(arrival) = &update.arrival {
-        line["arrival"] = arrival_json(update, arrival);
+        line["arrival"] = arrival_json(&update.frame, arrival);
     }
     Ok(line.to_string())
 }

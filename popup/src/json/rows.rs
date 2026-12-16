@@ -1,7 +1,7 @@
 //! A row of the visitor's list as JSON: its object named by its parts, what it delivers, its share,
 //! how its sound reaches the click, its parts and what the map draws of it.
 
-use super::{DECIMETRE_PER_DEGREE, hex_id, lat_lon, path_account, periods, sone, tenth};
+use super::{DECIMETRE_PER_DEGREE, hex_id, lat_lon, path_account, periods, rounded, sone, tenth};
 use crate::rows::Row;
 use crate::update::Update;
 use serde_json::{Map, Value, json};
@@ -105,7 +105,7 @@ pub(super) fn row_json(update: &Update, row: &Row) -> Result<Value, String> {
         object.insert("shot_bands_db".into(), bands);
     }
     if let Some(heard) = contributor.heard {
-        let rate = |value: f64| (value * 100.0).round() / 100.0;
+        let rate = |value: f64| rounded(value, 100.0);
         object.insert(
             "heard".into(),
             json!({

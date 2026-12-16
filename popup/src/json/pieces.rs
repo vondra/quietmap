@@ -2,11 +2,12 @@
 
 use super::{
     CENTIMETRE_PER_DEGREE, DECIMETRE_PER_DEGREE, facade_receiver, hex_id, lat_lon, lden,
-    path_account, periods, tenth,
+    path_account, periods, rounded, tenth,
 };
 use crate::listing::{Arrival, EvaluatedPiece};
 use crate::update::Update;
 use serde_json::{Map, Value, json};
+use tiles::geo::LocalFrame;
 
 /// One piece of an opened row: where it lies, what it emits and delivers, every ray it was summed
 /// over with its terms (and, asked alone, the ground and walls under each), and its sound path.
@@ -55,14 +56,14 @@ pub(super) fn piece_json(
                 tenth(t.air_db), t.slant_m.round(),
                 tenth(t.foliage_db[0]), tenth(t.foliage_db[1]),
             ]);
-            let mut listed = json!([lat, lon, (ray.angle_rad * 1e6).round() / 1e6,
+            let mut listed = json!([lat, lon, rounded(ray.angle_rad, 1e6),
                 lden(&ray.energy), terms]);
             // The asked piece's rays: the ground (distance from the source m, altitude m, G),
             // the source's altitude and the walls (distance m, height m, a building's) under each.
             if let Some(profile) = &ray.profile {
                 listed.as_array_mut().expect("an array").push(json!({
                     "ground": profile.ground.iter().map(|[distance, altitude, g]| {
-                        json!([tenth(*distance), tenth(*altitude), (g * 100.0).round() / 100.0])
+                        json!([tenth(*distance), tenth(*altitude), rounded(*g, 100.0)])
                     }).collect::<Vec<_>>(),
                     "source_altitude_m": tenth(profile.source_altitude_m),
                     "walls": profile.walls.iter().map(|(distance, height, building)| {
@@ -80,9 +81,9 @@ pub(super) fn piece_json(
 
 /// How the asked source's sound arrives in calm air: the share of its energy whose rays see the
 /// point, bend over a building or wall, or over terrain, and what the screening takes of each.
-pub(super) fn arrival_json(update: &Update, arrival: &Arrival) -> Value {
+pub(super) fn arrival_json(frame: &LocalFrame, arrival: &Arrival) -> Value {
     let calm: f64 = arrival.edges.iter().map(|edge| edge[2]).sum();
-    let mut arrival_json = json!({
+    let mut object = json!({
         "pieces": arrival.pieces,
         "edges": crate::listing::EDGES
             .iter()
@@ -96,7 +97,7 @@ pub(super) fn arrival_json(update: &Update, arrival: &Arrival) -> Value {
             .collect::<Vec<_>>(),
     });
     if let Some(facade) = &arrival.facade {
-        arrival_json["facade"] = facade_receiver(&update.frame, facade);
+        object["facade"] = facade_receiver(frame, facade);
     }
-    arrival_json
+    object
 }
