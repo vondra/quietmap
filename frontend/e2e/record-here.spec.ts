@@ -8,16 +8,12 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap, wavOf } from './media-server'
-import { IPHONE, PHONE, POINT, mapUrl, popupRequests } from './support'
+import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, mapUrl, microphone, popupRequests } from './support'
 
 /** Where the installed map starts (public/manifest.webmanifest). */
 const START = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8')).start_url as string
-/** The address of a task's link, with the map's view at the test's point and no place named. */
-const LINK = `/?record${mapUrl(POINT).slice(1)}`
 
-const STANDING = { latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 }
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
-const microphone = (page: Page) => page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })
 /** How often the page asked the phone where it stands. */
 const countPositionWatches = (page: Page) => page.addInitScript(() => {
   const watch = navigator.geolocation.watchPosition.bind(navigator.geolocation)
@@ -107,7 +103,7 @@ test.describe('phone', () => {
   test('the recorder\'s own file comes with the page, before any tap', async ({ page }) => {
     await signedInMap(page)
     const worklet = page.waitForRequest(request => /\/assets\/recorder-worklet-.*\.js$/.test(new URL(request.url()).pathname))
-    await page.goto(LINK)
+    await page.goto(RECORD_LINK)
     await worklet
   })
 

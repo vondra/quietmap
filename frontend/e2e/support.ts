@@ -76,9 +76,17 @@ export const IPHONE = {
   hasTouch: true,
 }
 
+/** The phone standing at the test's point, sure of itself to 8 m. */
+export const STANDING = { latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 }
+/** The open place's microphone, on a touch screen. */
+export const microphone = (page: Page) => page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })
+
 export function mapUrl(point: PixelCenter, layers = 'road', zoom = TILE_Z): string {
   return `/#lat=${point.lat}&lng=${point.lng}&z=${zoom}&bm=terrain&ro=${layers}`
 }
+
+/** The address of a task's link, /?record, with the map's view at the test's point and no place named. */
+export const RECORD_LINK = `/?record${mapUrl(POINT).slice(1)}`
 
 /** The test point's sone (or Lden in dB), one adjacent cell below the scale and the rest unassessed. */
 function hm3Tile(point?: PixelCenter, level?: number, lden = false): Buffer {

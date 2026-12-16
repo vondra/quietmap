@@ -2,7 +2,7 @@
 // and the phone sheet that both draw it (components/PlaceMedia.tsx). It holds the place's items, what is
 // on its way to the account, and the recording, which belongs to the account and the place it started
 // at, or to where the phone stood once it walked on from the place its position had opened
-// (record-here.ts): another place or account ends it, kept for its own. A take or a photo stays in the browser until
+// (take-place.ts): another place or account ends it, kept for its own. A take or a photo stays in the browser until
 // its account keeps it, through a sign-out, a reload and back (pending-uploads.ts), and goes one at a
 // time, in parts, so that what a weak line already carried is not sent again (upload-in-parts.ts), sent
 // again by itself after a pause that grows while nothing gets through, at once when the browser is back

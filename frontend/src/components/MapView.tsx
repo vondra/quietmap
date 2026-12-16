@@ -148,10 +148,10 @@ export default function MapView({
     if (!e.geolocateSource && !(e[0] instanceof ResizeObserverEntry)) recordHere.cancel()
   }, [])
   // Not the place the page started with: an ask begun as it starts runs before this effect first does.
-  const shown = useRef(detailPosition)
+  const placeShown = useRef(detailPosition)
   useEffect(() => {
-    if (shown.current === detailPosition) return
-    shown.current = detailPosition
+    if (placeShown.current === detailPosition) return
+    placeShown.current = detailPosition
     recordHere.shows(detailPosition ?? null)
   }, [detailPosition])
 

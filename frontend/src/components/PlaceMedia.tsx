@@ -147,6 +147,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
     void audio.play().catch(() => {})
   }
   const shownKind = (upload ?? item) && opened?.kind
+  const problem = shown.problem && <p role="alert" className="text-destructive">{shown.problem}</p>
   return (
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
       {recording && (
@@ -173,9 +174,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
       )}
       {recording && <WhileRecording windy={recording.windy} />}
       {/* Where the browser kept the microphone and the phone has its own to offer, the way there says it all. */}
-      {shown.problem && (shown.microphoneKept
-        ? <OpenInRealBrowser className={`${CHIP} self-start font-medium text-foreground`}><p role="alert" className="text-destructive">{shown.problem}</p></OpenInRealBrowser>
-        : <p role="alert" className="text-destructive">{shown.problem}</p>)}
+      {shown.microphoneKept ? <OpenInRealBrowser className={`${CHIP} self-start font-medium text-foreground`}>{problem}</OpenInRealBrowser> : problem}
       {(pending.length > 0 || items.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {pending.map(each => (

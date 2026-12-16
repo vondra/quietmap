@@ -8,15 +8,11 @@
 // microphone the browser keeps is asked for once a tap, and offers the phone's own browser the same way.
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap } from './media-server'
-import { IPHONE, PHONE, POINT, canvasCenter, mapUrl, popupRequests } from './support'
+import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, microphone, popupRequests } from './support'
 
-/** The address of a task's link, with the map's view at the test's point and no place named. */
-const LINK = `/?record${mapUrl(POINT).slice(1)}`
 /** An Android app's own browser, by its name. */
 const APP_ON_ANDROID = { ...PHONE, userAgent: PHONE.userAgent.replace(')', '; wv)') }
-const STANDING = { latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 }
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
-const microphone = (page: Page) => page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })
 const askButton = (page: Page) => page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })
 
 test.describe('an iPhone whose browser refuses the position', () => {
@@ -24,7 +20,7 @@ test.describe('an iPhone whose browser refuses the position', () => {
 
   test('the page offers Safari, the word still in the address and a mark with it, and says nothing to read', async ({ page }) => {
     await signedInMap(page, { signedIn: false })
-    await page.goto(LINK)
+    await page.goto(RECORD_LINK)
     const here = page.getByTestId('record-here')
     await expect(here).toHaveText('Open in Safari')
     const link = here.getByRole('link', { name: 'Open in Safari' })
@@ -36,7 +32,7 @@ test.describe('an iPhone whose browser refuses the position', () => {
 
   test('the page Safari opened by that link offers it no more: it says where to allow the position', async ({ page }) => {
     await signedInMap(page, { signedIn: false })
-    await page.goto(LINK.replace('?record', '?record&browser'))
+    await page.goto(RECORD_LINK.replace('?record', '?record&browser'))
     const here = page.getByTestId('record-here')
     await expect(here.getByRole('alert')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
     await expect(here.getByRole('link')).toHaveCount(0)
@@ -54,7 +50,7 @@ test.describe('an Android app\'s browser that refuses the position', () => {
 
   test('the page offers Chrome', async ({ page }) => {
     await signedInMap(page, { signedIn: false })
-    await page.goto(LINK)
+    await page.goto(RECORD_LINK)
     const link = page.getByTestId('record-here').getByRole('link', { name: 'Open in Chrome' })
     await expect(link).toBeVisible()
     expect(await link.getAttribute('href')).toMatch(/^intent:\/\/127\.0\.0\.1:4173\/\?record&browser#lat=.*#Intent;scheme=http;package=com\.android\.chrome;S\.browser_fallback_url=http%3A%2F%2F127\.0\.0\.1%3A4173%2F%3Frecord%26browser%23lat.*;end$/)
@@ -68,7 +64,7 @@ test.describe('a phone\'s own browser that refuses the position', () => {
   test('the page says where to allow the position, and a place opened by hand records, its take filed there', async ({ page }) => {
     test.setTimeout(60_000)
     const { anonymous } = await signedInMap(page, { signedIn: false })
-    await page.goto(LINK)
+    await page.goto(RECORD_LINK)
     await expect(page.getByTestId('record-here')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
     await page.screenshot(shot('refused-phone'))
     const { x, y } = await canvasCenter(page)
@@ -97,7 +93,7 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
       }
     }, [POINT.lat, POINT.lng])
     await signedInMap(page, { signedIn: false })
-    await page.goto(LINK)
+    await page.goto(RECORD_LINK)
     const ask = askButton(page)
     await expect(page.getByTestId('record-here')).toHaveText('Use my location')
     // A button to press says nothing of being busy.
@@ -189,7 +185,7 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
       }
     })
     await signedInMap(page, { signedIn: false })
-    await page.goto(LINK)
+    await page.goto(RECORD_LINK)
     await microphone(page).tap()
     const link = page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari' })
     await expect(link).toBeVisible()

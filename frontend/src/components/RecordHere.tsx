@@ -8,7 +8,7 @@
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { ExternalLink, LocateFixed } from 'lucide-react'
 import { HANDED_OVER, realBrowser } from '../lib/real-browser'
-import { MICROPHONE_ID, forgetWord, recordHere, type Standing } from '../lib/record-here'
+import { MICROPHONE_ID, forgetWord, recordHere, tabKeeps, type Standing } from '../lib/record-here'
 
 /** A row of the search field's card: its icon where its places' rows have theirs, a touch screen's height. */
 const ROW = 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-medium text-foreground hover:bg-accent'
@@ -17,11 +17,8 @@ const KEPT = 'quietmap.handed-over'
 /** The phone's own browser to offer: none on a page it opened already, which the address's mark tells;
  *  the mark is kept for the tab, through a reload, and leaves the address, which may be copied. */
 const wayOut = (() => {
-  let handedOver = new URLSearchParams(window.location.search).has(HANDED_OVER)
-  try {
-    if (handedOver) sessionStorage.setItem(KEPT, '1')
-    else handedOver = sessionStorage.getItem(KEPT) !== null
-  } catch { /* A browser without storage knows it until a reload. */ }
+  const handedOver = new URLSearchParams(window.location.search).has(HANDED_OVER) || tabKeeps.get(KEPT) !== null
+  if (handedOver) tabKeeps.set(KEPT, '1')
   forgetWord(HANDED_OVER)
   return handedOver ? null : realBrowser(navigator.userAgent)
 })()

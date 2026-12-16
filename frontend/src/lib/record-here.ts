@@ -4,7 +4,8 @@
 // place carries who opened it, the phone's position or the visitor's hand, from the act that opened it,
 // through a reload too, and a take made at the phone's place is filed where the phone stood in the take's
 // own time. A query, not a fragment: opened while the map is open, it loads the page again.
-import { parseDetailPosition, type Position } from './url-state.ts'
+import { samePoint } from './coordinates.ts'
+import { parseHash, type Position } from './url-state.ts'
 import { SAME_PLACE_M } from './place-rules.ts'
 import { COARSE_POSITION_M, type Fix, type Stood } from './take-place.ts'
 
@@ -26,6 +27,19 @@ export interface Standing {
 /** The open place's microphone (PlaceMedia), which takes the focus of the control it replaces (RecordHere). */
 export const MICROPHONE_ID = 'place-microphone'
 
+/** What the tab keeps through a reload, a word under a key; a browser without storage keeps it until one. */
+export const tabKeeps = {
+  get(key: string): string | null {
+    try { return sessionStorage.getItem(key) } catch { return null }
+  },
+  set(key: string, word: string | null) {
+    try {
+      if (word === null) sessionStorage.removeItem(key)
+      else sessionStorage.setItem(key, word)
+    } catch { /* Kept until a reload. */ }
+  },
+}
+
 /** A word leaves the address without loading the page again. */
 export function forgetWord(word: string) {
   const query = new URLSearchParams(window.location.search)
@@ -35,7 +49,7 @@ export function forgetWord(word: string) {
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
 }
 
-const named = parseDetailPosition(new URLSearchParams(window.location.hash.slice(1)).get('d'))
+const named = parseHash().detailPosition
 /** Read as the page starts: on a touch screen, where a visitor stands at the place and the microphone
  *  is; a place the address names is the one it opens. The word leaves the address once a place is open,
  *  which a reload or a copied link then opens; until then it stays, for the page opened in another browser. */
@@ -45,13 +59,13 @@ let standing: Standing = {
 }
 if (!standing.wish) forgetWord('record')
 const listeners = new Set<() => void>()
-function stands(next: Partial<Standing>) {
+function stands(change: Partial<Standing>) {
+  const next = { ...standing, ...change }
   // Once a place was open the wish is over: a place the visitor opens later is theirs.
-  const wish = standing.wish === null ? null : next.wish === undefined ? standing.wish : next.wish
-  const said = next.said === undefined ? standing.said : next.said
-  if (wish === standing.wish && said === standing.said) return
-  standing = { wish, said }
-  if (!wish) forgetWord('record')
+  if (standing.wish === null) next.wish = null
+  if (next.wish === standing.wish && next.said === standing.said) return
+  standing = next
+  if (!next.wish) forgetWord('record')
   listeners.forEach(listener => listener())
 }
 
@@ -59,24 +73,15 @@ function stands(next: Partial<Standing>) {
  *  that act gives, and kept for the tab, so that a page loaded again with it in the address knows it too. */
 const KEPT = 'quietmap.place-by-phone'
 const keptAs = (place: Position) => `${place.lat},${place.lng}`
-let placeByPhone: Position | null = null
+let placeByPhone: Position | null = named && tabKeeps.get(KEPT) === keptAs(named) ? { lat: named.lat, lng: named.lng } : null
 function byPhone(place: Position | null) {
   placeByPhone = place
-  try {
-    if (place) sessionStorage.setItem(KEPT, keptAs(place))
-    else sessionStorage.removeItem(KEPT)
-  } catch { /* A browser without storage knows it until a reload. */ }
+  tabKeeps.set(KEPT, place && keptAs(place))
 }
-try {
-  if (named && sessionStorage.getItem(KEPT) === keptAs(named)) placeByPhone = { lat: named.lat, lng: named.lng }
-} catch { /* As above. */ }
 
-/** The one watch of the phone's position, from the first ask until the browser refuses; paused while the
- *  page is not seen. */
+/** The one watch of the phone's position, from the first ask until the browser refuses; while the page is
+ *  not seen it is cleared, its number kept for the page to watch again. */
 let watch: number | null = null
-let watched = false
-/** Whether the phone ever told this page where it stands. */
-let told = false
 /** The newest fix, and while a take records every fix since it began. */
 let fixes: Fix[] = []
 let taking = false
@@ -88,25 +93,21 @@ let map: { open: (at: Position) => void, near: (at: Stood) => void } | null = nu
 
 function watches() {
   if (watch !== null) navigator.geolocation.clearWatch(watch)
-  watched = true
   watch = navigator.geolocation.watchPosition(({ coords }) => {
     const fix = { lat: coords.latitude, lng: coords.longitude, accuracyM: Math.round(coords.accuracy), time: Date.now() }
-    told = true
     fixes = taking ? [...fixes, fix] : [fix]
     if (!opening) return
     if (fix.accuracyM <= (opening.waited ? COARSE_POSITION_M : SAME_PLACE_M)) return opens(fix)
     if (!opening.best || fix.accuracyM < opening.best.accuracyM) opening.best = fix
   }, error => {
     // Only the refusal ends the watch: a phone with no position yet answers an error and then a fix.
-    if (error.code !== error.PERMISSION_DENIED) return
-    refused()
+    if (error.code === error.PERMISSION_DENIED) refused()
   }, POSITION_OPTIONS)
 }
 
 function refused() {
   if (watch !== null) navigator.geolocation.clearWatch(watch)
   watch = null
-  watched = false
   fixes = []
   if (!opening) return
   clearTimeout(opening.wait)
@@ -125,14 +126,10 @@ function opens(fix: Fix) {
 
 // Unseen, the phone may move: the fixes kept are dropped as the page comes back, and the watch begins anew.
 document.addEventListener('visibilitychange', () => {
-  if (!watched) return
-  if (document.visibilityState === 'visible') {
-    if (!taking) fixes = []
-    watches()
-  } else if (watch !== null) {
-    navigator.geolocation.clearWatch(watch)
-    watch = null
-  }
+  if (watch === null) return
+  if (document.visibilityState === 'hidden') return navigator.geolocation.clearWatch(watch)
+  if (!taking) fixes = []
+  watches()
 })
 // A page loaded again with the phone's place in its address goes on watching, as it did before.
 if (placeByPhone && 'geolocation' in navigator) watches()
@@ -173,16 +170,15 @@ export const recordHere = {
   },
 
   /** The visitor moved the map, or the locate button was put out, before the phone's position came: a
-   *  late answer would take the map from where the visitor went. A phone that has not told yet is asked
-   *  no more; one that has is watched on, for a take. */
+   *  late answer would take the map from where the visitor went. A phone that has told nothing is asked no
+   *  more; one that has is watched on, for a take. */
   cancel() {
     if (!opening) return
     clearTimeout(opening.wait)
     opening = null
-    if (!told && watch !== null) {
+    if (!fixes.length && watch !== null) {
       navigator.geolocation.clearWatch(watch)
       watch = null
-      watched = false
     }
     stands({ wish: 'ask' })
   },
@@ -190,7 +186,7 @@ export const recordHere = {
   /** The page tells the place it shows, at each change. Any place but the very one the phone's position
    *  opened is the visitor's own, however near, and no late fix replaces it; a place open ends the wish. */
   shows(place: Position | null) {
-    if (!place || !placeByPhone || keptAs(place) !== keptAs(placeByPhone)) {
+    if (!place || !samePoint(place, placeByPhone)) {
       byPhone(null)
       recordHere.cancel()
     }
@@ -198,7 +194,7 @@ export const recordHere = {
   },
 
   /** Whether `place` is the one the phone's position opened: a take captures it as it starts. */
-  openedByPhone: (place: Position) => placeByPhone !== null && keptAs(place) === keptAs(placeByPhone),
+  openedByPhone: (place: Position) => samePoint(place, placeByPhone),
 
   /** Keeps the phone's fixes while a take records; the function returned ends that and gives them, the
    *  newest from before the take first. */

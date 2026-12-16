@@ -6,12 +6,10 @@
 // fix replaces it. Without an account the take carries its place alone.
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap } from './media-server'
-import { PHONE, POINT, canvasCenter, mapUrl, popupRequests } from './support'
+import { PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, microphone, popupRequests } from './support'
 
-const STANDING = { latitude: POINT.lat, longitude: POINT.lng, accuracy: 8 }
 /** `metres` up the road from where the phone stood first. */
 const walked = (metres: number, accuracy: number) => ({ latitude: POINT.lat + metres / 111_320, longitude: POINT.lng, accuracy })
-const microphone = (page: Page) => page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' })
 const recording = (page: Page) => page.getByTestId('place-media').getByTestId('recording-time')
 const stop = (page: Page) => page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
 /** The page has the phone's fix: the next one it is given is a later one. */
@@ -108,7 +106,7 @@ test('a fix that comes after the visitor opened a place by hand does not replace
     Object.assign(window, { phoneTells: (latitude: number, longitude: number, accuracy: number) => asked.at(-1)?.({ coords: { latitude, longitude, accuracy } } as GeolocationPosition) })
   })
   const { anonymous } = await signedInMap(page, { signedIn: false })
-  await page.goto(`/?record${mapUrl(POINT).slice(1)}`)
+  await page.goto(RECORD_LINK)
   await expect(page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })).toBeVisible()
   const { x, y } = await canvasCenter(page)
   await page.touchscreen.tap(x + 60, y)
