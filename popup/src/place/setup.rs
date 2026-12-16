@@ -3,7 +3,6 @@
 
 use crate::aircraft::boxes::AIRCRAFT_REACH_M;
 use crate::aircraft::horizons::{Horizons, TERRAIN_REACH_M};
-use crate::aircraft::reads_fine_boxes;
 use crate::answer::{Options, rings_needed};
 use crate::building::BuildingClick;
 use crate::building::is_own_home_plant;
@@ -13,7 +12,8 @@ use crate::candidates::{
 use crate::obstacles::exterior_anchor_and_seed;
 use crate::obstacles::{Footprint, Scene};
 use crate::place::io::{
-    anchor_ring1, parse_ring_into_scene, parse_ring1_obstacles, ring1_matches_anchor,
+    RING1_KINDS, anchor_ring1, parse_ring_into_scene, parse_ring1_obstacles, ring1_matches_anchor,
+    ring1_tiles, ring1_wants,
 };
 use crate::place::run::RunStats;
 use crate::place::select::PlaceLayer;
@@ -107,26 +107,12 @@ pub(crate) fn classify_click_and_anchor<'a>(
     let click_frame = LocalFrame::at(click_origin);
     let click_centre = TileId::containing(click_origin);
 
-    let click_r1_tiles = [click_centre.ring(0), click_centre.ring(1)].concat();
-    let click_r1_kinds = vec![
-        Kind::Terrain,
-        Kind::Obstacles,
-        Kind::Sources,
-        Kind::Aircraft,
-        Kind::AircraftFar,
-        Kind::AircraftRolls,
-    ];
-    let click_r1_owned =
-        RingFiles::read(
-            release,
-            click_r1_tiles,
-            click_r1_kinds,
-            |tile, kind| match kind {
-                Kind::Aircraft => reads_fine_boxes(&click_frame, tile),
-                Kind::AircraftFar => !reads_fine_boxes(&click_frame, tile),
-                _ => true,
-            },
-        )?;
+    let click_r1_owned = RingFiles::read(
+        release,
+        ring1_tiles(click_centre),
+        RING1_KINDS.to_vec(),
+        |tile, kind| ring1_wants(&click_frame, tile, kind),
+    )?;
     let mut stats = RunStats::new(started);
     stats.add_read(&click_r1_owned);
     let _ = click_r1_cell.set(click_r1_owned);
