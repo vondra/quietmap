@@ -184,6 +184,9 @@ export function startRecording(
 
   void (async () => {
     try {
+      // Not before the caller holds the recorder: a browser without the worklet throws here at once, and
+      // a take ended inside the call that makes it left the page with a recorder that could not end.
+      await null
       // The worklet loads while the browser asks for the microphone, not after.
       const worklet = context.audioWorklet.addModule(workletUrl)
       worklet.catch(() => {})
@@ -207,6 +210,8 @@ export function startRecording(
         channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { blockSamples: Math.round(rate / BLOCKS_A_SECOND) },
       })
       node.port.onmessage = (event: MessageEvent<Float32Array>) => keep(event.data)
+      // A worklet that dies gives no more samples, the audio still running: the take ends with what it has.
+      node.addEventListener('processorerror', () => end('interrupted', CANNOT_RECORD, true))
       // Safari runs only nodes that reach the speakers; this one reaches them silent.
       const silence = context.createGain()
       silence.gain.value = 0
@@ -227,7 +232,8 @@ export function startRecording(
         show()
       }
     } catch {
-      end(null, CANNOT_RECORD)
+      // A browser that cannot set the recorder up: the phone's own may.
+      end(null, CANNOT_RECORD, true)
     }
   })()
   show()

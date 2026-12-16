@@ -174,6 +174,23 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
 test.describe('an iPhone whose browser keeps the microphone', () => {
   test.use({ ...IPHONE, permissions: ['geolocation'], geolocation: STANDING })
 
+  for (const [how, without] of [
+    ['has no audio worklet', () => Object.defineProperty(AudioContext.prototype, 'audioWorklet', { get: () => undefined })],
+    ['cannot load the recorder\'s worklet', () => { AudioWorklet.prototype.addModule = () => Promise.reject(new Error('not loaded')) }],
+  ] as const) {
+    test(`a browser that ${how} ends the tap with the way to Safari, and the microphone can be tapped again`, async ({ page, context }) => {
+      await context.grantPermissions(['geolocation', 'microphone'])
+      await page.addInitScript(without)
+      await signedInMap(page, { signedIn: false })
+      await page.goto(RECORD_LINK)
+      await microphone(page).tap()
+      await expect(page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari' })).toBeVisible()
+      // The take's row is gone and the microphone is not held by a take that cannot end.
+      await expect(page.getByTestId('recording-waits')).toHaveCount(0)
+      await expect(microphone(page)).toBeEnabled()
+    })
+  }
+
   test('the tap asks for the microphone once and the place offers Safari', async ({ page }) => {
     // Refused at once, as a browser refuses that never asks its visitor, or whose own question is on its way.
     await page.addInitScript(() => {
