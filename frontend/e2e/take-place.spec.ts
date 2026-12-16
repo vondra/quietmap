@@ -5,7 +5,7 @@
 // reload. A place the visitor opened by hand keeps its takes, 20 m from the phone's place too, and no late
 // fix of a position asked for again replaces it. Without an account the take carries its place alone.
 import { expect, test, type Page } from '@playwright/test'
-import { signedInMap } from './media-server'
+import { ACCOUNT, json, signedInMap } from './media-server'
 import { PHONE, POINT, STANDING, canvasCenter, mapUrl, microphone, popupRequests } from './support'
 
 /** `metres` up the road from where the phone stood first. */
@@ -169,6 +169,21 @@ test('a page loaded again with the phone\'s place in its address still files a t
   await stop(page)
   await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1)
   expect(sent[0].about).toMatchObject({ lat: expect.closeTo(walked(330, 0).latitude, 5) })
+})
+
+test('a take made before the session is known keeps where the phone stood, for the account it then goes to', async ({ page }) => {
+  test.setTimeout(60_000)
+  const { sent } = await signedInMap(page, { signedIn: false })
+  let known = false
+  await page.route('**/api/me', route => known ? json(route, { email: ACCOUNT, titles: [], recent: [] }) : route.fulfill({ status: 500 }))
+  await page.goto('/?record')
+  await microphone(page).tap()
+  await expect(recording(page)).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
+  await stop(page)
+  known = true
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1)
+  expect(sent[0].about.details).toMatchObject({ stood: { lat: expect.closeTo(POINT.lat, 5), accuracyM: STANDING.accuracy } })
 })
 
 test('without an account too, a take is filed where the phone stood in its own time, and says no more of the phone', async ({ page, context }) => {

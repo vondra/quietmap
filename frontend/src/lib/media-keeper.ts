@@ -90,8 +90,9 @@ export function createMediaKeeper(start: typeof startRecording) {
 
   async function send(id: string) {
     const upload = shown.pending.find(pending => pending.id === id)
-    // Every sending passes here, Send again too: a take whose session is not known yet waits for it.
-    if (!upload || !sendsNow(upload)) return
+    // Every sending passes here, Send again too: none before the session is known, nor before the time
+    // the server gave.
+    if (!upload || !sendsNow(upload) || (upload.notBefore ?? 0) > Date.now()) return
     upload.sending?.abort()
     const sending = new AbortController()
     change(id, { sending })
@@ -124,7 +125,7 @@ export function createMediaKeeper(start: typeof startRecording) {
    *  Another account's would be refused: they wait for their account. */
   function resendNextDue() {
     clearTimeout(resendTimer)
-    if (shown.account === undefined || shown.pending.some(pending => pending.sending)) return
+    if (shown.pending.some(pending => pending.sending)) return
     const next = shown.pending.filter(pending => sendsNow(pending) && pending.resendAt !== null)
       .reduce<Pending | null>((first, pending) => first && first.resendAt! <= pending.resendAt! ? first : pending, null)
     if (!next) return
@@ -141,8 +142,9 @@ export function createMediaKeeper(start: typeof startRecording) {
     resendNextDue()
   }
 
-  /** An upload this page sends now: the account's shown, or one without an account, by its own route. */
-  const sendsNow = (pending: Pending) => pending.account !== undefined && (pending.account === null || pending.account === shown.account)
+  /** An upload this page sends now, the session known: the account's shown, or one without an account, by
+   *  its own route. */
+  const sendsNow = (pending: Pending) => shown.account !== undefined && pending.account !== undefined && (pending.account === null || pending.account === shown.account)
 
   /** The session known, the takes made before it go its way: the account's, or none. */
   function decideUndecided() {
@@ -150,7 +152,8 @@ export function createMediaKeeper(start: typeof startRecording) {
     if (account === undefined || !shown.pending.some(pending => pending.account === undefined)) return
     show({ pending: shown.pending.map(pending => {
       if (pending.account !== undefined) return pending
-      const decided = { ...pending, account }
+      // Where the phone stood is an account's take's to say: a take that turns out to have none drops it.
+      const decided = { ...pending, account, ...(account === null ? { details: Object.fromEntries(Object.entries(pending.details).filter(([said]) => said !== 'stood')) } : {}) }
       void storePendingUpload(uploadOf(decided))
       return decided
     }) })
@@ -253,11 +256,12 @@ export function createMediaKeeper(start: typeof startRecording) {
         show({ recording: null, problem: problem ?? null, microphoneKept: Boolean(microphoneKept) })
         if (!take) return
         // An account that appeared while it recorded takes it. A take without one carries its place
-        // alone, which is where the phone stood; that it stood there is said in an account's take only.
+        // alone, which is where the phone stood; that it stood there is said in an account's take only,
+        // and kept meanwhile by a take whose session is not known yet.
         const account = at.account ?? shown.account
         const stood = whereStood(fixes, take.takenAt)
         const place = placeOfATake(at.place, at.byPhone, stood)
-        queueUpload({ account, place }, { kind: 'sound', takenAt: take.takenAt, body: take.sound, durationS: take.durationS, details: stood && account ? { ...take.details, stood: { ...stood, accuracyM: Math.round(stood.accuracyM) } } : take.details })
+        queueUpload({ account, place }, { kind: 'sound', takenAt: take.takenAt, body: take.sound, durationS: take.durationS, details: stood && account !== null ? { ...take.details, stood: { ...stood, accuracyM: Math.round(stood.accuracyM) } } : take.details })
         if (place !== at.place && !movingOn) recordHere.followsATake(place)
       })
     },
