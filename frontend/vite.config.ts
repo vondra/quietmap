@@ -4,9 +4,10 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { markdownPages } from './scripts/markdown-pages.ts'
 import { refuseBuildIntoLink } from './scripts/build-out-dir.ts'
+import { hashedAssets } from './scripts/hashed-assets.ts'
 
 export default defineConfig({
-  plugins: [refuseBuildIntoLink(), react(), tailwindcss(), markdownPages()],
+  plugins: [refuseBuildIntoLink(), react(), tailwindcss(), markdownPages(), hashedAssets()],
   build: {
     // The two vendor chunks below are split out on purpose; each is one library.
     chunkSizeWarningLimit: 1100,
