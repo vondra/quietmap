@@ -88,7 +88,7 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     // Asked as the page starts, the browser neither asks its visitor nor answers; asked in a tap, it tells.
     await page.addInitScript(([latitude, longitude]) => {
       navigator.geolocation.watchPosition = found => {
-        if (navigator.userActivation.isActive) setTimeout(() => found({ coords: { latitude, longitude, accuracy: 8 } } as GeolocationPosition), 100)
+        if (navigator.userActivation.isActive) setTimeout(() => found({ coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() } as GeolocationPosition), 100)
         return 1
       }
     }, [POINT.lat, POINT.lng])
@@ -158,7 +158,7 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await page.addInitScript(([latitude, longitude]) => {
       navigator.geolocation.watchPosition = (found, failed) => {
         setTimeout(() => failed?.({ code: 3, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3, message: 'late' }), 20_000)
-        setTimeout(() => found({ coords: { latitude, longitude, accuracy: 8 } } as GeolocationPosition), 25_000)
+        setTimeout(() => found({ coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() } as GeolocationPosition), 25_000)
         return 1
       }
     }, [POINT.lat, POINT.lng])

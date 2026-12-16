@@ -257,7 +257,7 @@ export function createMediaKeeper(start: typeof startRecording) {
         const account = at.account ?? shown.account
         const stood = whereStood(fixes, take.takenAt)
         const place = placeOfATake(at.place, at.byPhone, stood)
-        queueUpload({ account, place }, { kind: 'sound', takenAt: take.takenAt, body: take.sound, durationS: take.durationS, details: stood && account ? { ...take.details, stood } : take.details })
+        queueUpload({ account, place }, { kind: 'sound', takenAt: take.takenAt, body: take.sound, durationS: take.durationS, details: stood && account ? { ...take.details, stood: { ...stood, accuracyM: Math.round(stood.accuracyM) } } : take.details })
         if (place !== at.place && !movingOn) recordHere.followsATake(place)
       })
     },

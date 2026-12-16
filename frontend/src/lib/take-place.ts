@@ -3,9 +3,9 @@
 import { SAME_PLACE_M, metresBetween } from './place-rules.ts'
 
 type Position = { lat: number, lng: number }
-/** Where the phone stood, with its own accuracy (m). */
+/** Where the phone stood, with its own accuracy (m), as the phone gave it: rounded only where it is kept. */
 export interface Stood extends Position { accuracyM: number }
-/** A position the phone gave, and when it came (the page's clock, ms, as a take's first sample). */
+/** A position the phone gave, and when the phone took it (ms, the clock of a take's first sample). */
 export interface Fix extends Stood { time: number }
 
 /** A position coarser than SAME_PLACE_M still tells where the visitor stands when it is within this:

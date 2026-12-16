@@ -127,7 +127,7 @@ test.describe('a desktop, whose locate button stays in reach beside an open plac
         return asked
       }
       navigator.geolocation.clearWatch = watch => void watches.delete(watch)
-      Object.assign(window, { positionTold: (latitude: number, longitude: number) => [...watches.values()].forEach(found => found({ coords: { latitude, longitude, accuracy: 8 } } as GeolocationPosition)) })
+      Object.assign(window, { positionTold: (latitude: number, longitude: number) => [...watches.values()].forEach(found => found({ coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() } as GeolocationPosition)) })
     })
     const positionTold = (latitude: number, longitude: number) => page.evaluate(([lat, lng]) => (window as unknown as { positionTold: (...fix: number[]) => void }).positionTold(lat, lng), [latitude, longitude])
     await signedInMap(page)

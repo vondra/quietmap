@@ -38,6 +38,11 @@ test('a take at the place the phone opened is filed where the phone stood, beyon
   assert.equal(placeOfATake(A, true, null), A)
 })
 
+test('the fix\'s accuracy is compared as the phone gave it: 40.2 m off with 40.4 m of accuracy is the place still', () => {
+  assert.equal(placeOfATake(A, true, { ...north(40.2), accuracyM: 40.4 }), A)
+  assert.deepEqual(placeOfATake(A, true, { ...north(40.6), accuracyM: 40.4 }), north(40.6))
+})
+
 test('a place the visitor opened by hand keeps its takes, however near the phone\'s or far from the phone', () => {
   const byHand = north(20)
   assert.equal(placeOfATake(byHand, false, { ...north(700), accuracyM: 5 }), byHand)

@@ -99,9 +99,11 @@ let map: { open: (at: Position) => void, near: (at: Stood) => void } | null = nu
 
 function watches() {
   if (watch !== null) navigator.geolocation.clearWatch(watch)
-  watch = navigator.geolocation.watchPosition(({ coords }) => {
-    const fix = { lat: coords.latitude, lng: coords.longitude, accuracyM: Math.round(coords.accuracy), time: Date.now() }
-    fixes = taking ? [...fixes, fix] : [fix]
+  watch = navigator.geolocation.watchPosition(({ coords, timestamp }) => {
+    // The fix's own time, when the phone took it: a callback may come late, into a take the fix is not of.
+    const fix = { lat: coords.latitude, lng: coords.longitude, accuracyM: coords.accuracy, time: timestamp }
+    if (taking) fixes.push(fix)
+    else fixes = [fix]
     if (!opening) return
     if (fix.accuracyM <= (opening.waited ? COARSE_POSITION_M : SAME_PLACE_M)) return opens(fix)
     if (!opening.best || fix.accuracyM < opening.best.accuracyM) opening.best = fix
@@ -130,12 +132,17 @@ function opens(fix: Fix) {
   map?.open(place)
 }
 
-// Unseen, the phone may move: the fixes kept are dropped as the page comes back, and the watch begins anew.
+// Unseen, the phone may move: the fixes kept are dropped as the page comes back, and the watch begins anew,
+// an ask on its way with it, whose best fix and wait were of where the phone stood before.
 document.addEventListener('visibilitychange', () => {
   if (watch === null) return
-  if (document.visibilityState === 'hidden') return navigator.geolocation.clearWatch(watch)
+  if (document.visibilityState === 'hidden') {
+    clearTimeout(opening?.wait)
+    return navigator.geolocation.clearWatch(watch)
+  }
   if (!taking) fixes = []
-  watches()
+  if (opening) recordHere.ask()
+  else watches()
 })
 // A page loaded again with the phone's place in its address goes on watching, as it did before.
 if (startsAtThePhonesPlace && 'geolocation' in navigator) watches()
