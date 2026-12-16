@@ -77,8 +77,8 @@ function HeldBySides() {
 
 /** How to help a take, said from the microphone's tap as icons with a few words, verb first (a scanner
  *  reads two words): the noise, not the wind, which turns the row red while it blows; the phone held by
- *  its sides; and that what the visitor says is read. */
-function WhileRecording({ windy }: { windy: boolean }) {
+ *  its sides; and that what the visitor says is read, and answered by e-mail when an account made it. */
+function WhileRecording({ windy, signedIn }: { windy: boolean, signedIn: boolean }) {
   const ROW = 'flex items-center gap-2'
   return (
     <ul role="list" className="flex flex-col gap-1 text-foreground">
@@ -88,7 +88,7 @@ function WhileRecording({ windy }: { windy: boolean }) {
         <span data-testid="wind" role="status" aria-atomic="true">{windy ? 'Wind: turn your back to it' : 'Record the noise, not the wind'}</span>
       </li>
       <li className={ROW}><HeldBySides />Hold it by the sides</li>
-      <li className={ROW}><MessageCircle className="size-4 shrink-0" aria-hidden="true" />Say anything about this place or the map</li>
+      <li className={ROW}><MessageCircle className="size-4 shrink-0" aria-hidden="true" />Say anything about this place or the map{signedIn && ': we answer by e-mail'}</li>
     </ul>
   )
 }
@@ -172,7 +172,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
           </button>
         </div>
       )}
-      {recording && <WhileRecording windy={recording.windy} />}
+      {recording && <WhileRecording windy={recording.windy} signedIn={Boolean(shown.account)} />}
       {/* Where the browser kept the microphone and the phone has its own to offer, the way there says it all. */}
       {shown.microphoneKept ? <OpenInRealBrowser className={`${CHIP} self-start font-medium text-foreground`}>{problem}</OpenInRealBrowser> : problem}
       {(pending.length > 0 || items.length > 0) && (

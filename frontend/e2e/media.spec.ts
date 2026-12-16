@@ -100,7 +100,7 @@ test('a recording at the open place goes to the account as a FLAC of its samples
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
   // The tap records at once, and how to help the take is said while it runs.
-  await expect(media.getByRole('listitem')).toHaveText(['Record the noise, not the wind', 'Hold it by the sides', 'Say anything about this place or the map'])
+  await expect(media.getByRole('listitem')).toHaveText(['Record the noise, not the wind', 'Hold it by the sides', 'Say anything about this place or the map: we answer by e-mail'])
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
   // The fake microphone's beep shows on the level's bar.
   await expect.poll(async () => Number(await media.getByRole('meter', { name: 'Sound level' }).getAttribute('aria-valuenow'))).toBeGreaterThan(-60)
@@ -371,8 +371,12 @@ for (const [name, phone] of Object.entries({ iPhone: IPHONE, Pixel: PHONE })) te
     const { sent, anonymous, claims, signIn } = await signedInMap(page, { signedIn: false })
     const row = await openPoint(page)
     await expect(row.getByTestId('photo-input')).toHaveCount(0)
-    await recordASecond(page)
+    await page.getByTestId('open-place').getByRole('button', { name: 'Record the sound here' }).tap()
     const media = page.getByTestId('place-media')
+    // Without an account nobody is answered by e-mail, and the card promises it no one.
+    await expect(media.getByRole('listitem').last()).toHaveText('Say anything about this place or the map')
+    await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+    await media.getByRole('button', { name: 'Stop' }).tap()
     await expect(media.getByRole('button', { name: 'Keep your recordings and places: sign in' })).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('sign-in-row.png') })
     await page.screenshot({ path: test.info().outputPath(`sent-without-account-${name}.png`) })
