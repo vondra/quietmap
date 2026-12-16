@@ -90,7 +90,8 @@ export function createMediaKeeper(start: typeof startRecording) {
 
   async function send(id: string) {
     const upload = shown.pending.find(pending => pending.id === id)
-    if (!upload) return
+    // Every sending passes here, Send again too: a take whose session is not known yet waits for it.
+    if (!upload || !sendsNow(upload)) return
     upload.sending?.abort()
     const sending = new AbortController()
     change(id, { sending })

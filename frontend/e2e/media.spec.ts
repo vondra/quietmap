@@ -503,6 +503,24 @@ test.describe('signed out, the session, the claims and the limits', () => {
     expect(anonymous).toHaveLength(0)
   })
 
+  test('Send again on a take made before the session is known waits for the session, and the take goes its way whole', async ({ page }) => {
+    const { sent, anonymous } = await signedInMap(page, { signedIn: false })
+    let sessionKnown = false
+    await page.route('**/api/me', route => sessionKnown ? json(route, { email: ACCOUNT, titles: [], recent: [] }) : route.fulfill({ status: 500 }))
+    await page.clock.install()
+    await openPoint(page)
+    await recordASecond(page)
+    const media = page.getByTestId('place-media')
+    await media.getByRole('button', { name: 'Waiting' }).tap()
+    await media.getByRole('button', { name: 'Send again' }).tap()
+    await page.waitForTimeout(1000)
+    expect(anonymous).toHaveLength(0)
+    sessionKnown = true
+    await page.clock.fastForward(6_000)
+    await expect.poll(() => sent.length).toBe(1)
+    expect(anonymous).toHaveLength(0)
+  })
+
   test('a take without an account that fails after the sign-in is sent again by its own route, then claimed', async ({ page }) => {
     const { anonymous, claims, answerAnonymous, signIn } = await signedInMap(page, { signedIn: false })
     let fail!: () => void
