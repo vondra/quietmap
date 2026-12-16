@@ -81,9 +81,11 @@ fn read_weather(
 ) -> Result<PlaceWeather, String> {
     let weather_started = std::time::Instant::now();
     let weather = physics::weather::read_place(&release.weather_path, lat, lon)?;
-    stats.read_seconds += weather_started.elapsed().as_secs_f64();
-    stats.reads += 1;
-    stats.bytes += physics::weather::PLACE_BYTES;
+    stats.add(
+        1,
+        physics::weather::PLACE_BYTES,
+        weather_started.elapsed().as_secs_f64(),
+    );
     Ok(weather)
 }
 
@@ -191,7 +193,7 @@ pub(crate) fn classify_click_and_anchor<'a>(
                 &footprint,
             ),
             surr,
-            &stats,
+            stats.statistics(1),
             emit,
         )?;
         return Ok(ClickSetup::Answered);

@@ -82,9 +82,11 @@ impl<'a> PlaceRun<'a> {
                 );
                 lines_res?;
                 let (track_files, track_bytes) = tracks_res?;
-                self.stats.reads += track_files;
-                self.stats.bytes += track_bytes;
-                self.stats.read_seconds += track_started.elapsed().as_secs_f64();
+                (self.stats).add(
+                    track_files,
+                    track_bytes,
+                    track_started.elapsed().as_secs_f64(),
+                );
                 surroundings
             } else {
                 run_surroundings()
@@ -119,14 +121,11 @@ impl<'a> PlaceRun<'a> {
             flights: listed_flights,
             pieces,
             arrival,
+            // The fine terrain a ray read on demand counts from the ground's own count.
             statistics: Statistics {
-                rings_read: ring,
                 reads: self.stats.reads + fine_tiles as usize,
                 bytes: self.stats.bytes + fine_bytes,
-                read_seconds: self.stats.read_seconds,
-                candidate_seconds: self.stats.candidate_seconds,
-                evaluate_seconds: self.stats.evaluate_seconds,
-                elapsed_seconds: self.stats.started.elapsed().as_secs_f64(),
+                ..self.stats.statistics(ring)
             },
             display_record: &display_record,
         };

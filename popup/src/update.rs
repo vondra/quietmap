@@ -202,7 +202,7 @@ pub(crate) fn empty_answer(
     ground: &Ground,
     building: (BuildingClick, &Footprint),
     surroundings: Option<crate::surroundings::Surroundings>,
-    stats: &crate::place::run::RunStats,
+    statistics: Statistics,
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<(), String> {
     let no_display = |_: DisplayRef, _: Layer| -> Result<serde_json::Value, String> {
@@ -241,15 +241,7 @@ pub(crate) fn empty_answer(
         flights: Vec::new(),
         pieces: Vec::new(),
         arrival: None,
-        statistics: Statistics {
-            rings_read: 1,
-            reads: stats.reads,
-            bytes: stats.bytes,
-            read_seconds: stats.read_seconds,
-            candidate_seconds: 0.0,
-            evaluate_seconds: 0.0,
-            elapsed_seconds: stats.started.elapsed().as_secs_f64(),
-        },
+        statistics,
         display_record: &no_display,
     })
 }

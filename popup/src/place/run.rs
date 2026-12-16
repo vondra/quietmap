@@ -17,7 +17,7 @@ use crate::place::setup::{
 };
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
-use crate::update::Update;
+use crate::update::{Statistics, Update};
 use physics::bound::{ReceiverBound, receiver_bound};
 use physics::doc29::atmosphere::PlaceAtmosphere;
 use std::collections::HashMap;
@@ -51,11 +51,29 @@ impl RunStats {
         }
     }
 
+    /// Counts a read: its payloads, their bytes and its time.
+    pub fn add(&mut self, reads: usize, bytes: u64, seconds: f64) {
+        self.reads += reads;
+        self.bytes += bytes;
+        self.read_seconds += seconds;
+    }
+
     /// Counts what `files` read: the files holding something, their bytes and the read's time.
     pub fn add_read(&mut self, files: &RingFiles) {
-        self.reads += files.tile_count;
-        self.bytes += files.bytes;
-        self.read_seconds += files.read_seconds;
+        self.add(files.tile_count, files.bytes, files.read_seconds);
+    }
+
+    /// The statistics of an update after `rings_read` rings.
+    pub fn statistics(&self, rings_read: u32) -> Statistics {
+        Statistics {
+            rings_read,
+            reads: self.reads,
+            bytes: self.bytes,
+            read_seconds: self.read_seconds,
+            candidate_seconds: self.candidate_seconds,
+            evaluate_seconds: self.evaluate_seconds,
+            elapsed_seconds: self.started.elapsed().as_secs_f64(),
+        }
     }
 }
 
@@ -145,7 +163,6 @@ impl<'a> PlaceRun<'a> {
             options,
             &ground,
             &mut obstacles,
-            &stats,
             emit,
         )?
         else {
@@ -192,8 +209,7 @@ impl<'a> PlaceRun<'a> {
         let eval_start_1 = Instant::now();
         let (aircraft_events, ev_reads, ev_bytes) =
             crate::aircraft::events::events_at(&release.year_root, place.anchor)?;
-        stats.reads += ev_reads;
-        stats.bytes += ev_bytes;
+        stats.add(ev_reads, ev_bytes, 0.0);
 
         let anchor_altitude_m = if place.is_outdoor() {
             place.receivers[0].altitude_m

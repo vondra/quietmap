@@ -12,7 +12,6 @@ use crate::candidates::GROUND_REACH_M;
 use crate::obstacles::Scene;
 use crate::obstacles::exterior_anchor_and_seed;
 use crate::place::Place;
-use crate::place::run::RunStats;
 use crate::place::select::PlaceLayer;
 use crate::place::setup::{ResolvedRing1, compute_surroundings};
 use crate::release::{Release, RingFiles};
@@ -160,7 +159,6 @@ pub(crate) fn build_place(
     options: &Options,
     ground: &Ground,
     obstacles: &mut Scene<'_>,
-    stats: &RunStats,
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<Option<Place>, String> {
     if let Some((anchor, exterior_seed, footprint_id)) = setup.anchor_info {
@@ -196,7 +194,7 @@ pub(crate) fn build_place(
                 ground,
                 (building.click, &building.footprint),
                 surroundings,
-                stats,
+                setup.stats.statistics(1),
                 emit,
             )?;
             return Ok(None);
