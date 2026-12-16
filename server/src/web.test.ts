@@ -119,4 +119,7 @@ test('a server serves the build dist pointed to as it started, whatever a deploy
   assert.match((await app.inject('/')).body, /<title>dist-a<\/title>/)
   assert.equal((await app.inject('/assets/dist-a.js')).statusCode, 200)
   assert.equal((await app.inject('/assets/dist-b.js')).statusCode, 404)
+  // A file named by its content's hash is kept by the browser; the page that names the files is asked for again.
+  assert.equal((await app.inject('/assets/dist-a.js')).headers['cache-control'], 'public, max-age=31536000, immutable')
+  assert.equal((await app.inject('/')).headers['cache-control'], 'public, max-age=0')
 })
