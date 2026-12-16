@@ -1245,6 +1245,7 @@
         27.0
       ]
     ],
+    "track": 5.0,
     "observation_shares": {}
   },
   "fallback_period_shares": "road-period-shares-fallback"
