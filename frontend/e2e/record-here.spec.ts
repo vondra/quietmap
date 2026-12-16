@@ -2,12 +2,13 @@
 // phone's home screen open, in a real browser with Chromium's fake microphone and position, the server
 // mocked. Whatever the browser does with the phone's position, the page shows a control and no sentence:
 // the place where the phone stands with its microphone, one tap from a take; a button that asks in a tap;
-// the way to the phone's own browser; or the map, where a place opened by hand has the microphone. A take
-// is filed where the phone stood. A desktop, and an address without the word, ask the phone nothing.
+// the way to the phone's own browser; or the map, where a place opened by hand has the microphone (the
+// answers that are not the position: record-without-position.spec.ts; where a take is filed:
+// take-place.spec.ts). A desktop, and an address without the word, ask the phone nothing.
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap, wavOf } from './media-server'
-import { IPHONE, PHONE, POINT, canvasCenter, mapUrl, popupRequests } from './support'
+import { IPHONE, PHONE, POINT, mapUrl, popupRequests } from './support'
 
 /** Where the installed map starts (public/manifest.webmanifest). */
 const START = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8')).start_url as string
@@ -28,13 +29,6 @@ const countPositionWatches = (page: Page) => page.addInitScript(() => {
   }
 })
 const positionWatches = (page: Page) => page.evaluate(() => (window as unknown as { positionWatches: number }).positionWatches)
-/** Records for two seconds and stops. */
-async function take(page: Page) {
-  await microphone(page).tap()
-  await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
-  await page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
-}
-
 test.describe('phone', () => {
   test.use({ ...PHONE, permissions: ['microphone', 'geolocation'], geolocation: STANDING })
 
@@ -86,47 +80,6 @@ test.describe('phone', () => {
     const wav = wavOf(kept.body)
     expect(wav.readUInt32LE(40) / 2 / wav.readUInt32LE(24)).toBeGreaterThan(1)
     expect(kept.about.details).toMatchObject({ ended: 'stopped' })
-  })
-
-  test('a take is filed where the phone stood once it walked on from the place the map opened, and at a place the visitor opened by hand', async ({ page, context }) => {
-    test.setTimeout(120_000)
-    const { sent } = await signedInMap(page)
-    await page.goto('/?record')
-    const media = page.getByTestId('place-media')
-    await take(page)
-    await expect(media.getByTestId('media-item')).toHaveCount(1, { timeout: 60_000 })
-    // 330 m up the road, the place on the map left open, the phone sure of itself to 40 m as between houses.
-    const walkedOn = { latitude: POINT.lat + 0.003, longitude: POINT.lng, accuracy: 40 }
-    await context.setGeolocation(walkedOn)
-    await take(page)
-    // The map opens the place the take was filed at (the test's server lists every take at any place).
-    await expect.poll(async () => (await popupRequests(page)).at(-1)?.lat).toBeCloseTo(walkedOn.latitude, 5)
-    await expect(media.getByTestId('media-item')).toHaveCount(2, { timeout: 60_000 })
-    // A place opened by a tap on the map, 100 px from there, is the visitor's own: the phone stands as before.
-    const { x, y } = await canvasCenter(page)
-    await page.touchscreen.tap(x + 100, y - 100)
-    await expect.poll(async () => (await popupRequests(page)).length).toBe(3)
-    const byHand = (await popupRequests(page))[2]
-    await take(page)
-    await expect(media.getByTestId('media-item')).toHaveCount(3, { timeout: 60_000 })
-    expect(sent.map(each => each.about)).toMatchObject([
-      { lat: expect.closeTo(POINT.lat, 4), details: { stood: { lat: expect.closeTo(STANDING.latitude, 5), accuracyM: STANDING.accuracy } } },
-      { lat: expect.closeTo(walkedOn.latitude, 5), lng: expect.closeTo(walkedOn.longitude, 5), details: { stood: { lat: expect.closeTo(walkedOn.latitude, 5), accuracyM: walkedOn.accuracy } } },
-      { lat: byHand.lat, lng: byHand.lng, details: { stood: { lat: expect.closeTo(walkedOn.latitude, 5) } } },
-    ])
-  })
-
-  test('without an account too, a take is filed where the phone stood, and says no more of the phone', async ({ page, context }) => {
-    test.setTimeout(120_000)
-    const { anonymous } = await signedInMap(page, { signedIn: false })
-    await page.goto('/?record')
-    await expect(microphone(page)).toBeVisible()
-    const walkedOn = { latitude: POINT.lat + 0.003, longitude: POINT.lng, accuracy: 6 }
-    await context.setGeolocation(walkedOn)
-    await take(page)
-    await expect.poll(() => anonymous.length, { timeout: 60_000 }).toBe(1)
-    expect(anonymous[0].about).toMatchObject({ lat: expect.closeTo(walkedOn.latitude, 5), lng: expect.closeTo(walkedOn.longitude, 5) })
-    expect(anonymous[0].about).not.toHaveProperty('details')
   })
 
   test('a microphone refused at the first tap leaves the button for the next', async ({ page }) => {

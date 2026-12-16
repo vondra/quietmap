@@ -17,7 +17,8 @@ import { claimAnonymousTakes, deleteMedia, deviceId, listMedia, newMediaId, took
 import { forgetPendingUpload, storePendingUpload, storedPendingUploads } from './pending-uploads.ts'
 import { photoOf } from './photo.ts'
 import { samePlace } from './place-rules.ts'
-import { openPlaceOfATake, placeOfATake, standingDuringATake } from './record-here.ts'
+import { recordHere } from './record-here.ts'
+import { placeOfATake, whereStood } from './take-place.ts'
 import type { Recorder, RecordingPhase, startRecording } from './recorder.ts'
 
 type Point = { lat: number, lng: number }
@@ -80,6 +81,8 @@ export function createMediaKeeper(start: typeof startRecording) {
     listeners.forEach(listener => listener())
   }
   let recorder: Recorder | null = null
+  /** A take is ending because the page moved on to another place or account: the map stays with that. */
+  let movingOn = false
   const change = (id: string, fields: Partial<Pending>) =>
     show({ pending: shown.pending.map(pending => pending.id === id ? { ...pending, ...fields } : pending) })
   /** An upload waiting for its turn, which comes at once. */
@@ -218,7 +221,11 @@ export function createMediaKeeper(start: typeof startRecording) {
       // Another place, or another account than one known, ends what was begun; the session learned or an
       // account appearing does not.
       const ended = !samePoint(place, shown.place) || (accountChanged && Boolean(shown.account))
-      if (ended) recorder?.stop()
+      if (ended) {
+        movingOn = true
+        recorder?.stop()
+        movingOn = false
+      }
       if (accountChanged || ended) {
         show({ account, place, items: null, ...(ended ? { problem: null, microphoneKept: false } : {}), ...(accountChanged ? { unclaimed: 0, claimFailed: false } : {}) })
       }
@@ -235,20 +242,22 @@ export function createMediaKeeper(start: typeof startRecording) {
     /** Records at the open place until stopped; called in a tap. */
     record() {
       if (recorder || !shown.place) return
-      const at = { account: shown.account, place: shown.place }
+      // The take is the place's and its opener's as it starts: ended by opening another, it is filed by these.
+      const at = { account: shown.account, place: shown.place, byPhone: recordHere.openedByPhone(shown.place) }
       show({ problem: null, microphoneKept: false })
-      const whereStood = standingDuringATake()
+      const fixesTaken = recordHere.fixesOfATake()
       recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy } }), (take, problem, microphoneKept) => {
         recorder = null
-        const stood = whereStood()
+        const fixes = fixesTaken()
         show({ recording: null, problem: problem ?? null, microphoneKept: Boolean(microphoneKept) })
         if (!take) return
         // An account that appeared while it recorded takes it. A take without one carries its place
         // alone, which is where the phone stood; that it stood there is said in an account's take only.
         const account = at.account ?? shown.account
-        const place = placeOfATake(at.place, stood)
+        const stood = whereStood(fixes, take.takenAt)
+        const place = placeOfATake(at.place, at.byPhone, stood)
         queueUpload({ account, place }, { kind: 'sound', takenAt: take.takenAt, body: take.sound, durationS: take.durationS, details: stood && account ? { ...take.details, stood } : take.details })
-        if (place !== at.place) openPlaceOfATake(place)
+        if (place !== at.place && !movingOn) recordHere.followsATake(place)
       })
     },
     stopRecording: () => recorder?.stop(),

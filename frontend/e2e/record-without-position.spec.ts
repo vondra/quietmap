@@ -1,9 +1,11 @@
 // /?record on a phone whose browser does not give the position, or the microphone, as an app's own
-// browser may not (a messenger's, a mail app's): each case leaves one control under the search field and
-// no sentence. A browser that asks its visitor only in a tap gets the tap's button; one that refuses, the
-// way to the phone's own browser, the word still in the address for it; a position too coarse takes the
-// map there, where the visitor opens the place; and a place opened by hand records as any, its take filed
-// there. A microphone the browser keeps offers the phone's own browser too, and is asked for once a tap.
+// browser may not (a messenger's, a mail app's): each case leaves one control under the search field. A
+// browser that asks its visitor only in a tap gets the tap's button; one that refuses, the way to the
+// phone's own browser, the word still in the address for it and a mark with it, so that the page opened
+// there, or a browser that is the phone's own, says where to allow it and offers no way round again; a
+// position too coarse takes the map there, where the visitor opens the place; and a place opened by hand
+// records as any. How an ask ended is said to a screen reader and the focus goes on to the microphone. A
+// microphone the browser keeps is asked for once a tap, and offers the phone's own browser the same way.
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap } from './media-server'
 import { IPHONE, PHONE, POINT, canvasCenter, mapUrl, popupRequests } from './support'
@@ -20,15 +22,30 @@ const askButton = (page: Page) => page.getByTestId('record-here').getByRole('but
 test.describe('an iPhone whose browser refuses the position', () => {
   test.use({ ...IPHONE, permissions: ['microphone'] })
 
-  test('the page offers Safari, the word still in the address, and says nothing', async ({ page }) => {
+  test('the page offers Safari, the word still in the address and a mark with it, and says nothing to read', async ({ page }) => {
     await signedInMap(page, { signedIn: false })
     await page.goto(LINK)
     const here = page.getByTestId('record-here')
     await expect(here).toHaveText('Open in Safari')
     const link = here.getByRole('link', { name: 'Open in Safari' })
     expect(new URL(page.url()).search).toBe('?record')
-    expect(await link.getAttribute('href')).toBe(`x-safari-${page.url()}`)
+    expect(await link.getAttribute('href')).toBe(`x-safari-${page.url().replace('?record', '?record&browser')}`)
+    await expect(page.getByTestId('where-standing-said')).toHaveText('The browser does not give your position.')
     await page.screenshot(shot('refused-iphone'))
+  })
+
+  test('the page Safari opened by that link offers it no more: it says where to allow the position', async ({ page }) => {
+    await signedInMap(page, { signedIn: false })
+    await page.goto(LINK.replace('?record', '?record&browser'))
+    const here = page.getByTestId('record-here')
+    await expect(here.getByRole('alert')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
+    await expect(here.getByRole('link')).toHaveCount(0)
+    // The mark left the address, which may be copied; the tab knows it through a reload.
+    expect(new URL(page.url()).search).toBe('?record')
+    await page.screenshot(shot('refused-in-safari-iphone'))
+    await page.reload()
+    await expect(here.getByRole('alert')).toBeVisible()
+    await expect(here.getByRole('link')).toHaveCount(0)
   })
 })
 
@@ -40,7 +57,7 @@ test.describe('an Android app\'s browser that refuses the position', () => {
     await page.goto(LINK)
     const link = page.getByTestId('record-here').getByRole('link', { name: 'Open in Chrome' })
     await expect(link).toBeVisible()
-    expect(await link.getAttribute('href')).toMatch(/^intent:\/\/127\.0\.0\.1:4173\/\?record#lat=.*#Intent;scheme=http;package=com\.android\.chrome;S\.browser_fallback_url=http%3A%2F%2F127\.0\.0\.1%3A4173%2F%3Frecord%23lat.*;end$/)
+    expect(await link.getAttribute('href')).toMatch(/^intent:\/\/127\.0\.0\.1:4173\/\?record&browser#lat=.*#Intent;scheme=http;package=com\.android\.chrome;S\.browser_fallback_url=http%3A%2F%2F127\.0\.0\.1%3A4173%2F%3Frecord%26browser%23lat.*;end$/)
     await page.screenshot(shot('refused-android-app'))
   })
 })
@@ -48,14 +65,11 @@ test.describe('an Android app\'s browser that refuses the position', () => {
 test.describe('a phone\'s own browser that refuses the position', () => {
   test.use({ ...PHONE, permissions: ['microphone'] })
 
-  test('the map is left as any visitor\'s, and a place opened by hand records, its take filed there', async ({ page }) => {
+  test('the page says where to allow the position, and a place opened by hand records, its take filed there', async ({ page }) => {
     test.setTimeout(60_000)
     const { anonymous } = await signedInMap(page, { signedIn: false })
     await page.goto(LINK)
-    await expect(page.locator('canvas.maplibregl-canvas')).toBeVisible()
-    await page.waitForTimeout(1000)
-    await expect(page.getByTestId('record-here')).toHaveCount(0)
-    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByTestId('record-here')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
     await page.screenshot(shot('refused-phone'))
     const { x, y } = await canvasCenter(page)
     await page.touchscreen.tap(x, y)
@@ -86,7 +100,8 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await page.goto(LINK)
     const ask = askButton(page)
     await expect(page.getByTestId('record-here')).toHaveText('Use my location')
-    await expect(ask).toHaveAttribute('aria-busy', 'true')
+    // A button to press says nothing of being busy.
+    await expect(ask).not.toHaveAttribute('aria-busy')
     await page.screenshot(shot('asking-phone'))
     await page.waitForTimeout(1000)
     expect(await popupRequests(page)).toEqual([])
@@ -94,6 +109,9 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await expect(microphone(page)).toBeVisible()
     await expect(page.getByTestId('record-here')).toHaveCount(0)
     await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
+    // Said to a screen reader, and the focus goes from the button to the microphone that replaced it.
+    await expect(page.getByTestId('where-standing-said')).toHaveText('The place where you stand is open.')
+    await expect(microphone(page)).toBeFocused()
   })
 
   test('a position known only to 500 m opens no place: the map goes there, and the button asks again', async ({ page, context }) => {
@@ -103,11 +121,10 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     // The 20 s the phone is given pass on the page's clock, from its first answer.
     await page.clock.install()
     await page.goto('/?record#lat=40&lng=0&z=4')
-    const ask = askButton(page)
-    await expect(ask).toHaveAttribute('aria-busy', 'true')
+    await expect(askButton(page)).toBeVisible()
     await page.waitForTimeout(1500)
     await page.clock.fastForward(20_000)
-    await expect(ask).toHaveAttribute('aria-busy', 'false')
+    await expect(page.getByTestId('where-standing-said')).toHaveText('Your position was not found. Open your place on the map.')
     await expect(page.getByTestId('record-here')).toHaveText('Use my location')
     expect(await popupRequests(page)).toEqual([])
     // The map shows the circle the phone may stand in; the word stays for another browser.
@@ -134,10 +151,11 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await signedInMap(page)
     await page.clock.install()
     await page.goto('/?record')
-    const ask = askButton(page)
-    await expect(ask).toHaveAttribute('aria-busy', 'true')
+    await expect(askButton(page)).toBeVisible()
+    // The page's own wait ends 20 s from the ask, whatever the browser answers; the fix after it is taken.
     await page.clock.fastForward(20_000)
-    await expect(ask).toHaveAttribute('aria-busy', 'true')
+    await expect(page.getByTestId('where-standing-said')).toHaveText('Your position was not found. Open your place on the map.')
+    await expect(askButton(page)).toBeVisible()
     await page.clock.fastForward(5_000)
     await expect(microphone(page)).toBeVisible()
     await expect(page.getByTestId('record-here')).toHaveCount(0)
@@ -149,7 +167,7 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await signedInMap(page)
     await page.clock.install()
     await page.goto('/?record')
-    await expect(askButton(page)).toHaveAttribute('aria-busy', 'true')
+    await expect(askButton(page)).toBeVisible()
     await page.waitForTimeout(1500)
     await page.clock.fastForward(20_000)
     await expect(microphone(page)).toBeVisible()
@@ -177,11 +195,16 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     await expect(link).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
     // The place is in the address Safari opens.
-    expect(await link.getAttribute('href')).toMatch(/^x-safari-http:\/\/127\.0\.0\.1:4173\/#.*&d=/)
+    expect(await link.getAttribute('href')).toMatch(/^x-safari-http:\/\/127\.0\.0\.1:4173\/\?browser#.*&d=/)
     await page.screenshot(shot('microphone-kept-iphone'))
     // Asked again by itself, a browser's question closed as it opened.
     await page.waitForTimeout(3500)
     expect(await page.evaluate(() => (window as unknown as { microphoneAsked: number }).microphoneAsked)).toBe(1)
     await expect(microphone(page)).toBeEnabled()
+    // In Safari, opened by that link, the place says where to allow the microphone and offers no way round.
+    await page.goto(new URL(page.url()).pathname + '?browser' + new URL(page.url()).hash)
+    await microphone(page).tap()
+    await expect(page.getByTestId('place-media').getByRole('alert')).toHaveText("The microphone is not allowed for the map: allow it in the browser's settings.")
+    await expect(page.getByTestId('place-media').getByRole('link')).toHaveCount(0)
   })
 })

@@ -28,7 +28,8 @@ import type { SelectedLocation } from './FlyToLocation'
 import { pixelPadding, type DetailPosition, type MapCamera, type Position } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
 import type { SegmentFan } from '../types/noise'
-import { POSITION_OPTIONS, cancelOpeningWhereStanding, openWhereStanding, placeShown, recordHere, type Stood } from '../lib/record-here'
+import { POSITION_OPTIONS, recordHere } from '../lib/record-here'
+import type { Stood } from '../lib/take-place'
 import { SEARCH_FLIGHT_ZOOM } from '../lib/search-flight'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
@@ -56,14 +57,15 @@ function ReloadStyleOnContextRestore({ mapStyle }: { mapStyle: StyleSpecificatio
 
 /** The map goes where the phone stands: to the place opened there, or, its position coarser than a
  *  street block, to the circle it may stand in, for the visitor to choose the place. Inside the map, so
- *  that a position that came before the map did is gone to as the map comes. */
+ *  that a position that came before the map did is gone to as the map comes. The place's room is the
+ *  phone's sheet's; the circle's, with no place open, is the screen under the search field, which a phone
+ *  on its side has too. */
 function GoWhereStanding({ at }: { at: Position | Stood | null }) {
   const { current: map } = useMap()
   useEffect(() => {
     if (!at || !map) return
-    const padding = { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 }
-    if ('accuracyM' in at) map.fitBounds(LngLatBounds.fromLngLat(new LngLat(at.lng, at.lat), at.accuracyM), { maxZoom: SEARCH_FLIGHT_ZOOM, padding })
-    else map.easeTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding })
+    if ('accuracyM' in at) map.fitBounds(LngLatBounds.fromLngLat(new LngLat(at.lng, at.lat), at.accuracyM), { maxZoom: SEARCH_FLIGHT_ZOOM, padding: { top: 120, bottom: 24, left: 24, right: 24 } })
+    else map.easeTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 } })
   }, [at, map])
   return null
 }
@@ -98,8 +100,6 @@ interface MapViewProps {
   /** Hands the parent a function that fires the map's GeolocateControl — the
    *  mobile locate box in the BasemapBar row triggers GPS through it. */
   registerGeolocateTrigger?: (trigger: () => void) => void
-  /** Hands the parent the function that asks the phone where it stands, in a tap. */
-  registerAskWhereStanding?: (ask: () => void) => void
   /** True while the map is actively following the user's position. */
   onGeolocateActiveChange?: (active: boolean) => void
   /** True once the GeolocateControl is mounted and the browser has a
@@ -111,7 +111,7 @@ export default function MapView({
   isCurrentDetailPosition, selectedLocation, view,
   basemap, onViewChange, onDetailPositionChange, detailPosition, buildingOutline, highlight, segmentFan, isochron, fitIsochron,
   metric = 'nden', quietClustersEnabled, quietThreshold, surroundings, heatmapLayers, dataLayers, stays,
-  registerGeolocateTrigger, registerAskWhereStanding, onGeolocateActiveChange, onGeolocateReadyChange,
+  registerGeolocateTrigger, onGeolocateActiveChange, onGeolocateReadyChange,
 }: MapViewProps) {
   const bm = basemap ?? DEFAULT_BASEMAP
   const activeQuietThreshold = quietClustersEnabled ? quietThreshold ?? QUIET_THRESHOLD_DEFAULT[metric] : null
@@ -126,45 +126,39 @@ export default function MapView({
     setFlyToPos(pos)
   }, [])
 
-  // The place where the visitor stands opens at the position lib/record-here.ts takes, not at the first
-  // the locate control gets: a phone's first answers can be its Wi-Fi's, its cell's or a remembered one,
-  // hundreds of metres off. Asked by the address /?record as the page starts, by a press of the locate
-  // button, and by the row that address leaves under the search field. The visitor moving the map or
-  // opening a place before that position comes cancels it.
+  // The place where the visitor stands opens at the position lib/record-here.ts takes from its one watch,
+  // not at the first the locate control gets: a phone's first answers can be its Wi-Fi's, its cell's or a
+  // remembered one, hundreds of metres off. Asked by the address /?record as the page starts, by the row
+  // that address leaves under the search field, and by a press of the locate button, whose control draws
+  // the phone's dot from a watch of its own. The visitor moving the map or opening a place before that
+  // position comes cancels it.
   // The map goes to the place it opens: the control moves the camera only on its own positions, which
   // may never come (an iPhone opened the place and stayed at the country's zoom).
   const [whereStanding, setWhereStanding] = useState<Position | Stood | null>(null)
-  const openPlaceWhereStanding = useCallback(() => openWhereStanding(at => {
-    setFlyToPos({ ...at })
-    setWhereStanding(at)
-  }, setWhereStanding), [])
   useEffect(() => {
-    if (recordHere.wish()) openPlaceWhereStanding()
-  }, [openPlaceWhereStanding])
+    recordHere.opensWith(at => {
+      setFlyToPos({ ...at })
+      setWhereStanding(at)
+    }, setWhereStanding)
+    if (recordHere.standing().wish) recordHere.ask()
+  }, [])
   // The control marks its own camera moves; a resize of the map's box (a phone turned) is no move of the
   // visitor's either, and MapLibre's follow skips it the same way, by the entries it carries.
   const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, 0?: unknown }) => {
-    if (!e.geolocateSource && !(e[0] instanceof ResizeObserverEntry)) cancelOpeningWhereStanding()
+    if (!e.geolocateSource && !(e[0] instanceof ResizeObserverEntry)) recordHere.cancel()
   }, [])
-  // Not the place the page started with: a search begun as it starts runs before this effect first does.
+  // Not the place the page started with: an ask begun as it starts runs before this effect first does.
   const shown = useRef(detailPosition)
   useEffect(() => {
     if (shown.current === detailPosition) return
     shown.current = detailPosition
-    placeShown(detailPosition ?? null)
+    recordHere.shows(detailPosition ?? null)
   }, [detailPosition])
 
   const geolocateRef = useRef<GeolocateControlInstance | null>(null)
-  // Whether the control follows the phone: its next press would put it out.
-  const following = useRef(false)
   useEffect(() => {
     registerGeolocateTrigger?.(() => geolocateRef.current?.trigger())
-    // In a tap, which some browsers ask before they ask the visitor: through the control, whose dot
-    // then shows where the phone says it stands, or by the search alone when the control follows already.
-    registerAskWhereStanding?.(() => {
-      if (following.current || !geolocateRef.current?.trigger()) openPlaceWhereStanding()
-    })
-  }, [registerGeolocateTrigger, registerAskWhereStanding, openPlaceWhereStanding])
+  }, [registerGeolocateTrigger])
   // Stable ref callback: an inline arrow would re-fire the control's
   // useImperativeHandle layout effect on EVERY MapView render (React appends
   // the ref itself to the deps), cascading an extra render of the whole map
@@ -229,8 +223,7 @@ export default function MapView({
         positionOptions={POSITION_OPTIONS}
         fitBoundsOptions={{ maxZoom: 14 }}
         onTrackUserLocationStart={() => {
-          following.current = true
-          openPlaceWhereStanding()
+          recordHere.ask()
           onGeolocateActiveChange?.(true)
         }}
         // Fires for BACKGROUND (user panned away while tracking) as well as
@@ -238,17 +231,13 @@ export default function MapView({
         // FOLLOWING — distinguishing the two would need maplibre's private
         // _watchState, and the location dot stays visible either way.
         onTrackUserLocationEnd={() => {
-          following.current = false
-          cancelOpeningWhereStanding()
+          recordHere.cancel()
           onGeolocateActiveChange?.(false)
         }}
         // PERMISSION_DENIED goes straight to OFF without a
-        // trackuserlocationend — without this the row's icon stays blue. The search for the place hears
-        // the refusal itself; a position not found yet keeps the control's watch, and the search waits it out.
-        onError={e => {
-          if (e.code === GeolocationPositionError.PERMISSION_DENIED) following.current = false
-          onGeolocateActiveChange?.(false)
-        }}
+        // trackuserlocationend — without this the row's icon stays blue. The page's own watch hears the
+        // refusal itself; a position not found yet keeps the control's watch, and the page's waits it out.
+        onError={() => onGeolocateActiveChange?.(false)}
       />
       {/* Noise and quiet zones share the map's context below data layers and labels. */}
       <HeatmapOverlay source={heatmapSource} metric={metric} zoomOffset={tileZoomOffset}

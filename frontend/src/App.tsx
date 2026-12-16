@@ -22,7 +22,7 @@ import { type BasemapId } from './utils/basemaps'
 import { setDocumentTitle } from './utils/page-title'
 import AccountButton from './components/AccountButton'
 import PlaceMedia, { MediaButtons } from './components/PlaceMedia'
-import RecordHere from './components/RecordHere'
+import RecordHere, { WhereStandingSaid } from './components/RecordHere'
 import { entryOpeningAt, historyPoint, levelsAt, nearestPlace, samePlace, titleAt } from './lib/place-rules'
 import { usePlaces } from './hooks/usePlaces'
 import { createMediaKeeper } from './lib/media-keeper'
@@ -128,12 +128,6 @@ export default function App() {
     geolocateTrigger.current = trigger
   }, [])
   const handleLocate = useCallback(() => geolocateTrigger.current(), [])
-  // What the address /?record leaves under the search field asks the phone where it stands through this.
-  const askWhereStanding = useRef<() => void>(() => {})
-  const registerAskWhereStanding = useCallback((ask: () => void) => {
-    askWhereStanding.current = ask
-  }, [])
-  const handleAskWhereStanding = useCallback(() => askWhereStanding.current(), [])
   const getMapView = useCallback(() => latestState.current, [])
 
   // A shared address already identifies the receiver, even before the map can draw.
@@ -351,8 +345,10 @@ export default function App() {
       >
         {isochronPanel}
         {detailPosition && <PlaceMedia key={`${isSignedIn(account) ? account.email : ''}@${detailPosition.lat},${detailPosition.lng}`} media={media} onSignIn={() => setAccountOpen(true)} />}
-        <RecordHere onAsk={handleAskWhereStanding} />
+        <RecordHere />
       </SearchBar>
+
+      <WhereStandingSaid />
 
       {/* UI overlays */}
       <div className="absolute inset-0 z-[1002] pointer-events-none">
@@ -426,7 +422,6 @@ export default function App() {
         dataLayers={dataLayers}
         stays={stays}
         registerGeolocateTrigger={registerGeolocateTrigger}
-        registerAskWhereStanding={registerAskWhereStanding}
         onGeolocateActiveChange={setGeolocateActive}
         onGeolocateReadyChange={setGeolocateReady}
       />
