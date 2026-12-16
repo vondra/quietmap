@@ -121,6 +121,26 @@ mod tests {
         );
     }
 
+    /// A count that gives a track's total alone fills its classes as before the track had its own total:
+    /// as a counted local road's, whose mix the track's prior keeps.
+    #[test]
+    fn a_counted_tracks_missing_classes_are_filled_as_a_local_roads() {
+        let table: crate::roads::model::Model = serde_json::from_str(include_str!(
+            "../../../../years/tables/2024/road-preparation-model.json"
+        ))
+        .unwrap();
+        let mut count = crate::roads::tests::observation();
+        count.vehicle_classes = [None; 4];
+        for total in (1..=80_000).map(|quarters| f64::from(quarters) / 4.0) {
+            count.total = Some(total);
+            assert_eq!(
+                count.daily_classes(table.world[TRACK]).unwrap(),
+                count.daily_classes(table.world[5]).unwrap(),
+                "{total}"
+            );
+        }
+    }
+
     /// The 2024 template and the class totals of the 2024 table make that table again, its
     /// carriageways and links the template's: an uncounted two-lane rural trunk road carries 3,918
     /// vehicles a day, not the 28,500 of the United States' expressways.
