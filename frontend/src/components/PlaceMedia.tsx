@@ -88,7 +88,7 @@ function WhileRecording({ windy, signedIn }: { windy: boolean, signedIn: boolean
         <span data-testid="wind" role="status" aria-atomic="true">{windy ? 'Wind: turn your back to it' : 'Record the noise, not the wind'}</span>
       </li>
       <li className={ROW}><HeldBySides />Hold it by the sides</li>
-      <li className={ROW}><MessageCircle className="size-4 shrink-0" aria-hidden="true" />Say anything about this place or the map{signedIn && ': we answer by e-mail'}</li>
+      <li className={ROW}><MessageCircle className="size-4 shrink-0" aria-hidden="true" />{signedIn ? 'Say anything to us: we answer by e-mail' : 'Say anything about this place or the map'}</li>
     </ul>
   )
 }

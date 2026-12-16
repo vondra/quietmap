@@ -100,7 +100,9 @@ test('a recording at the open place goes to the account as a FLAC of its samples
   const media = page.getByTestId('place-media')
   await row.getByRole('button', { name: 'Record the sound here' }).tap()
   // The tap records at once, and how to help the take is said while it runs.
-  await expect(media.getByRole('listitem')).toHaveText(['Record the noise, not the wind', 'Hold it by the sides', 'Say anything about this place or the map: we answer by e-mail'])
+  await expect(media.getByRole('listitem')).toHaveText(['Record the noise, not the wind', 'Hold it by the sides', 'Say anything to us: we answer by e-mail'])
+  // One line on a phone's screen, as the rows above it: the card does not grow by it.
+  expect((await media.getByRole('listitem').nth(2).boundingBox())!.height).toBe((await media.getByRole('listitem').nth(1).boundingBox())!.height)
   await expect(media.getByTestId('recording-time')).toHaveText('0:01')
   // The fake microphone's beep shows on the level's bar.
   await expect.poll(async () => Number(await media.getByRole('meter', { name: 'Sound level' }).getAttribute('aria-valuenow'))).toBeGreaterThan(-60)
