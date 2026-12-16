@@ -96,6 +96,24 @@ test('a place opened by hand 20 m from the phone\'s keeps its takes, wherever th
   expect((await popupRequests(page)).at(-1)).toMatchObject(pavement)
 })
 
+test('the phone\'s place chosen again from the history is the visitor\'s: its take is filed there', async ({ page, context }) => {
+  test.setTimeout(60_000)
+  const { sent } = await signedInMap(page)
+  await page.goto('/?record')
+  await expect(microphone(page)).toBeVisible()
+  await context.setGeolocation(walked(330, 8))
+  await told(page)
+  // The same point, by the visitor's hand: the search field's list of the places opened.
+  await page.getByRole('combobox', { name: 'Search address' }).tap()
+  await page.getByRole('option').first().tap()
+  await expect.poll(async () => (await popupRequests(page)).length).toBe(2)
+  await microphone(page).tap()
+  await expect(recording(page)).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
+  await stop(page)
+  await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1)
+  expect(sent[0].about).toMatchObject({ lat: POINT.lat, lng: POINT.lng, details: { stood: { lat: expect.closeTo(walked(330, 0).latitude, 5) } } })
+})
+
 test.describe('a desktop, whose locate button stays in reach beside an open place', () => {
   test.use({ viewport: { width: 1280, height: 720 }, isMobile: false, hasTouch: false })
 

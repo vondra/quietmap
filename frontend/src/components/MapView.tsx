@@ -135,13 +135,6 @@ export default function MapView({
   // The map goes to the place it opens: the control moves the camera only on its own positions, which
   // may never come (an iPhone opened the place and stayed at the country's zoom).
   const [whereStanding, setWhereStanding] = useState<Position | Stood | null>(null)
-  useEffect(() => {
-    recordHere.opensWith(at => {
-      setFlyToPos({ ...at })
-      setWhereStanding(at)
-    }, setWhereStanding)
-    if (recordHere.standing().wish) recordHere.ask()
-  }, [])
   // The control marks its own camera moves; a resize of the map's box (a phone turned) is no move of the
   // visitor's either, and MapLibre's follow skips it the same way, by the entries it carries.
   const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, 0?: unknown }) => {
@@ -154,6 +147,14 @@ export default function MapView({
     placeShown.current = detailPosition
     recordHere.shows(detailPosition ?? null)
   }, [detailPosition])
+  useEffect(() => {
+    // The place opens as the very selection given: the page knows by it who opened the place.
+    recordHere.opensWith(at => {
+      setFlyToPos(at)
+      setWhereStanding(at)
+    }, setWhereStanding, placeShown.current ?? null)
+    if (recordHere.standing().wish) recordHere.ask()
+  }, [])
 
   const geolocateRef = useRef<GeolocateControlInstance | null>(null)
   useEffect(() => {

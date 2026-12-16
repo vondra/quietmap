@@ -4,7 +4,6 @@
 // place carries who opened it, the phone's position or the visitor's hand, from the act that opened it,
 // through a reload too, and a take made at the phone's place is filed where the phone stood in the take's
 // own time. A query, not a fragment: opened while the map is open, it loads the page again.
-import { samePoint } from './coordinates.ts'
 import { parseHash, type Position } from './url-state.ts'
 import { SAME_PLACE_M } from './place-rules.ts'
 import { COARSE_POSITION_M, type Fix, type Stood } from './take-place.ts'
@@ -69,15 +68,20 @@ function stands(change: Partial<Standing>) {
   listeners.forEach(listener => listener())
 }
 
-/** The place the phone's position opened, while it is the one shown: told by its very point, which only
- *  that act gives, and kept for the tab, so that a page loaded again with it in the address knows it too. */
+/** The place the phone's position opened, while it is the one shown: the very selection that act made,
+ *  so that the same point chosen again by hand, from the history or a link, is the visitor's. A reload of
+ *  the page keeps it: the point is kept for the tab, and the page that starts by a reload with that point
+ *  in its address takes its starting place for the phone's. */
 const KEPT = 'quietmap.place-by-phone'
 const keptAs = (place: Position) => `${place.lat},${place.lng}`
-let placeByPhone: Position | null = named && tabKeeps.get(KEPT) === keptAs(named) ? { lat: named.lat, lng: named.lng } : null
+const startsAtThePhonesPlace = named !== null && tabKeeps.get(KEPT) === keptAs(named)
+  && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
+let placeByPhone: Position | null = null
 function byPhone(place: Position | null) {
   placeByPhone = place
   tabKeeps.set(KEPT, place && keptAs(place))
 }
+if (!startsAtThePhonesPlace) tabKeeps.set(KEPT, null)
 
 /** The one watch of the phone's position, from the first ask until the browser refuses; while the page is
  *  not seen it is cleared, its number kept for the page to watch again. */
@@ -132,7 +136,7 @@ document.addEventListener('visibilitychange', () => {
   watches()
 })
 // A page loaded again with the phone's place in its address goes on watching, as it did before.
-if (placeByPhone && 'geolocation' in navigator) watches()
+if (startsAtThePhonesPlace && 'geolocation' in navigator) watches()
 
 export const recordHere = {
   standing: () => standing,
@@ -140,9 +144,11 @@ export const recordHere = {
     listeners.add(listener)
     return () => { listeners.delete(listener) }
   },
-  /** The map says how it opens a place, and how it goes to a circle the phone may stand in. */
-  opensWith(open: (at: Position) => void, near: (at: Stood) => void) {
+  /** The map says how it opens a place (the very selection given, which then is the place shown), how it
+   *  goes to a circle the phone may stand in, and the place the page started with. */
+  opensWith(open: (at: Position) => void, near: (at: Stood) => void, started: Position | null) {
     map = { open, near }
+    if (startsAtThePhonesPlace) placeByPhone = started
   },
 
   /** Asks the phone where it stands, to open the place there: at once at a fix within SAME_PLACE_M, the
@@ -183,10 +189,11 @@ export const recordHere = {
     stands({ wish: 'ask' })
   },
 
-  /** The page tells the place it shows, at each change. Any place but the very one the phone's position
-   *  opened is the visitor's own, however near, and no late fix replaces it; a place open ends the wish. */
+  /** The page tells the place it shows, at each change. Any selection but the very one the phone's
+   *  position made is the visitor's own, the same point too, and no late fix replaces it; a place open ends
+   *  the wish. */
   shows(place: Position | null) {
-    if (!place || !samePoint(place, placeByPhone)) {
+    if (!place || place !== placeByPhone) {
       byPhone(null)
       recordHere.cancel()
     }
@@ -194,7 +201,7 @@ export const recordHere = {
   },
 
   /** Whether `place` is the one the phone's position opened: a take captures it as it starts. */
-  openedByPhone: (place: Position) => samePoint(place, placeByPhone),
+  openedByPhone: (place: Position) => place === placeByPhone,
 
   /** Keeps the phone's fixes while a take records; the function returned ends that and gives them, the
    *  newest from before the take first. */

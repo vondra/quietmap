@@ -107,6 +107,18 @@ test.describe('phone', () => {
     await worklet
   })
 
+  test('a link that names the place the phone opened, followed in the same tab, asks the phone nothing', async ({ page }) => {
+    await countPositionWatches(page)
+    await signedInMap(page)
+    await page.goto('/?record')
+    await expect(microphone(page)).toBeVisible()
+    // Another address of the same place: a new page, not the reload that goes on watching.
+    await page.goto(`/?link=1${new URL(page.url()).hash}`)
+    await expect(microphone(page)).toBeVisible()
+    await page.waitForTimeout(1500)
+    expect(await positionWatches(page)).toBe(0)
+  })
+
   test('an address without the word asks the phone nothing', async ({ page }) => {
     await countPositionWatches(page)
     await signedInMap(page)
