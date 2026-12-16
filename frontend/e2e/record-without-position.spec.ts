@@ -22,11 +22,13 @@ test.describe('an iPhone whose browser refuses the position', () => {
     await signedInMap(page, { signedIn: false })
     await page.goto(RECORD_LINK)
     const here = page.getByTestId('record-here')
-    await expect(here).toHaveText('Open in Safari')
     const link = here.getByRole('link', { name: 'Open in Safari' })
+    await expect(link).toBeVisible()
+    // What went wrong is said to a screen reader, once; the screen shows the way out alone.
+    await expect(here.getByRole('alert')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
     expect(new URL(page.url()).search).toBe('?record')
     expect(await link.getAttribute('href')).toBe(`x-safari-${page.url().replace('?record', '?record&browser')}`)
-    await expect(page.getByTestId('where-standing-said')).toHaveText('The browser does not give your position.')
+    await expect(page.getByTestId('where-standing-said')).toBeEmpty()
     await page.screenshot(shot('refused-iphone'))
   })
 
@@ -247,7 +249,9 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     await microphone(page).tap()
     const link = page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari' })
     await expect(link).toBeVisible()
-    await expect(page.getByRole('alert')).toHaveCount(0)
+    // The focus goes from the microphone to the way out, and a screen reader is told why.
+    await expect(link).toBeFocused()
+    await expect(page.getByTestId('place-media').getByRole('alert')).toHaveText(/^The microphone is not allowed for the map/)
     // The place is in the address Safari opens.
     expect(await link.getAttribute('href')).toMatch(/^x-safari-http:\/\/127\.0\.0\.1:4173\/\?browser=here#.*&d=/)
     await page.screenshot(shot('microphone-kept-iphone'))

@@ -18,10 +18,10 @@ export const POSITION_OPTIONS: PositionOptions = { enableHighAccuracy: true, max
 /** What /?record still asks of the page, drawn under the search field until a place is open
  *  (components/RecordHere.tsx): the phone is being asked where it stands; a tap may ask it, again; the
  *  browser does not tell. Null without the wish: another address, a desktop, or a place is open. `said`
- *  is how the last ask ended, for a screen reader. */
+ *  is how the last ask ended, for a screen reader, where what is drawn does not say it (a refusal does). */
 export interface Standing {
   wish: 'asking' | 'ask' | 'refused' | null
-  said: 'found' | 'not found' | 'refused' | null
+  said: 'found' | 'not found' | null
 }
 
 /** The open place's microphone (PlaceMedia), which takes the focus of the control it replaces (RecordHere). */
@@ -32,11 +32,15 @@ export const tabKeeps = {
   get(key: string): string | null {
     try { return sessionStorage.getItem(key) } catch { return null }
   },
-  set(key: string, word: string | null) {
+  /** Whether it was kept. */
+  set(key: string, word: string | null): boolean {
     try {
       if (word === null) sessionStorage.removeItem(key)
       else sessionStorage.setItem(key, word)
-    } catch { /* Kept until a reload. */ }
+      return true
+    } catch {
+      return false
+    }
   },
 }
 
@@ -120,7 +124,7 @@ function refused() {
   if (!opening) return
   clearTimeout(opening.wait)
   opening = null
-  stands({ wish: 'refused', said: 'refused' })
+  stands({ wish: 'refused', said: null })
 }
 
 function opens(fix: Fix) {
@@ -167,7 +171,7 @@ export const recordHere = {
    *  a fix that comes after it still opens the place, until the visitor moved the map or opened one. In
    *  a tap it is a new question to the browser, which some ask of their visitor only then. */
   ask() {
-    if (!('geolocation' in navigator)) return stands({ wish: 'refused', said: 'refused' })
+    if (!('geolocation' in navigator)) return stands({ wish: 'refused', said: null })
     clearTimeout(opening?.wait)
     opening = {
       best: null,
