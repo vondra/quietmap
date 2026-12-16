@@ -25,8 +25,11 @@ export async function registerWeb(app: FastifyInstance, frontendDist: string, ex
   // What the build puts under assets/ carries its content's hash in its name, so a browser keeps it and
   // asks no more: asked again at each use, the recorder's worklet waited 12 s on a weak signal before a
   // take began (the owner's takes of 2026-12-16), and each page load asked for every file again.
-  await app.register(fastifyStatic, { root: join(build, 'assets'), prefix: '/assets/', preCompressed: true, immutable: true, maxAge: '1y', decorateReply: false })
-  await app.register(fastifyStatic, { root: build, preCompressed: true })
+  // A file sent in its compressed form says the answer depends on what the browser accepts: a cache
+  // between would else hand the compressed one, kept for a year, to a client that cannot read it.
+  const setHeaders = (response: { setHeader(name: string, value: string): unknown }) => { response.setHeader('Vary', 'Accept-Encoding') }
+  await app.register(fastifyStatic, { root: join(build, 'assets'), prefix: '/assets/', preCompressed: true, immutable: true, maxAge: '1y', decorateReply: false, setHeaders })
+  await app.register(fastifyStatic, { root: build, preCompressed: true, setHeaders })
 
   app.setNotFoundHandler(async (request, reply) => {
     // Match the published article paths with their original percent-encoding.

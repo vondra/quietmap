@@ -105,6 +105,7 @@ test('a server serves the build dist pointed to as it started, whatever a deploy
     await mkdir(join(frontend, build, 'assets'), { recursive: true })
     await writeFile(join(frontend, build, 'index.html'), `<!doctype html><title>${build}</title>`)
     await writeFile(join(frontend, build, 'assets', `${build}.js`), build)
+    await writeFile(join(frontend, build, 'assets', `${build}.js.br`), `${build} compressed`)
     await writeFile(join(frontend, build, 'pages.json'), '["/about"]')
     await writeFile(join(frontend, build, 'map-year.json'), JSON.stringify('2026'))
   }
@@ -122,4 +123,13 @@ test('a server serves the build dist pointed to as it started, whatever a deploy
   // A file named by its content's hash is kept by the browser; the page that names the files is asked for again.
   assert.equal((await app.inject('/assets/dist-a.js')).headers['cache-control'], 'public, max-age=31536000, immutable')
   assert.equal((await app.inject('/')).headers['cache-control'], 'public, max-age=0')
+  // The compressed form goes to a browser that accepts it, the plain one to another, and either answer
+  // says that it depends on that.
+  const compressed = await app.inject({ url: '/assets/dist-a.js', headers: { 'accept-encoding': 'br' } })
+  assert.equal(compressed.headers['content-encoding'], 'br')
+  assert.equal(compressed.body, 'dist-a compressed')
+  const plain = await app.inject({ url: '/assets/dist-a.js', headers: { 'accept-encoding': 'identity' } })
+  assert.equal(plain.headers['content-encoding'], undefined)
+  assert.equal(plain.body, 'dist-a')
+  for (const answer of [compressed, plain]) assert.equal(answer.headers.vary, 'Accept-Encoding')
 })
