@@ -47,7 +47,7 @@ export function placeLabel(name: string | null): string | null {
 }
 
 /** The distance between two points (m), flat over a place, across the antimeridian too. */
-function metresBetween(a: { lat: number, lng: number }, b: { lat: number, lng: number }): number {
+export function metresBetween(a: { lat: number, lng: number }, b: { lat: number, lng: number }): number {
   const east = ((b.lng - a.lng + 540) % 360) - 180
   return Math.hypot((b.lat - a.lat) * METRES_PER_DEGREE, east * METRES_PER_DEGREE * Math.cos((a.lat * Math.PI) / 180))
 }

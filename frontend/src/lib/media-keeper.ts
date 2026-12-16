@@ -1,7 +1,8 @@
 // A visitor's recordings and photos at the open place: one keeper for the page, above the desktop card
 // and the phone sheet that both draw it (components/PlaceMedia.tsx). It holds the place's items, what is
 // on its way to the account, and the recording, which belongs to the account and the place it started
-// at: another place or account ends it, kept for its own. A take or a photo stays in the browser until
+// at, or to where the phone stood once it walked on from the place its position had opened
+// (record-here.ts): another place or account ends it, kept for its own. A take or a photo stays in the browser until
 // its account keeps it, through a sign-out, a reload and back (pending-uploads.ts), and goes one at a
 // time, in parts, so that what a weak line already carried is not sent again (upload-in-parts.ts), sent
 // again by itself after a pause that grows while nothing gets through, at once when the browser is back
@@ -16,8 +17,8 @@ import { claimAnonymousTakes, deleteMedia, deviceId, listMedia, newMediaId, took
 import { forgetPendingUpload, storePendingUpload, storedPendingUploads } from './pending-uploads.ts'
 import { photoOf } from './photo.ts'
 import { samePlace } from './place-rules.ts'
-import { standingDuringATake } from './record-here.ts'
-import type { Recorder, RecordingPhase, Take, startRecording } from './recorder.ts'
+import { openPlaceOfATake, placeOfATake, standingDuringATake } from './record-here.ts'
+import type { Recorder, RecordingPhase, startRecording } from './recorder.ts'
 
 type Point = { lat: number, lng: number }
 
@@ -53,6 +54,8 @@ export interface MediaShown {
   recording: { phase: RecordingPhase, seconds: number, levels: number[], windy: boolean } | null
   /** What went wrong with the last recording or photo before it could be sent. */
   problem: string | null
+  /** The browser kept the microphone from the last tap: the phone's own browser may give it. */
+  microphoneKept: boolean
   /** A take of this page went without an account. */
   sentWithoutAccount: boolean
   /** Takes this browser sent without an account that the account signed in had no room to claim. */
@@ -70,7 +73,7 @@ const CLAIM_AGAIN_MS = 30_000
 
 /** The keeper, recording with `start` (recorder.ts's `startRecording`). */
 export function createMediaKeeper(start: typeof startRecording) {
-  let shown: MediaShown = { account: undefined, place: null, items: null, pending: [], recording: null, problem: null, sentWithoutAccount: false, unclaimed: 0, claimFailed: false }
+  let shown: MediaShown = { account: undefined, place: null, items: null, pending: [], recording: null, problem: null, microphoneKept: false, sentWithoutAccount: false, unclaimed: 0, claimFailed: false }
   const listeners = new Set<() => void>()
   const show = (next: Partial<MediaShown>) => {
     shown = { ...shown, ...next }
@@ -217,7 +220,7 @@ export function createMediaKeeper(start: typeof startRecording) {
       const ended = !samePoint(place, shown.place) || (accountChanged && Boolean(shown.account))
       if (ended) recorder?.stop()
       if (accountChanged || ended) {
-        show({ account, place, items: null, ...(ended ? { problem: null } : {}), ...(accountChanged ? { unclaimed: 0, claimFailed: false } : {}) })
+        show({ account, place, items: null, ...(ended ? { problem: null, microphoneKept: false } : {}), ...(accountChanged ? { unclaimed: 0, claimFailed: false } : {}) })
       }
       if (accountChanged) {
         clearTimeout(claimTimer)
@@ -233,16 +236,19 @@ export function createMediaKeeper(start: typeof startRecording) {
     record() {
       if (recorder || !shown.place) return
       const at = { account: shown.account, place: shown.place }
-      show({ problem: null })
-      // A take without an account carries its place alone.
-      const whereStood = at.account === null ? () => null : standingDuringATake()
-      recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy } }), (take: Take | null, problem?: string) => {
+      show({ problem: null, microphoneKept: false })
+      const whereStood = standingDuringATake()
+      recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy } }), (take, problem, microphoneKept) => {
         recorder = null
         const stood = whereStood()
-        show({ recording: null, problem: problem ?? null })
-        // An account that appeared while it recorded takes it.
+        show({ recording: null, problem: problem ?? null, microphoneKept: Boolean(microphoneKept) })
+        if (!take) return
+        // An account that appeared while it recorded takes it. A take without one carries its place
+        // alone, which is where the phone stood; that it stood there is said in an account's take only.
         const account = at.account ?? shown.account
-        if (take) queueUpload({ ...at, account }, { kind: 'sound', takenAt: take.takenAt, body: take.sound, durationS: take.durationS, details: stood && account ? { ...take.details, stood } : take.details })
+        const place = placeOfATake(at.place, stood)
+        queueUpload({ account, place }, { kind: 'sound', takenAt: take.takenAt, body: take.sound, durationS: take.durationS, details: stood && account ? { ...take.details, stood } : take.details })
+        if (place !== at.place) openPlaceOfATake(place)
       })
     },
     stopRecording: () => recorder?.stop(),

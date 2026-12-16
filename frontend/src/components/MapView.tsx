@@ -1,8 +1,8 @@
 // The map: basemap, noise heatmap, quiet zones, places to stay, hover readout, search flight, the
 // click popup and the track of the loudest flight highlighted in it.
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
-import Map, { NavigationControl, GeolocateControl, useMap, type MapRef, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
-import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance, type StyleSpecification } from 'maplibre-gl'
+import Map, { NavigationControl, GeolocateControl, useMap, type ViewStateChangeEvent } from 'react-map-gl/maplibre'
+import { LngLat, LngLatBounds, setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance, type StyleSpecification } from 'maplibre-gl'
 // The package's exports name its ES module only; MapLibre's workers load this script file.
 import rtlTextPlugin from '../../node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url'
 import FlyToLocation from './FlyToLocation'
@@ -25,10 +25,10 @@ import PublicOverlayOrder from './PublicOverlayOrder'
 import { DEFAULT_BASEMAP, MAP_MAX_ZOOM, basemapStyle, type BasemapId } from '../utils/basemaps'
 import { QUIET_THRESHOLD_DEFAULT } from '../lib/url-state'
 import type { SelectedLocation } from './FlyToLocation'
-import { pixelPadding, type DetailPosition, type MapCamera } from '../lib/url-state'
+import { pixelPadding, type DetailPosition, type MapCamera, type Position } from '../lib/url-state'
 import type { Metric } from '../lib/hm3-decoder'
 import type { SegmentFan } from '../types/noise'
-import { POSITION_OPTIONS, cancelOpeningWhereStanding, openWhereStandingOnce } from '../lib/record-here'
+import { POSITION_OPTIONS, cancelOpeningWhereStanding, openWhereStanding, placeShown, recordHere, type Stood } from '../lib/record-here'
 import { SEARCH_FLIGHT_ZOOM } from '../lib/search-flight'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
@@ -51,6 +51,20 @@ function ReloadStyleOnContextRestore({ mapStyle }: { mapStyle: StyleSpecificatio
     map.on('webglcontextrestored', reload)
     return () => { map.off('webglcontextrestored', reload) }
   }, [mapRef, mapStyle])
+  return null
+}
+
+/** The map goes where the phone stands: to the place opened there, or, its position coarser than a
+ *  street block, to the circle it may stand in, for the visitor to choose the place. Inside the map, so
+ *  that a position that came before the map did is gone to as the map comes. */
+function GoWhereStanding({ at }: { at: Position | Stood | null }) {
+  const { current: map } = useMap()
+  useEffect(() => {
+    if (!at || !map) return
+    const padding = { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 }
+    if ('accuracyM' in at) map.fitBounds(LngLatBounds.fromLngLat(new LngLat(at.lng, at.lat), at.accuracyM), { maxZoom: SEARCH_FLIGHT_ZOOM, padding })
+    else map.easeTo({ center: [at.lng, at.lat], zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding })
+  }, [at, map])
   return null
 }
 
@@ -84,6 +98,8 @@ interface MapViewProps {
   /** Hands the parent a function that fires the map's GeolocateControl — the
    *  mobile locate box in the BasemapBar row triggers GPS through it. */
   registerGeolocateTrigger?: (trigger: () => void) => void
+  /** Hands the parent the function that asks the phone where it stands, in a tap. */
+  registerAskWhereStanding?: (ask: () => void) => void
   /** True while the map is actively following the user's position. */
   onGeolocateActiveChange?: (active: boolean) => void
   /** True once the GeolocateControl is mounted and the browser has a
@@ -95,7 +111,7 @@ export default function MapView({
   isCurrentDetailPosition, selectedLocation, view,
   basemap, onViewChange, onDetailPositionChange, detailPosition, buildingOutline, highlight, segmentFan, isochron, fitIsochron,
   metric = 'nden', quietClustersEnabled, quietThreshold, surroundings, heatmapLayers, dataLayers, stays,
-  registerGeolocateTrigger, onGeolocateActiveChange, onGeolocateReadyChange,
+  registerGeolocateTrigger, registerAskWhereStanding, onGeolocateActiveChange, onGeolocateReadyChange,
 }: MapViewProps) {
   const bm = basemap ?? DEFAULT_BASEMAP
   const activeQuietThreshold = quietClustersEnabled ? quietThreshold ?? QUIET_THRESHOLD_DEFAULT[metric] : null
@@ -110,40 +126,45 @@ export default function MapView({
     setFlyToPos(pos)
   }, [])
 
-  // A press of the locate button opens the place where the visitor stands once, at the position Record
-  // here takes (lib/record-here.ts), not at the first the control gets: a phone's first answers can be
-  // its Wi-Fi's, its cell's or a remembered one, hundreds of metres off. The visitor moving the map or
-  // opening a place before that position comes, or the position refused or the control ended, cancels
-  // it, the opening /?record began as the page started too.
+  // The place where the visitor stands opens at the position lib/record-here.ts takes, not at the first
+  // the locate control gets: a phone's first answers can be its Wi-Fi's, its cell's or a remembered one,
+  // hundreds of metres off. Asked by the address /?record as the page starts, by a press of the locate
+  // button, and by the row that address leaves under the search field. The visitor moving the map or
+  // opening a place before that position comes cancels it.
   // The map goes to the place it opens: the control moves the camera only on its own positions, which
   // may never come (an iPhone opened the place and stayed at the country's zoom).
-  const mapRef = useRef<MapRef>(null)
-  const openPlaceWhereStanding = useCallback(() => void openWhereStandingOnce(at => {
+  const [whereStanding, setWhereStanding] = useState<Position | Stood | null>(null)
+  const openPlaceWhereStanding = useCallback(() => openWhereStanding(at => {
     setFlyToPos({ ...at })
-    const map = mapRef.current
-    map?.easeTo({
-      center: [at.lng, at.lat],
-      zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM),
-      padding: { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 },
-    })
-  }, 'locate'), [])
+    setWhereStanding(at)
+  }, setWhereStanding), [])
+  useEffect(() => {
+    if (recordHere.wish()) openPlaceWhereStanding()
+  }, [openPlaceWhereStanding])
   // The control marks its own camera moves; a resize of the map's box (a phone turned) is no move of the
   // visitor's either, and MapLibre's follow skips it the same way, by the entries it carries.
   const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, 0?: unknown }) => {
     if (!e.geolocateSource && !(e[0] instanceof ResizeObserverEntry)) cancelOpeningWhereStanding()
   }, [])
-  // Not the place the page started with: an opening begun as it starts runs before this effect first does.
-  const placeShown = useRef(detailPosition)
+  // Not the place the page started with: a search begun as it starts runs before this effect first does.
+  const shown = useRef(detailPosition)
   useEffect(() => {
-    if (placeShown.current === detailPosition) return
-    placeShown.current = detailPosition
-    cancelOpeningWhereStanding()
+    if (shown.current === detailPosition) return
+    shown.current = detailPosition
+    placeShown(detailPosition ?? null)
   }, [detailPosition])
 
   const geolocateRef = useRef<GeolocateControlInstance | null>(null)
+  // Whether the control follows the phone: its next press would put it out.
+  const following = useRef(false)
   useEffect(() => {
     registerGeolocateTrigger?.(() => geolocateRef.current?.trigger())
-  }, [registerGeolocateTrigger])
+    // In a tap, which some browsers ask before they ask the visitor: through the control, whose dot
+    // then shows where the phone says it stands, or by the search alone when the control follows already.
+    registerAskWhereStanding?.(() => {
+      if (following.current || !geolocateRef.current?.trigger()) openPlaceWhereStanding()
+    })
+  }, [registerGeolocateTrigger, registerAskWhereStanding, openPlaceWhereStanding])
   // Stable ref callback: an inline arrow would re-fire the control's
   // useImperativeHandle layout effect on EVERY MapView render (React appends
   // the ref itself to the deps), cascading an extra render of the whole map
@@ -167,7 +188,6 @@ export default function MapView({
 
   const map = (
     <Map
-      ref={mapRef}
       initialViewState={{
         latitude: view.lat,
         longitude: view.lng,
@@ -209,6 +229,7 @@ export default function MapView({
         positionOptions={POSITION_OPTIONS}
         fitBoundsOptions={{ maxZoom: 14 }}
         onTrackUserLocationStart={() => {
+          following.current = true
           openPlaceWhereStanding()
           onGeolocateActiveChange?.(true)
         }}
@@ -217,14 +238,15 @@ export default function MapView({
         // FOLLOWING — distinguishing the two would need maplibre's private
         // _watchState, and the location dot stays visible either way.
         onTrackUserLocationEnd={() => {
+          following.current = false
           cancelOpeningWhereStanding()
           onGeolocateActiveChange?.(false)
         }}
         // PERMISSION_DENIED goes straight to OFF without a
-        // trackuserlocationend — without this the row's icon stays blue. A position not found yet keeps
-        // the control's watch, and findPosition waits it out: only the refusal ends the press.
+        // trackuserlocationend — without this the row's icon stays blue. The search for the place hears
+        // the refusal itself; a position not found yet keeps the control's watch, and the search waits it out.
         onError={e => {
-          if (e.code === GeolocationPositionError.PERMISSION_DENIED) cancelOpeningWhereStanding()
+          if (e.code === GeolocationPositionError.PERMISSION_DENIED) following.current = false
           onGeolocateActiveChange?.(false)
         }}
       />
@@ -233,6 +255,7 @@ export default function MapView({
         quietThreshold={activeQuietThreshold} />
       <DataLayersOverlay layers={dataLayers ?? []} />
       <FlyToLocation location={selectedLocation ?? null} onArrived={handleArrived} />
+      <GoWhereStanding at={whereStanding} />
       <HoverTooltip source={heatmapSource} zoomOffset={tileZoomOffset} />
       <DetailPopup
         isCurrentDetailPosition={isCurrentDetailPosition}

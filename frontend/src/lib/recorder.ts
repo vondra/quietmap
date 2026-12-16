@@ -21,6 +21,16 @@ const MICROPHONE = { echoCancellation: false, noiseSuppression: false, autoGainC
  *  though the map may use the microphone; asked again after these pauses, about 3 s in all, it comes. */
 const MICROPHONE_HELD = ['NotReadableError', 'AbortError', 'NotAllowedError']
 const MICROPHONE_ASKED_AGAIN_AFTER_MS = [500, 1000, 1500]
+/** Whether this page had the microphone before. Only then is a NotAllowedError the phone holding it:
+ *  before, it is the browser's answer or its question on its way, and asking again by itself closed that
+ *  question as it opened (Chrome on an iPhone, the owner's takes of 2026-12-16). */
+let microphoneCame = false
+/** What kept the microphone is not the visitor, nor a microphone busy or missing: the browser. */
+const NOT_THE_BROWSER = ['NotFoundError', 'NotReadableError', 'AbortError']
+// The worklet's file comes with the page on a touch screen, where the microphone is, and a tap finds it
+// in the browser's cache: asked for at the tap, it waited 12 s behind a photo's upload on a weak signal
+// (the same takes), and a take's first sample waits for it.
+if (window.matchMedia('(pointer: coarse)').matches) void fetch(workletUrl, { priority: 'low' }).catch(() => {})
 /** A NotAllowedError later than this is a person's answer to the browser's prompt, told at once: asked
  *  again, an iPhone would prompt again. Seeing the prompt, reading it and pressing takes more than
  *  half a second (a reaction to a seen signal alone about a quarter), while a held audio session
@@ -78,17 +88,20 @@ function problemOf(name: string, personRefused: boolean): string {
   return CANNOT_RECORD
 }
 
-/** The microphone, asked again while the phone holds it (MICROPHONE_HELD), or what to tell the visitor
- *  when it does not come; null when the take `ended` meanwhile. */
-async function openMicrophone(ended: () => boolean, pauses = MICROPHONE_ASKED_AGAIN_AFTER_MS): Promise<MediaStream | string | null> {
+/** The microphone; or, when it does not come, what to tell the visitor and whether the browser kept it;
+ *  null when the take `ended` meanwhile. Asked again while the phone holds it (MICROPHONE_HELD). */
+async function openMicrophone(ended: () => boolean, pauses = MICROPHONE_ASKED_AGAIN_AFTER_MS): Promise<MediaStream | { problem: string, kept: boolean } | null> {
   const asked = performance.now()
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
+    microphoneCame = true
+    return stream
   } catch (error) {
     const name = error instanceof DOMException ? error.name : ''
     const personRefused = name === 'NotAllowedError' && performance.now() - asked >= PROMPT_ANSWERED_AFTER_MS
+    const held = MICROPHONE_HELD.includes(name) && (microphoneCame || name !== 'NotAllowedError')
     const [pause, ...later] = pauses
-    if (pause === undefined || personRefused || !MICROPHONE_HELD.includes(name)) return problemOf(name, personRefused)
+    if (pause === undefined || personRefused || !held) return { problem: problemOf(name, personRefused), kept: !personRefused && !NOT_THE_BROWSER.includes(name) }
     await new Promise(resolve => setTimeout(resolve, pause))
     return ended() ? null : openMicrophone(ended, later)
   }
@@ -107,10 +120,10 @@ async function device(): Promise<Record<string, unknown> | null> {
 /** Starts a recording, in the tap that asked for it, of at most what the server keeps. `onPhase` hears its phase,
  *  the seconds taken, the last LEVELS_SHOWN blocks' levels (dBFS, oldest first) and whether wind blows
  *  on the microphone; `onEnd` gets the take,
- *  or null and what went wrong when nothing was taken. */
+ *  or null, what went wrong when nothing was taken, and whether the browser kept the microphone. */
 export function startRecording(
   onPhase: (phase: RecordingPhase, seconds: number, levels: number[], windy: boolean) => void,
-  onEnd: (take: Take | null, problem?: string) => void,
+  onEnd: (take: Take | null, problem?: string, microphoneKept?: boolean) => void,
 ): Recorder {
   const context = new AudioContext()
   void context.resume()
@@ -156,7 +169,7 @@ export function startRecording(
   document.addEventListener('visibilitychange', hidden)
   window.addEventListener('pagehide', left)
 
-  function end(why: TakeEnd | null, problem?: string) {
+  function end(why: TakeEnd | null, problem?: string, microphoneKept = false) {
     if (ended) return
     ended = true
     document.removeEventListener('visibilitychange', hidden)
@@ -164,7 +177,7 @@ export function startRecording(
     stream?.getTracks().forEach(track => track.stop())
     void wakeLock?.release().catch(() => {})
     void context.close().catch(() => {})
-    if (why === null || taken === 0) return onEnd(null, problem)
+    if (why === null || taken === 0) return onEnd(null, problem, microphoneKept)
     // Ended before its first seconds were judged, it is judged by what it has.
     if (squaresAtStart !== null && dbfs(squaresAtStart, taken) < NO_SOUND_DBFS) return onEnd(null, NO_SOUND)
     onEnd({ sound: flac.end(), durationS: taken / rate, takenAt: takenAt ?? Date.now(), details: { ...details, endedAt: new Date().toISOString(), ended: why } })
@@ -201,7 +214,7 @@ export function startRecording(
   void (async () => {
     try {
       const opened = await openMicrophone(() => ended)
-      if (typeof opened === 'string') return end(null, opened)
+      if (opened && 'problem' in opened) return end(null, opened.problem, opened.kept)
       stream = opened
       if (!stream || ended) return stream?.getTracks().forEach(track => track.stop())
       const [track] = stream.getAudioTracks()

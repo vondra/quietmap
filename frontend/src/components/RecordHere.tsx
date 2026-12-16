@@ -1,41 +1,46 @@
-// The page opened to record where the visitor stands (lib/record-here.ts), as the map added to a phone's
-// home screen opens, on a touch screen, under the search field: it finds the phone's position and opens the
-// place there, whose row's microphone records at a tap (PlaceMedia). While it looks, and when a position is
-// refused or coarser than a street block, it says so, closable, and the map stays as it is for the
-// visitor's own place. A desktop opens the address as any.
-import { useEffect, useSyncExternalStore } from 'react'
-import { X } from 'lucide-react'
-import type { MediaKeeper } from '../lib/media-keeper'
-import { samePlace } from '../lib/place-rules'
+// What /?record leaves under the search field on a touch screen until a place is open (lib/record-here.ts):
+// one control, no sentence. While the phone is asked where it stands, and when a tap may ask it again (a
+// browser that asks its visitor only in a tap, a position that did not come or came coarser than a street
+// block), the button that asks; when the browser does not tell, the way to the phone's own browser, which
+// may (OpenInRealBrowser). The place then opens with its microphone in its row (PlaceMedia).
+import { useSyncExternalStore } from 'react'
+import { ExternalLink, LocateFixed } from 'lucide-react'
+import { realBrowser } from '../lib/real-browser'
 import { recordHere } from '../lib/record-here'
-import type { Position } from '../lib/url-state'
-import { ICON_BUTTON } from './ui/button'
 
-export default function RecordHere({ media, onOpen }: {
-  media: MediaKeeper
-  /** Opens the place at `at`, as a search's result; the same function at each render. */
-  onOpen: (at: Position) => void
-}) {
-  const { wanted, found } = useSyncExternalStore(recordHere.subscribe, recordHere.state)
-  const { place } = useSyncExternalStore(media.subscribe, media.shown)
-  useEffect(() => {
-    if (wanted) recordHere.locate(onOpen)
-  }, [wanted, onOpen])
-  const opened = Boolean(found && !('problem' in found) && place && samePlace(place, found.at))
-  // Done once the place where the phone stands is open: a place the visitor opens later is theirs.
-  useEffect(() => {
-    if (opened) recordHere.close()
-  }, [opened])
+/** A row of the search field's card: its icon where its places' rows have theirs, a touch screen's height. */
+const ROW = 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-medium text-foreground hover:bg-accent'
 
-  if (!wanted || opened) return null
-  const problem = found && 'problem' in found ? found.problem : null
-  // A problem is told until the visitor opens a place of their own.
-  if (problem && place) return null
-  // Closable while it looks too: a flight to the place that the visitor's drag ended opens no place.
+/** Opens this page, as its address stands at the tap, in the phone's own browser; nothing where the page
+ *  knows no way there. */
+export function OpenInRealBrowser({ className = ROW }: { className?: string }) {
+  const browser = realBrowser(navigator.userAgent)
+  if (!browser) return null
   return (
-    <div data-testid="record-here" className="flex items-start gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
-      {problem ? <p role="alert" className="flex-1 text-foreground">{problem}</p> : <p role="status" className="flex-1">Finding where you stand…</p>}
-      <button aria-label="Close" className={ICON_BUTTON} onClick={recordHere.close}><X className="size-4" /></button>
+    <a className={className} href={browser.opens(window.location.href)} onClick={event => { event.currentTarget.href = browser.opens(window.location.href) }}>
+      <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
+      Open in {browser.name}
+    </a>
+  )
+}
+
+export default function RecordHere({ onAsk }: {
+  /** Asks the phone where it stands; called in the tap. */
+  onAsk: () => void
+}) {
+  const wish = useSyncExternalStore(recordHere.subscribe, recordHere.wish)
+  // Refused where the page knows no other browser, the map is left as any visitor's: a place opened on
+  // it has the microphone.
+  if (!wish || (wish === 'refused' && !realBrowser(navigator.userAgent))) return null
+  return (
+    <div data-testid="record-here" className="border-t border-border">
+      {wish === 'refused' ? <OpenInRealBrowser /> : (
+        <button className={ROW} aria-busy={wish === 'asking'} onClick={onAsk}>
+          {/* The locate button's blue while the phone is asked. */}
+          <LocateFixed className={`size-4 shrink-0 ${wish === 'asking' ? 'animate-pulse text-[#1565c0] dark:text-[#64b5f6]' : ''}`} aria-hidden="true" />
+          Use my location
+        </button>
+      )}
     </div>
   )
 }

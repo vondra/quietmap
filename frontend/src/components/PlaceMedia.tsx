@@ -1,16 +1,21 @@
 // A visitor's recordings and photos of the open place (lib/media-keeper.ts), at its row under the search
 // field. On a touch screen, where a visitor stands at the place, the row carries a microphone, and signed
-// in a camera (MediaButtons; a desktop has neither). A tap on the microphone records at once, until Stop.
-// Under the row (PlaceMedia): the take while it runs, with its level and how to help it in icons and a few
-// words, what is on its way, waits to be sent or was refused, signed out an invitation to sign in to keep
-// one's takes, and the place's items, each opened by a tap to play or look at, from the page until the
-// account keeps it.
+// in a camera (MediaButtons; a desktop has neither). A tap on the microphone records at once, until Stop;
+// one thing at a time, as a phone's camera takes the microphone from a take. Under the row (PlaceMedia):
+// the take while it runs, with its level and how to help it in icons and a few words; where the browser
+// kept the microphone, the way to the phone's own; each recording or photo as one chip, which looks the
+// same from the tap until the map has it, however its sending goes (on a weak signal it went, waited and
+// went again, and the chips of a photo and a take changed places and words: the owner, 2026-12-16), and
+// says only when the map refused it; signed out an invitation to sign in to keep one's takes. A chip
+// opens by a tap to play or look at, from the page until the account keeps it.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Camera, CircleStop, Clock, Ear, Image as ImageIcon, LoaderCircle, MessageCircle, Mic, Play, Trash2, UserRound, Wind, X } from 'lucide-react'
+import { Camera, CircleStop, CloudUpload, Ear, Image as ImageIcon, MessageCircle, Mic, Play, Trash2, UserRound, Wind, X } from 'lucide-react'
 import { mediaUrl } from '../lib/media'
 import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
+import { realBrowser } from '../lib/real-browser'
 import { LEVELS_SHOWN } from '../lib/recorder'
+import { OpenInRealBrowser } from './RecordHere'
 import { ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
 const CHIP = 'flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-sm hover:bg-accent'
@@ -38,7 +43,7 @@ export function MediaButtons({ media }: { media: MediaKeeper }) {
       </button>
       {shown.account && (
         <>
-          <button aria-label="Add a photo of this place" className={ICON_BUTTON} onClick={() => camera.current?.click()}>
+          <button aria-label="Add a photo of this place" className={ICON_BUTTON} disabled={shown.recording != null} onClick={() => camera.current?.click()}>
             <Camera className="size-5" />
           </button>
           <input
@@ -142,19 +147,20 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
     void audio.play().catch(() => {})
   }
   const shownKind = (upload ?? item) && opened?.kind
+  const wayOut = shown.microphoneKept && realBrowser(navigator.userAgent) !== null
   return (
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
       {recording && (
         <div className="flex items-center gap-3">
-          {recording.phase === 'asking' && <span className="flex-1">Waiting for the microphone…</span>}
-          {recording.phase === 'held' && (
+          {recording.phase === 'held' ? (
             <button className={`${TEXT_LINK} flex-1 text-left font-medium text-foreground`} onClick={media.resumeRecording}>Tap to start recording</button>
-          )}
-          {recording.phase === 'recording' && (
-            <span data-testid="recording-time" className="flex flex-1 items-center gap-2 font-medium text-foreground tabular-nums">
-              <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true"><span className="size-2.5 animate-pulse rounded-full bg-red-600" /></span>
+          ) : (
+            // From the tap the take's own row, its mark grey until the microphone comes: the browser's
+            // question is what the visitor reads meanwhile.
+            <span data-testid={recording.phase === 'recording' ? 'recording-time' : 'recording-waits'} role={recording.phase === 'recording' ? undefined : 'status'} aria-label={recording.phase === 'recording' ? undefined : 'Waiting for the microphone'} className="flex flex-1 items-center gap-2 font-medium text-foreground tabular-nums">
+              <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden="true"><span className={`size-2.5 rounded-full ${recording.phase === 'recording' ? 'animate-pulse bg-red-600' : 'bg-muted-foreground'}`} /></span>
               {clock(recording.seconds)}
-              <SoundLevels levels={recording.levels} />
+              {recording.phase === 'recording' && <SoundLevels levels={recording.levels} />}
             </span>
           )}
           {/* A tap records at once, so a tap not meant is undone here, before the take is kept. */}
@@ -167,16 +173,13 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
         </div>
       )}
       {recording && <WhileRecording windy={recording.windy} />}
-      {shown.problem && <p role="alert" className="text-destructive">{shown.problem}</p>}
+      {/* Where the browser kept the microphone and the phone has its own, the way there says it all. */}
+      {wayOut ? <OpenInRealBrowser className={`${CHIP} self-start font-medium text-foreground`} /> : shown.problem && <p role="alert" className="text-destructive">{shown.problem}</p>}
       {(pending.length > 0 || items.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {pending.map(each => (
-            <button key={each.id} aria-pressed={opened?.id === each.id} className={`${CHIP} ${stateOf(each) === 'refused' ? 'text-destructive' : ''}`} onClick={() => toggle(each, each.body)}>
-              {{
-                saving: <><LoaderCircle className="size-4 animate-spin" /> Saving</>,
-                waiting: <><Clock className="size-4" /> Waiting</>,
-                refused: 'Not kept',
-              }[stateOf(each)]}
+            <button key={each.id} aria-label={{ saving: 'Saving', waiting: 'Waiting', refused: 'Not kept' }[stateOf(each)]} aria-pressed={opened?.id === each.id} className={`${CHIP} ${stateOf(each) === 'refused' ? 'text-destructive' : ''}`} onClick={() => toggle(each, each.body)}>
+              {stateOf(each) === 'refused' ? 'Not kept' : <><CloudUpload className="size-4" /> {each.kind === 'sound' ? clock(each.durationS ?? 0) : 'Photo'}</>}
             </button>
           ))}
           {items.map(each => (

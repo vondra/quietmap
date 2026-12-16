@@ -12,8 +12,6 @@ export interface SelectedLocation {
   zoom: number
   /** A house-number result: the place opens the building beside it. */
   address?: true
-  /** Whether the place is still wanted at the flight's arrival: one closed meanwhile opens nothing. */
-  stillWanted?: () => boolean
 }
 
 interface FlyToLocationProps {
@@ -46,7 +44,7 @@ export default function FlyToLocation({ location, onArrived }: FlyToLocationProp
       // Compare with the centre flyTo can reach, then open the visitor's original point.
       const landing = map.getMap().transform.applyConstrain(point, zoom)
       if (searchFlightArrived({ lat: c.lat, lng: c.lng, zoom: map.getZoom() },
-        { lat: landing.center.lat, lon: landing.center.lng, zoom: landing.zoom }) && location.stillWanted?.() !== false) {
+        { lat: landing.center.lat, lon: landing.center.lng, zoom: landing.zoom })) {
         onArrived?.({ lat: location.lat, lng: location.lon, ...(location.address && { address: true }) })
       }
     }
