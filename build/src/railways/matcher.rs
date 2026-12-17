@@ -160,9 +160,9 @@ fn collect_records(
                     .push(movement);
             }
             Record::Crossing(crossing) => {
-                if model.source(crossing.source_id).is_none() {
+                if !model.stamps_whole_line(crossing.source_id) {
                     return Err(format!(
-                        "unknown rail crossing source {}",
+                        "rail crossing source {} unknown or not whole-line",
                         crossing.source_id
                     ));
                 }

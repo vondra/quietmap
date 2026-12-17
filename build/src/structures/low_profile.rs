@@ -3,7 +3,7 @@
 //! garage-class or silent-class OSM building of comparable area stands within 15 m.
 
 use crate::dev4::z30_corner_mercator_m;
-use crate::geodesy::{METRES_PER_DEGREE_LON_EQUATORIAL as LON_M, mercator_y_to_lat_deg};
+use crate::geodesy::{METRES_PER_DEGREE_LON_EQUATORIAL as DEV4_DEGREE_M, mercator_y_to_lat_deg};
 use std::collections::HashMap;
 
 /// (latitude, longitude, area) of low-class OSM buildings by bucket.
@@ -61,14 +61,14 @@ impl LowProfileLookup {
         }
         let key_lat = (lat * Self::GRID).floor() as i32;
         let key_lon = (lon * Self::GRID).floor() as i32;
-        let m_per_deg_lon = LON_M * lat.to_radians().cos().max(0.1);
+        let m_per_deg_lon = DEV4_DEGREE_M * lat.to_radians().cos().max(0.1);
         for dy in -1..=1 {
             for dx in -1..=1 {
                 let Some(rows) = self.buckets.get(&(key_lat + dy, key_lon + dx)) else {
                     continue;
                 };
                 for &(building_lat, building_lon, building_area) in rows {
-                    let north_m = (building_lat - lat) * LON_M;
+                    let north_m = (building_lat - lat) * DEV4_DEGREE_M;
                     let east_m = (building_lon - lon) * m_per_deg_lon;
                     if north_m * north_m + east_m * east_m > Self::MATCH_M * Self::MATCH_M {
                         continue;

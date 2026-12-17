@@ -1,6 +1,6 @@
 //! Normalize each operator's GTFS patterns and stops without mixing observation calendars.
 use super::{
-    gtfs::{OperatorCoverage, Options, Trip, operator_key},
+    gtfs::{OperatorCoverage, Options, Trip},
     gtfs_tables::{SourceStop, resolve_stop, tram_stations},
 };
 use crate::railways::{
@@ -106,7 +106,7 @@ pub(super) fn normalize(
                     .map(|shape| shape.iter().map(|point| point.1).collect())
                     .unwrap_or_default()
             };
-            let mut key = operator_key(options, &trip.operator).to_owned();
+            let mut key = trip.operator.clone();
             if !key.is_empty() {
                 key.push('\n');
             }

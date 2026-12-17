@@ -261,7 +261,7 @@ pub(super) mod tests {
             "spatial_priors": {},
             "sources": [
                 {"id": 111, "rank": 4, "edition": 2024, "owner": "US", "countries": ["US"], "residual": false, "whole_line": true},
-                {"id": 112, "rank": 4, "edition": 2024, "owner": "CA", "countries": ["CA"], "residual": false, "whole_line": false}
+                {"id": 112, "rank": 4, "edition": 2024, "owner": "CA", "countries": ["CA"], "residual": false, "whole_line": true}
             ],
             "type_priors": [[80.0, 20.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
             "usage_priors": [[80.0, 20.0], [30.0, 5.0], [0.0, 15.0], [40.0, 10.0]],

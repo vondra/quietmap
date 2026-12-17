@@ -275,7 +275,7 @@ pub fn convert(
         };
         let stop = row.get(stop_column).unwrap_or("").trim();
         if trip.tram {
-            let operator = operator_key(options, &trip.operator).to_owned();
+            let operator = trip.operator.clone();
             let index = *tram_indices
                 .entry((operator.clone(), stop.to_string()))
                 .or_insert_with(|| {
@@ -298,10 +298,6 @@ pub fn convert(
 
 fn frequency_departures(first: u32, last: u32, headway: u32) -> u32 {
     (last - first).div_ceil(headway)
-}
-
-pub(super) fn operator_key<'a>(_options: &Options, operator: &'a str) -> &'a str {
-    operator
 }
 
 fn report_calendars(

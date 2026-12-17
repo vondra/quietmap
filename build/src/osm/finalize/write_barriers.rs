@@ -3,7 +3,7 @@
 //! (0 mapped / 2 unmapped with height 0: the structures builder applies the
 //! national wall default). See `finalize` for dispatch.
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use arrow_array::builder::*;
 use arrow_schema::*;
 use std::path::Path;
@@ -38,9 +38,7 @@ pub(super) fn write_barriers(rows: &[Vec<String>], path: &Path) -> Result<()> {
     let mut height_tier = UInt8Builder::with_capacity(n);
 
     for row in rows {
-        if row.len() < 11 {
-            continue;
-        }
+        ensure!(row.len() >= 11, "short barrier spill row {row:?}");
         let s_gx = parse_grid_cell(&row[3]);
         let s_gy = parse_grid_cell(&row[4]);
         let e_gx = parse_grid_cell(&row[5]);
