@@ -432,3 +432,22 @@ test('a name left as it was is not kept, though the geocoded name came while it 
   await expect(field).toHaveValue('Late name')
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('quietmap.place-titles') ?? '[]'))).toEqual([])
 })
+
+test('a sheet swiped away twice as it slides closes once: a place tapped meanwhile stays open', async ({ page }) => {
+  await installHermeticMap(page, POINT)
+  await page.clock.install()
+  await page.goto(mapUrl(POINT))
+  const { x, y } = await canvasCenter(page)
+  await page.touchscreen.tap(x, y)
+  const sheet = page.getByTestId('mobile-detail-sheet')
+  await expect(sheet).toBeVisible()
+  // The page's time held: both swipes and the tap fall within the sheet's slide.
+  await page.clock.pauseAt(Date.now() + 1000)
+  const handle = sheet.getByRole('button', { name: /^(Collapse|Expand)$/ })
+  await swipeDown(handle)
+  await swipeDown(handle)
+  await page.touchscreen.tap(x, y - 150)
+  await expect.poll(() => popupRequests(page)).toHaveLength(2)
+  await page.clock.runFor(1000)
+  await expect(sheet).toBeVisible()
+})

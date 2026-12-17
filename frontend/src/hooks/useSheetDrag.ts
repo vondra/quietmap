@@ -21,6 +21,8 @@ export function useSheetDrag(onDismissed: () => void) {
   }, [])
 
   const dismiss = useCallback(() => {
+    // Once: a second swipe as the sheet slides would leave the first's close to shut the next place.
+    if (dismissTimer.current !== null) return
     setDismissing(true)
     setDragOffset(0)
     dismissTimer.current = setTimeout(() => {
