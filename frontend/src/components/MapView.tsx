@@ -75,9 +75,10 @@ function GoWhereStanding({ at }: { at: Position | Stood | null }) {
     if (!at || !map) return
     const center: [number, number] = [at.lng, at.lat]
     if (!('accuracyM' in at)) return void map.easeTo({ center, zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding: searchFlightPadding() }, TO_WHERE_STANDING)
-    const room = Math.min(window.innerWidth, window.innerHeight - 120) - 2 * RING_MARGIN_PX
+    // A window too low to hold a ring, or a circle wider than the world (an address's guess), shows the world.
+    const room = Math.max(1, Math.min(window.innerWidth, window.innerHeight - 120) - 2 * RING_MARGIN_PX)
     const zoom = Math.log2(room * EQUATOR_M * Math.cos(at.lat * Math.PI / 180) / (512 * 2 * at.accuracyM))
-    map.easeTo({ center, zoom: Math.min(zoom, SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: 0, left: 0, right: 0 } }, TO_WHERE_STANDING)
+    map.easeTo({ center, zoom: Math.max(0, Math.min(zoom, SEARCH_FLIGHT_ZOOM)), padding: { top: 120, bottom: 0, left: 0, right: 0 } }, TO_WHERE_STANDING)
   }, [at, map])
   return null
 }

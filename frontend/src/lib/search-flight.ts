@@ -32,9 +32,10 @@ export const searchFlight = {
 const ARRIVAL_TOLERANCE_DEG = 1e-6
 
 /** Where a flight lands the place in the map: below the search field, and on a phone above the sheet
- *  its popup opens in. */
+ *  its popup opens in, leaving the place a band of its own on a low screen (a phone turned: 375 px). */
 export function searchFlightPadding(): { top: number; bottom: number; left: number; right: number } {
-  return { top: 120, bottom: window.matchMedia(DESKTOP_QUERY).matches ? 0 : 350, left: 0, right: 0 }
+  const bottom = window.matchMedia(DESKTOP_QUERY).matches ? 0 : Math.max(0, Math.min(350, window.innerHeight - 2 * 120))
+  return { top: 120, bottom, left: 0, right: 0 }
 }
 
 /**
