@@ -9,7 +9,7 @@
 use super::legs::GroundLeg;
 use super::low_ends::LowEnd;
 use super::runways::{RollKey, Runways};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 /// A leg rolling along a runway: its runway, direction, class, speed, period and Stage 1's take-off
 /// flag.
@@ -116,7 +116,7 @@ impl RollMovement {
 /// operation is placed by its fastest leg and is the primary's if the primary saw any of its legs;
 /// one not seen so was not seen rolling, and its low end places it.
 pub fn observed(
-    stretches: HashMap<(u64, u16), Stretch>,
+    stretches: BTreeMap<(u64, u16), Stretch>,
     lift_offs: &HashSet<(u64, u16)>,
 ) -> Vec<RollMovement> {
     let mut movements = Vec::new();

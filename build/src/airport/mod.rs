@@ -150,8 +150,9 @@ impl Traffic {
                 weight
             }
         };
-        let mut stretches: HashMap<(u64, u16), Stretch> = HashMap::new();
-        let mut vehicles: HashMap<(u32, u64), bool> = HashMap::new();
+        // BTreeMap keeps float summation of daily rolls and vehicle movements deterministic.
+        let mut stretches: BTreeMap<(u64, u16), Stretch> = BTreeMap::new();
+        let mut vehicles: BTreeMap<(u32, u64), bool> = BTreeMap::new();
         for chunk in legs.chunks(CHUNK_LEGS) {
             let hits: Vec<LegHits> = chunk
                 .par_iter()
