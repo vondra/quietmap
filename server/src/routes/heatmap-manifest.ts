@@ -8,14 +8,13 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { FastifyInstance } from 'fastify'
-import { ALLOWED_LAYERS, LDEN_LAYERS, MANIFEST_FILENAME, MAX_ZOOM, MIN_ZOOM, NDEN_LAYERS, WORLD_BASE_ZOOM } from './heatmap-shared.ts'
+import { ALLOWED_LAYERS, BUILD_ID, LDEN_LAYERS, MANIFEST_FILENAME, MAX_ZOOM, MIN_ZOOM, NDEN_LAYERS, WORLD_BASE_ZOOM } from './heatmap-shared.ts'
 import { HM3_MANIFEST_URL, HM3_VERSION } from '../../../frontend/src/lib/hm3-decoder.ts'
 
-const BUILD_ID = /^b\d+$/
 const SHA256 = /^[a-f0-9]{64}$/
 const ARCHIVE_NAME = new RegExp(`^(${[...ALLOWED_LAYERS].join('|')})\\.(b\\d+)\\.pmtiles$`)
 
-export type ManifestLayer = {
+type ManifestLayer = {
   file?: unknown
   build?: unknown
   bytes?: unknown
@@ -23,16 +22,12 @@ export type ManifestLayer = {
   [key: string]: unknown
 }
 
-export type PmtilesManifest = {
+type PmtilesManifest = {
   year?: unknown
   build?: unknown
   zoom?: unknown
   layers?: Record<string, ManifestLayer>
   [key: string]: unknown
-}
-
-export class ManifestMissingError extends Error {
-  readonly code = 'QM_PMTILES_MANIFEST_MISSING'
 }
 
 /** The zoom every archive in this manifest was painted at — the deepest zoom
@@ -48,7 +43,7 @@ export function manifestBaseZoom(manifest: PmtilesManifest): number {
 /** Structural validation of one already-parsed manifest. Archive presence on
  *  disk is deliberately NOT checked: a mid-sync directory still serves its pin
  *  and the tile route 404s the not-yet-synced archives. */
-export function validatePmtilesManifest(manifest: PmtilesManifest, manifestPath: string, expectedYear: string): void {
+function validatePmtilesManifest(manifest: PmtilesManifest, manifestPath: string, expectedYear: string): void {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
     throw new Error(`${manifestPath} is not a JSON object`)
   }
@@ -105,21 +100,14 @@ export function validatePmtilesManifest(manifest: PmtilesManifest, manifestPath:
   }
 }
 
-/** Read and validate the manifest. Throws ManifestMissingError when nothing
- *  was ever published. Deliberately uncached: the manifest is a few KiB and
- *  validation is pure structure (no archive stats), so every request sees a
- *  republish immediately. */
-export async function readValidatedPmtilesManifest(tilesDir: string, expectedYear: string): Promise<PmtilesManifest> {
+/** Read and validate the manifest; null when nothing was ever published. Deliberately uncached:
+ *  the manifest is a few KiB and validation is pure structure (no archive stats), so every request
+ *  sees a republish immediately. */
+export async function readValidatedPmtilesManifest(tilesDir: string, expectedYear: string): Promise<PmtilesManifest | null> {
   const manifestPath = join(tilesDir, MANIFEST_FILENAME)
-  let raw: string
-  try {
-    raw = await readFile(manifestPath, 'utf8')
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
-      throw new ManifestMissingError(`${manifestPath} does not exist`)
-    }
-    throw e
-  }
+  const raw = await readFile(manifestPath, 'utf8').catch((e: NodeJS.ErrnoException) =>
+    e.code === 'ENOENT' ? null : Promise.reject(e))
+  if (raw === null) return null
   const manifest = JSON.parse(raw) as PmtilesManifest
   validatePmtilesManifest(manifest, manifestPath, expectedYear)
   return manifest
@@ -144,10 +132,7 @@ export async function heatmapManifestRoutes(
   app: FastifyInstance,
   { tilesDir, expectedYear }: { tilesDir: string; expectedYear: string },
 ): Promise<void> {
-  try {
-    await readValidatedPmtilesManifest(tilesDir, expectedYear)
-  } catch (e) {
-    if (!(e instanceof ManifestMissingError)) throw e
+  if (!await readValidatedPmtilesManifest(tilesDir, expectedYear)) {
     const entries = await readdir(tilesDir).catch((err: NodeJS.ErrnoException) =>
       err.code === 'ENOENT' ? [] : Promise.reject(err),
     )
@@ -161,12 +146,10 @@ export async function heatmapManifestRoutes(
     try {
       manifest = await readValidatedPmtilesManifest(tilesDir, expectedYear)
     } catch (e) {
-      if (e instanceof ManifestMissingError) {
-        return reply.code(404).send({ error: 'no build published' })
-      }
       app.log?.error?.(`tiles-manifest: ${(e as Error).message}`)
       return reply.code(500).send({ error: 'manifest unreadable' })
     }
+    if (!manifest) return reply.code(404).send({ error: 'no build published' })
     return publicManifest(manifest)
   })
 }

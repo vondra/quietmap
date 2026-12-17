@@ -10,11 +10,7 @@ import { constants, createGzip } from 'node:zlib'
 import type { FastifyInstance } from 'fastify'
 import { EXPENSIVE_ROUTE_RATE_LIMIT } from '../rate-limit.ts'
 import type { PopupRequest, PopupRunner, SurroundingsArchives } from '../popup-runner.ts'
-import {
-  ManifestMissingError,
-  manifestBaseZoom,
-  readValidatedPmtilesManifest,
-} from './heatmap-manifest.ts'
+import { manifestBaseZoom, readValidatedPmtilesManifest } from './heatmap-manifest.ts'
 import { SURROUNDINGS_MAX_ZOOM, SURROUNDINGS_MIN_ZOOM } from './heatmap-shared.ts'
 import { coordinate, MAX_LATITUDE, wrappedLongitude } from '../../../frontend/src/lib/coordinates.ts'
 
@@ -60,6 +56,7 @@ async function resolveSurroundings(
   if (!tilesDir) return undefined
   try {
     const manifest = await readValidatedPmtilesManifest(tilesDir, year)
+    if (!manifest) return undefined
     if (
       manifest.zoom !== undefined
       && (
@@ -80,7 +77,6 @@ async function resolveSurroundings(
       ...(typeof ldenFile === 'string' ? { lden: join(tilesDir, ldenFile) } : {}),
     }
   } catch (error) {
-    if (error instanceof ManifestMissingError) return undefined
     const message = error instanceof Error ? error.message : String(error)
     // A manifest published for another year is expected on multi-year trees until each year is painted.
     if (!message.includes(' is for year ')) {
