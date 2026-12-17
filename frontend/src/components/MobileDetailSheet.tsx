@@ -1,5 +1,4 @@
 // The phone popup's bottom sheet, with a drag handle, a collapsed peek and the streamed answer.
-import { useEffect } from 'react'
 import { useViewScroll } from '../hooks/useViewScroll'
 import { useIsDesktop } from '../hooks/useIsDesktop'
 import { X } from 'lucide-react'
@@ -28,11 +27,9 @@ export default function MobileDetailSheet({ expanded, onExpandedChange: setExpan
 }) {
   const desktop = useIsDesktop()
   const scrollRef = useViewScroll('detail', !desktop)
-  const sheet = useSheetDrag(onClose)
   // A fresh click opens the sheet in place, a swipe still sliding the last one away cancelled; the
   // streamed updates of one point keep whatever the visitor made of the sheet since.
-  const { reset } = sheet
-  useEffect(() => { if (place) reset() }, [place, reset])
+  const sheet = useSheetDrag(onClose, place)
 
   // Require an active place for ANY render: a late update after Close must not reopen the
   // sheet with stale data.

@@ -12,7 +12,7 @@ interface LayersPanelProps extends LayerControlsBodyProps {
 
 export default function LayersPanel({ open, onClose, ...body }: LayersPanelProps) {
   const scrollRef = useViewScroll('layers', !useIsDesktop())
-  const sheet = useSheetDrag(onClose)
+  const sheet = useSheetDrag(onClose, open)
   if (!open) return null
 
   // Only the body scrolls, in an inner div — never the fixed + transformed

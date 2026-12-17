@@ -1,7 +1,7 @@
 // A phone's way through the map in a real browser, without a backend: the popup's sheet, the base
 // map's credits, the control row with the ⓘ to the About pages and the layers panel, the locate
 // button, the open place under the search field and the history of places opened in its list.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { FIXTURE_FLIGHTS, popupUpdate, withAircraft } from './answers'
 import {
   PHONE,
@@ -450,4 +450,26 @@ test('a sheet swiped away twice as it slides closes once: a place tapped meanwhi
   await expect.poll(() => popupRequests(page)).toHaveLength(2)
   await page.clock.runFor(1000)
   await expect(sheet).toBeVisible()
+})
+
+test('the layers panel closed by its handle as the account opens leaves the account open', async ({ page }) => {
+  await installHermeticMap(page, POINT)
+  await page.route('**/api/me', route => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"Not signed in"}' }))
+  await page.clock.install()
+  await page.goto(mapUrl(POINT))
+  await canvasCenter(page)
+  await page.getByRole('button', { name: 'Toggle layers panel' }).tap()
+  const handle = page.getByRole('button', { name: 'Drag to close' })
+  await expect(handle).toBeVisible()
+  // The page's time held: the account opens within the panel's slide out. Taps by where the control
+  // stands: a held page's frames never come for a locator's own checks.
+  await page.clock.pauseAt(Date.now() + 1000)
+  const tapOn = async (control: Locator) => {
+    const box = (await control.boundingBox())!
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+  }
+  await tapOn(handle)
+  await tapOn(page.getByTestId('account').getByRole('button', { name: 'Sign in' }))
+  await page.clock.runFor(1000)
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('panel')).toBe('account')
 })
