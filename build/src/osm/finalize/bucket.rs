@@ -30,8 +30,12 @@ pub(super) fn finalize_bucket(
         PoiIndex::default()
     };
 
+    // Stable sort under C locale so row order within a square follows deterministic spill order
+    // rather than host-dependent whole-line collation.
     let mut child = std::process::Command::new("sort")
+        .env("LC_ALL", "C")
         .args([
+            "-s",
             "-t\t",
             "-k1,1n",
             "-T",
