@@ -54,8 +54,11 @@ export async function buildApp(
   // gets its status's name alone. Like the default handler, the status is set BEFORE send:
   // @fastify/rate-limit throws its 429 payload as a plain object, and
   // reply.send() of a non-Error keeps the current status (200) unless it is set here first.
-  app.setErrorHandler((error: FastifyError, request, reply) => {
-    const statusCode = error.statusCode ?? 500
+  // The status and headers are read as Fastify's default handler reads them: `status` before
+  // `statusCode`, and the error's own headers (a Retry-After) kept.
+  app.setErrorHandler((error: FastifyError & { status?: number, headers?: Record<string, string> }, request, reply) => {
+    const statusCode = [error.status, error.statusCode].find(code => code !== undefined && code >= 400) ?? 500
+    if (error.headers) reply.headers(error.headers)
     if (statusCode < 500) return reply.status(statusCode).send(error)
     request.log.error({ err: error }, error.message)
     return reply.status(statusCode).send({ error: STATUS_CODES[statusCode] ?? 'Server Error' })
