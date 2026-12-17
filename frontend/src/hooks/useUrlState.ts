@@ -1,6 +1,7 @@
 // One public state for controls and address, written at once: the address is the place's link.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { recordHere } from '../lib/record-here'
+import { without } from '../lib/trial'
 import { buildHash, parseHash, sameDetailPosition, type UrlState } from '../lib/url-state'
 export type UrlUpdate = Partial<UrlState> | ((state: UrlState) => Partial<UrlState>)
 
@@ -11,7 +12,7 @@ export function useUrlState() {
     const next = { ...latest.current, ...(typeof patch === 'function' ? patch(latest.current) : patch) }
     latest.current = next
     const hash = buildHash(next)
-    if (window.location.hash !== hash) window.history.replaceState(null, '', hash)
+    if (window.location.hash !== hash && !without('rewrite')) window.history.replaceState(null, '', hash)
     setState(next)
   }, [])
   useEffect(() => {

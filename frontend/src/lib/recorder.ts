@@ -3,13 +3,15 @@
 // Android keeps its gain control), the samples kept raw, 16-bit, at the rate the page's audio runs,
 // coded without loss as they come (flac.ts), so the take is ready when it ends. Audio starts only in a
 // tap, so the recording's context is made and resumed in the tap that asks for it; a browser that still
-// holds it back gets one more tap. The microphone is asked for once a tap: asked again by itself, a
-// browser's own question closed as it opened (Chrome on an iPhone, the owner's takes of 2026-12-16). The
+// holds it back gets one more tap. The microphone is asked for once a tap. Chrome's question on an iPhone
+// still closes by itself after a second or two (the owner, 16 and 17 December 2026), by a cause this file
+// does not show: a refusal is reported with what the page saw since the tap (trial.ts). The
 // take's time is its first sound's, its length the samples
 // taken, never a timer, and it lasts while the page is seen: hidden, interrupted or without its
 // microphone, it ends with what it has. A take whose first seconds carry no sound at all (an input that
 // gives zeros, as a Bluetooth headset's may) ends with nothing, as a paused microphone's does.
 import workletUrl from './recorder-worklet.ts?worker&url'
+import { microphoneAsked, without } from './trial.ts'
 import { windListener } from './wind.ts'
 import { flacEncoder } from './flac.ts'
 import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX, pcm16 } from './wav.ts'
@@ -72,11 +74,15 @@ function problemOf(name: string): string {
 
 /** The microphone, asked for once; or, when it does not come, what to tell the visitor and whether the
  *  browser kept it, as one that does not let pages have it, where the phone's own browser may. */
-async function openMicrophone(): Promise<MediaStream | { problem: string, kept: boolean }> {
+async function openMicrophone(audio: AudioContext): Promise<MediaStream | { problem: string, kept: boolean }> {
+  const answered = microphoneAsked(audio)
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
+    answered()
+    return stream
   } catch (error) {
-    const name = error instanceof DOMException ? error.name : ''
+    const name = error instanceof Error ? error.name : ''
+    answered(name)
     return { problem: problemOf(name), kept: !['NotFoundError', 'NotReadableError', 'AbortError'].includes(name) }
   }
 }
@@ -100,7 +106,7 @@ export function startRecording(
   onEnd: (take: Take | null, problem?: string, microphoneKept?: boolean) => void,
 ): Recorder {
   const context = new AudioContext()
-  void context.resume()
+  if (!without('resume')) void context.resume()
   const rate = context.sampleRate
   // At most what the server keeps: ten minutes, and its samples at 48 kHz.
   const samplesMax = Math.min(RECORDING_SAMPLES_MAX, Math.round(RECORDING_SECONDS_MAX * rate))
@@ -130,7 +136,7 @@ export function startRecording(
   void device().then(values => { details.device = values })
   // The screen kept on, asked in the tap (Safari may refuse a lock asked later): a phone that locks
   // itself would end the take.
-  void navigator.wakeLock?.request('screen').then(lock => {
+  if (!without('wakelock')) void navigator.wakeLock?.request('screen').then(lock => {
     if (ended) void lock.release()
     else wakeLock = lock
   }).catch(() => {})
@@ -198,7 +204,7 @@ export function startRecording(
       // The worklet loads while the browser asks for the microphone, not after.
       const worklet = context.audioWorklet.addModule(workletUrl)
       worklet.catch(() => {})
-      const opened = await openMicrophone()
+      const opened = await openMicrophone(context)
       if ('problem' in opened) return end(null, opened.problem, opened.kept)
       stream = opened
       if (ended) return stream.getTracks().forEach(track => track.stop())
