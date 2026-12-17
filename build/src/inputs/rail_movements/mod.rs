@@ -187,8 +187,6 @@ fn convert_object(
                     nested.path()
                 };
                 let options = gtfs::Options {
-                    #[cfg(test)]
-                    frozen_comparison: false,
                     identity: id,
                     source_id: *source_id,
                     country,
@@ -257,6 +255,3 @@ fn convert_object(
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod fixtures;

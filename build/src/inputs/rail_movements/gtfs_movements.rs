@@ -20,10 +20,6 @@ fn coverage_for_operator(
     if options.fallback_vintage.is_some() {
         return Coverage::default();
     }
-    #[cfg(test)]
-    if options.frozen_comparison {
-        return Coverage::default();
-    }
     coverages[operator]
 }
 

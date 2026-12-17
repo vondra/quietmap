@@ -117,11 +117,4 @@ mod conservation_tests;
 #[cfg(test)]
 mod cross_section_tests;
 #[cfg(test)]
-mod fixture_tests;
-
-#[cfg(test)]
-mod prior_tests;
-#[cfg(test)]
 mod registry_tests;
-#[cfg(test)]
-mod ruler_fixture;

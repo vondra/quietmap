@@ -20,8 +20,6 @@ pub struct Options<'a> {
     pub excluded_stop_id_prefixes: &'a [String],
     pub ignore_feed_window: bool,
     pub fallback_vintage: Option<&'a str>,
-    #[cfg(test)]
-    pub frozen_comparison: bool,
 }
 
 pub(super) struct Trip {
@@ -209,8 +207,6 @@ pub fn convert(
     trips.retain(|_, trip| {
         let include_inactive =
             options.fallback_vintage.is_none() && coverages[&trip.operator].covered_days() > 0;
-        #[cfg(test)]
-        let include_inactive = include_inactive && !options.frozen_comparison;
         trip.departures > 0.0 || include_inactive
     });
     report_calendars(options, &calendar, &agencies, &coverages, &trips);
@@ -241,12 +237,6 @@ pub fn convert(
                 added_departures += f64::from(departures - ((last - first) / headway).max(1))
                     * trips[id].departures;
             }
-            #[cfg(test)]
-            let departures = if options.frozen_comparison {
-                ((last - first) / headway).max(1)
-            } else {
-                departures
-            };
             *frequencies.entry(id.to_string()).or_default() += f64::from(departures);
             Ok(())
         })?;
@@ -310,12 +300,7 @@ fn frequency_departures(first: u32, last: u32, headway: u32) -> u32 {
     (last - first).div_ceil(headway)
 }
 
-pub(super) fn operator_key<'a>(options: &Options, operator: &'a str) -> &'a str {
-    #[cfg(test)]
-    if options.frozen_comparison {
-        return "";
-    }
-    let _ = options;
+pub(super) fn operator_key<'a>(_options: &Options, operator: &'a str) -> &'a str {
     operator
 }
 

@@ -149,7 +149,6 @@ fn seasonal_patterns_share_one_feed_window_but_future_only_paths_do_not_assert_z
         excluded_stop_id_prefixes: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
-        frozen_comparison: false,
     };
     let convert = || {
         super::super::gtfs::convert(

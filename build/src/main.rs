@@ -50,9 +50,6 @@ mod weather;
 mod year;
 mod year_models;
 
-#[cfg(test)]
-pub(crate) use cli::parse_squares;
-
 /// Arithmetic median of `values` sorted in place; `None` when empty.
 pub(crate) fn median(values: &mut [f64]) -> Option<f64> {
     if values.is_empty() {

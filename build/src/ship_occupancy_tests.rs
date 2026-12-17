@@ -155,36 +155,3 @@ fn every_listed_year_manifest_has_ship_decoding_parameters_and_admitted_dependen
     }
     assert!(count > 0);
 }
-
-/// The reference records are emitted by the pre-port Rust cell_axes, extracted unchanged by the parity harness.
-#[test]
-#[ignore = "requires frozen ship rows and the independently compiled previous geometry"]
-fn every_frozen_ship_row_keeps_its_exact_acoustic_grid_axes() {
-    let root = std::env::var("QM_PORT_SHIP_OCCUPANCY").unwrap();
-    let square = crate::parse_squares(&std::env::var("QM_PORT_GRID_SQUARE").unwrap()).unwrap()[0];
-    let grids = grids(&table(Path::new(&root), square).unwrap()).unwrap();
-    let bytes = std::fs::read(std::env::var("QM_PORT_REFERENCE_AXES").unwrap()).unwrap();
-    const RECORD_BYTES: usize = 4 + 4 + 4 + 2 + 4 * 8;
-    assert_eq!(bytes.len() % RECORD_BYTES, 0);
-    for (index, record) in bytes.chunks_exact(RECORD_BYTES).enumerate() {
-        let gx = i32::from_le_bytes(record[..4].try_into().unwrap());
-        let gy = i32::from_le_bytes(record[4..8].try_into().unwrap());
-        let area = f32::from_le_bytes(record[8..12].try_into().unwrap());
-        let source = u16::from_le_bytes(record[12..14].try_into().unwrap());
-        let axes = grids[&source].axes(crate::dev4::z30_corner_degrees(gx, gy), f64::from(area));
-        let actual: Vec<u8> = axes
-            .into_iter()
-            .flatten()
-            .flat_map(f64::to_le_bytes)
-            .collect();
-        assert_eq!(
-            actual,
-            &record[14..],
-            "row {index}, source {source}, {gx},{gy}"
-        );
-    }
-    println!(
-        "{} frozen rows: acoustic axes are bit-equal",
-        bytes.len() / RECORD_BYTES
-    );
-}

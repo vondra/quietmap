@@ -224,46 +224,5 @@ pub fn pairs(
 }
 
 #[cfg(test)]
-pub fn frozen_sequences(
-    path: &Path,
-    stations: &Path,
-    source: u16,
-    country: &str,
-) -> Result<Vec<Movement>, String> {
-    #[derive(Deserialize)]
-    struct Raw {
-        sequences: Vec<LegacySequence>,
-    }
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct LegacySequence {
-        stops: Vec<NamedStop>,
-        is_freight: bool,
-    }
-    let rows: Raw =
-        serde_json::from_slice(&std::fs::read(path).map_err(|error| error.to_string())?)
-            .map_err(|error| error.to_string())?;
-    let sequences = rows
-        .sequences
-        .into_iter()
-        .enumerate()
-        .map(|(index, row)| Sequence {
-            id: index.to_string(),
-            stops: row.stops,
-            passenger: (!row.is_freight).then_some(1.0),
-            freight: row.is_freight.then_some(1.0),
-        })
-        .collect();
-    pairs(
-        sequences,
-        &Stations::read(stations)?,
-        Coverage::default(),
-        source,
-        country,
-        None,
-    )
-}
-
-#[cfg(test)]
 #[path = "czptt_tests.rs"]
 mod tests;

@@ -63,7 +63,6 @@ fn padded_tram_csv_without_sequences_keeps_every_departure() {
         excluded_stop_id_prefixes: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
-        frozen_comparison: false,
     };
     let start = super::super::calendar::compact_date("20240101").unwrap();
     let end = super::super::calendar::compact_date("20240103").unwrap();
@@ -159,7 +158,6 @@ fn publisher_codeshares_do_not_remove_distinct_regional_services() {
         excluded_stop_id_prefixes: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
-        frozen_comparison: false,
     };
     let start = super::super::calendar::compact_date("20240101").unwrap();
     let end = super::super::calendar::compact_date("20240103").unwrap();
@@ -226,7 +224,6 @@ fn mixed_national_archive_does_not_turn_freight_into_passenger_trains() {
         excluded_stop_id_prefixes: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
-        frozen_comparison: false,
     };
     let start = super::super::calendar::compact_date("20240101").unwrap();
     let end = super::super::calendar::compact_date("20240103").unwrap();
@@ -288,7 +285,6 @@ fn coaches_filed_under_train_routes_are_not_counted_as_trains() {
         excluded_stop_id_prefixes: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
-        frozen_comparison: false,
     };
     let start = super::super::calendar::compact_date("20240101").unwrap();
     let end = super::super::calendar::compact_date("20240103").unwrap();
@@ -349,7 +345,6 @@ fn coaches_marked_only_by_their_stops_are_not_counted_as_trains() {
         excluded_stop_id_prefixes: &excluded,
         ignore_feed_window: false,
         fallback_vintage: None,
-        frozen_comparison: false,
     };
     let start = super::super::calendar::compact_date("20240101").unwrap();
     let end = super::super::calendar::compact_date("20240103").unwrap();
@@ -404,7 +399,6 @@ fn tram_departures_count_by_station() {
         excluded_stop_id_prefixes: &[],
         ignore_feed_window: false,
         fallback_vintage: None,
-        frozen_comparison: false,
     };
     let day = super::super::calendar::compact_date("20240101").unwrap();
     let rows = super::convert(directory.path(), &options, day, day.succ_opt().unwrap()).unwrap();
@@ -469,7 +463,6 @@ fn fallback_vintage_gtfs_annualizes_over_its_own_covered_days_without_shifted_bi
         excluded_stop_id_prefixes: &[],
         ignore_feed_window: false,
         fallback_vintage: Some("2026-09-07..2026-09-12"),
-        frozen_comparison: false,
     };
     let start = super::super::calendar::compact_date("20260907").unwrap();
     let end = super::super::calendar::compact_date("20260913").unwrap();
