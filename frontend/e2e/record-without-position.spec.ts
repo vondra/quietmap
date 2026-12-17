@@ -22,7 +22,8 @@ test.describe('an iPhone whose browser refuses the position', () => {
     await signedInMap(page, { signedIn: false })
     await page.goto(RECORD_LINK)
     const here = page.getByTestId('record-here')
-    const link = here.getByRole('link', { name: 'Open in Safari' })
+    // The link names what works there and not here.
+    const link = here.getByRole('link', { name: 'Open in Safari for location and recording', exact: true })
     await expect(link).toBeVisible()
     // What went wrong is said to a screen reader, once; the screen shows the way out alone.
     await expect(here.getByRole('alert')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
@@ -53,7 +54,7 @@ test.describe('an Android app\'s browser that refuses the position', () => {
   test('the page offers Chrome', async ({ page }) => {
     await signedInMap(page, { signedIn: false })
     await page.goto(RECORD_LINK)
-    const link = page.getByTestId('record-here').getByRole('link', { name: 'Open in Chrome' })
+    const link = page.getByTestId('record-here').getByRole('link', { name: 'Open in Chrome for location and recording', exact: true })
     await expect(link).toBeVisible()
     expect(await link.getAttribute('href')).toMatch(/^intent:\/\/127\.0\.0\.1:4173\/\?record&browser#lat=.*#Intent;scheme=http;package=com\.android\.chrome;S\.browser_fallback_url=http%3A%2F%2F127\.0\.0\.1%3A4173%2F%3Frecord%26browser%23lat.*;end$/)
     await page.screenshot(shot('refused-android-app'))
@@ -286,7 +287,7 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     // Not shown as recording before a block came.
     await expect(page.getByTestId('recording-waits')).toBeVisible()
     await expect(page.getByTestId('recording-time')).toHaveCount(0)
-    await expect(page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari' })).toBeVisible({ timeout: 8_000 })
+    await expect(page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari to record', exact: true })).toBeVisible({ timeout: 8_000 })
     await expect(microphone(page)).toBeEnabled()
   })
 

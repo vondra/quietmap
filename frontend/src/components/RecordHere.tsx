@@ -24,10 +24,12 @@ const wayOut = (() => {
   return handedOver ? null : realBrowser(navigator.userAgent)
 })()
 
-/** Opens this page, as its address stands at the tap, in the phone's own browser; where there is none to
- *  offer, `children`, which say what went wrong: beside the way out they are said to a screen reader only.
- *  `focused`, the link takes the focus as it comes, after a tap that it answers. */
-export function OpenInRealBrowser({ className = ROW, focused = false, children }: { className?: string, focused?: boolean, children: ReactNode }) {
+/** Opens this page, as its address stands at the tap, in the phone's own browser, and names what works
+ *  there and not here (`gives`: the owner, 17 December 2026: people in an app's browser do not know what
+ *  they miss); where there is no browser to offer, `children`, which say what went wrong: beside the way
+ *  out they are said to a screen reader only. `focused`, the link takes the focus as it comes, after a tap
+ *  that it answers. */
+export function OpenInRealBrowser({ gives, className = ROW, focused = false, children }: { gives: string, className?: string, focused?: boolean, children: ReactNode }) {
   const link = useRef<HTMLAnchorElement>(null)
   useEffect(() => {
     if (focused) link.current?.focus()
@@ -39,7 +41,7 @@ export function OpenInRealBrowser({ className = ROW, focused = false, children }
       <div className="sr-only">{children}</div>
       <a ref={link} className={className} href={address()} onClick={event => { event.currentTarget.href = address() }}>
         <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
-        Open in {wayOut.name}
+        Open in {wayOut.name} {gives}
       </a>
     </>
   )
@@ -77,7 +79,7 @@ export default function RecordHere() {
   return (
     <div data-testid={ROW_ID} className="border-t border-border">
       {wish === 'refused' ? (
-        <OpenInRealBrowser>
+        <OpenInRealBrowser gives="for location and recording">
           <p role="alert" className="px-3 py-2 text-sm text-destructive">The position is not allowed for the map: allow it in the browser's settings.</p>
         </OpenInRealBrowser>
       ) : (

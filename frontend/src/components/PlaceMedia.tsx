@@ -177,7 +177,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
       )}
       {recording && <WhileRecording windy={recording.windy} signedIn={Boolean(shown.account)} />}
       {/* Where the browser kept the microphone and the phone has its own to offer, the way there says it all. */}
-      {shown.microphoneKept ? <OpenInRealBrowser focused className={`${CHIP} self-start font-medium text-foreground`}>{problem}</OpenInRealBrowser> : problem}
+      {shown.microphoneKept ? <OpenInRealBrowser gives="to record" focused className={`${CHIP} self-start font-medium text-foreground`}>{problem}</OpenInRealBrowser> : problem}
       {(pending.length > 0 || items.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {pending.map(each => (
