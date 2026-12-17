@@ -2,7 +2,7 @@
 // drawn, in the part the controls leave in sight.
 import { useEffect } from 'react'
 import { useMap, Source, Layer } from 'react-map-gl/maplibre'
-import { framePadding } from './map-frame'
+import { fitPadding } from './map-frame'
 
 /** The box of every coordinate of `area`. */
 function bounds(area: GeoJSON.FeatureCollection): [[number, number], [number, number]] | null {
@@ -22,7 +22,7 @@ export default function IsochronLayer({ area, fit }: { area: GeoJSON.FeatureColl
   const { current: map } = useMap()
   useEffect(() => {
     const box = area && bounds(area)
-    if (map && box && fit) map.fitBounds(box, { padding: framePadding(map.getContainer()), maxZoom: 15 })
+    if (map && box && fit) map.fitBounds(box, { padding: fitPadding(map), maxZoom: 15 })
   }, [map, area, fit])
   if (!area) return null
   return (

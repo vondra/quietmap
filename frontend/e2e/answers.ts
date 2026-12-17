@@ -144,3 +144,13 @@ export function withAircraft(update: PopupUpdate, flights: TopFlight[]): PopupUp
     top_flights: flights,
   }
 }
+
+/** The reachable area's answer to the request `url`: a ring around its origin in each mode asked. */
+export function areaAnswer(url: string) {
+  const asked = new URL(url).searchParams
+  const [lat, lng] = [Number(asked.get('lat')), Number(asked.get('lng'))]
+  const ring = [[lng - 0.01, lat - 0.01], [lng + 0.01, lat - 0.01], [lng, lat + 0.01], [lng - 0.01, lat - 0.01]]
+  const features = asked.get('modes')!.split(',').map(mode =>
+    ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { mode, minutes: Number(asked.get('minutes')) } }))
+  return { status: 200, contentType: 'application/json', body: JSON.stringify({ type: 'FeatureCollection', features }) }
+}

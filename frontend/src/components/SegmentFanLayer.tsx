@@ -7,7 +7,7 @@ import type { FilterSpecification } from 'maplibre-gl'
 import { useEffect, useRef } from 'react'
 import { Layer, Source, useMap } from 'react-map-gl/maplibre'
 import type { SegmentFan } from '../types/noise'
-import { framePadding } from './map-frame'
+import { fitPadding, framePadding } from './map-frame'
 
 const LINE_LAYOUT = { 'line-cap': 'round', 'line-join': 'round' } as const
 const kind = (name: string): FilterSpecification => ['==', ['get', 'kind'], name]
@@ -66,7 +66,7 @@ function useFrameFan(fan: SegmentFan | null) {
       const lons = points.map(([, lon]) => lon)
       map.fitBounds(
         [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]],
-        { padding, maxZoom, duration: 600 },
+        { padding: fitPadding(map, padding), maxZoom, duration: 600 },
       )
     }
     if (!before) {

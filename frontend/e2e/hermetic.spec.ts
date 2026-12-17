@@ -6,7 +6,7 @@ import { combineLayerCells } from '../src/lib/hm3-combine'
 import { HM3_BYTE_SONE } from '../src/lib/hm3-decoder'
 import { MAP_MAX_ZOOM } from '../src/utils/basemaps'
 import { fmtSone } from '../src/utils/formatters'
-import { computedPiece, FIXTURE_FLIGHTS, pieceRun, popupUpdate, roadContributor, withAircraft } from './answers'
+import { areaAnswer, computedPiece, FIXTURE_FLIGHTS, pieceRun, popupUpdate, roadContributor, withAircraft } from './answers'
 import {
   FIXTURE_DB,
   POINT,
@@ -528,11 +528,7 @@ test("desktop: the reachable area is drawn from the open place by the button at 
     asked.push(new URL(route.request().url()).search)
     // The first answer comes late, after the second was asked.
     if (asked.length === 1) await new Promise(resolve => setTimeout(resolve, 3000))
-    const ring = [[POINT.lng - 0.01, POINT.lat - 0.01], [POINT.lng + 0.01, POINT.lat - 0.01], [POINT.lng, POINT.lat + 0.01], [POINT.lng - 0.01, POINT.lat - 0.01]]
-    const modes = new URL(route.request().url()).searchParams.get('modes')!.split(',')
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
-      type: 'FeatureCollection', features: modes.map(mode => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: { mode, minutes: 60 } })),
-    }) }).catch(() => {})
+    await route.fulfill(areaAnswer(route.request().url())).catch(() => {})
   })
   const dropped = page.waitForEvent('requestfailed', request => request.url().includes('/api/isochron?'))
   await page.goto(mapUrl(POINT))

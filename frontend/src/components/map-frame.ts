@@ -1,5 +1,6 @@
 // The part of the map the floating controls leave in sight, which the camera frames what it shows in
 // (an opened row's segments, the reachable area): fitBounds' padding.
+import type { MapRef } from 'react-map-gl/maplibre'
 import { DESKTOP_QUERY } from '../hooks/useIsDesktop'
 import { sheetTop } from './MobileDetailSheet'
 
@@ -20,4 +21,13 @@ export function framePadding(container: HTMLElement) {
   // none): the frame then reaches up behind the card.
   const top = height - bottom - bar - 12 >= MIN_BAND_PX ? bar + 12 : 12
   return desktop ? { top, bottom, left: 48, right: CARD_COLUMN_PX + 24 } : { top, bottom, left: 24, right: 24 }
+}
+
+/** The padding to ask fitBounds for, of `room`: MapLibre adds the camera's own padding (a flight's, under the
+ *  search field and above a phone's sheet) to it, so only what that lacks of the room is asked. Counted
+ *  twice, a low phone's window had no height left after a search, and the frame did not move. */
+export function fitPadding(map: MapRef, room = framePadding(map.getContainer())) {
+  const own = map.getPadding()
+  const lacking = (side: keyof typeof room) => Math.max(0, room[side] - (own[side] ?? 0))
+  return { top: lacking('top'), right: lacking('right'), bottom: lacking('bottom'), left: lacking('left') }
 }
