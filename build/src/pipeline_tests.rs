@@ -42,10 +42,17 @@ fn reopen(root: &Path, selection: &str, options: serde_json::Value) -> anyhow::R
         if !inherited || std::time::Instant::now() >= deadline {
             return result;
         }
-        // Parallel tests may have forked with this descriptor just before its close;
-        // their unrelated children release it at exec, independently of our child's wait.
+        // A parallel test's child, between its spawn and its exec, holds every open descriptor.
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+}
+
+const OWNED: &str = "another year build owns this scratch directory";
+const CHANGED: &str = "run inputs, builder or selection changed";
+
+fn assert_refused(result: anyhow::Result<Run>, reason: &str) {
+    let error = format!("{:#}", result.err().expect("the run opened"));
+    assert!(error.contains(reason), "{error}");
 }
 
 #[test]
@@ -80,8 +87,7 @@ fn staged_producer_outputs_fail_before_starting_expensive_preparation() {
 }
 
 #[test]
-fn an_orphaned_preparer_retains_the_run_lock_until_it_finishes() {
-    use std::{io::Write, process::Stdio};
+fn an_orphaned_preparer_retains_the_run_lock_until_it_exits() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     fixture(root);
@@ -89,15 +95,56 @@ fn an_orphaned_preparer_retains_the_run_lock_until_it_finishes() {
     run.set_executable_for_test(Path::new("/bin/sh"));
     let mut child = run
         .child_command()
-        .args(["-c", "read finished"])
-        .stdin(Stdio::piped())
+        .unwrap()
+        .args(["-c", "exec sleep 600"])
         .spawn()
         .unwrap();
     drop(run);
-    assert!(open(root, "0:0", json!({})).is_err());
-    child.stdin.take().unwrap().write_all(b"done\n").unwrap();
-    assert!(child.wait().unwrap().success());
+    assert_refused(open(root, "0:0", json!({})), OWNED);
+    child.kill().unwrap();
+    child.wait().unwrap();
     reopen(root, "0:0", json!({})).unwrap();
+}
+
+/// A stage starts without a fork: a forked copy of a multi-threaded process runs the libraries'
+/// fork handlers before exec, and PROJ's waits for ever for a lock another thread held at the
+/// fork. The stage runs in a probe process of this test's own, which a fork would end at once.
+#[test]
+fn a_stage_starts_without_forking_the_runner() {
+    const PROBE: &str = "QM_STAGE_FORK_PROBE";
+    const FORKED: i32 = 86;
+    if std::env::var_os(PROBE).is_none() {
+        let probe = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "pipeline_tests::a_stage_starts_without_forking_the_runner",
+            ])
+            .env(PROBE, "1")
+            .output()
+            .unwrap();
+        let output = String::from_utf8_lossy(&probe.stdout);
+        assert_ne!(
+            probe.status.code(),
+            Some(FORKED),
+            "a stage forked: {output}"
+        );
+        assert!(probe.status.success(), "{output}");
+        return;
+    }
+    unsafe extern "C" fn end_the_probe_before_a_fork() {
+        // SAFETY: _exit ends the probe process at once, before the fork.
+        unsafe { libc::_exit(FORKED) }
+    }
+    // SAFETY: the handler lives in the probe process only, which ends with this test.
+    let registered = unsafe { libc::pthread_atfork(Some(end_the_probe_before_a_fork), None, None) };
+    assert_eq!(registered, 0);
+    let temporary = tempfile::tempdir().unwrap();
+    fixture(temporary.path());
+    let mut run = open(temporary.path(), "0:0", json!({})).unwrap();
+    run.set_executable_for_test(Path::new("/bin/true"));
+    let output = run.out.join("weather");
+    fs::write(&output, b"weather").unwrap();
+    run.execute("weather", &output, &[], None).unwrap();
 }
 
 #[test]
@@ -126,7 +173,7 @@ fn resume_refuses_changed_inputs_options_outputs_and_another_writer() {
     let root = temporary.path();
     fixture(root);
     let mut run = open(root, "255:170", json!({"boxes":"51,-1,52,0"})).unwrap();
-    assert!(open(root, "255:170", json!({"boxes":"51,-1,52,0"})).is_err());
+    assert_refused(open(root, "255:170", json!({"boxes":"51,-1,52,0"})), OWNED);
     // A successful child must leave an inventory; a crashed child gets no completion marker.
     run.set_executable_for_test(Path::new("/bin/false"));
     let output = run.out.join("weather");
@@ -143,12 +190,21 @@ fn resume_refuses_changed_inputs_options_outputs_and_another_writer() {
             .is_err()
     );
     drop(run);
-    assert!(reopen(root, "255:170", json!({"boxes":"50,-1,52,0"})).is_err());
-    assert!(reopen(root, "256:170", json!({"boxes":"51,-1,52,0"})).is_err());
+    assert_refused(
+        reopen(root, "255:170", json!({"boxes":"50,-1,52,0"})),
+        CHANGED,
+    );
+    assert_refused(
+        reopen(root, "256:170", json!({"boxes":"51,-1,52,0"})),
+        CHANGED,
+    );
     let run = reopen(root, "255:170", json!({"boxes":"51,-1,52,0"})).unwrap();
     drop(run);
     fs::write(root.join("sources/2000/raw"), b"different data").unwrap();
-    assert!(reopen(root, "255:170", json!({"boxes":"51,-1,52,0"})).is_err());
+    assert_refused(
+        reopen(root, "255:170", json!({"boxes":"51,-1,52,0"})),
+        CHANGED,
+    );
 }
 
 #[test]
@@ -303,7 +359,7 @@ fn runtime_library_changes_cannot_reuse_completion_markers() {
         .unwrap();
     assert!(run.verify_inputs().is_err());
     drop(run);
-    assert!(reopen(root, "0:0", options).is_err());
+    assert_refused(reopen(root, "0:0", options), CHANGED);
 }
 
 #[test]

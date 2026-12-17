@@ -7,9 +7,8 @@ use anyhow::{Context, Result, ensure};
 use serde_json::json;
 use std::{
     fs,
-    os::{fd::AsRawFd, unix::process::CommandExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     time::Instant,
 };
 
@@ -63,6 +62,7 @@ impl Run {
         let lock = fs::OpenOptions::new()
             .create(true)
             .truncate(false)
+            .read(true)
             .write(true)
             .open(root.join("lock"))?;
         lock.try_lock()
@@ -158,22 +158,16 @@ impl Run {
         Ok(())
     }
 
-    pub(crate) fn child_command(&self) -> Command {
+    /// A stage's command. Its standard input is the run's lock (empty, so it reads as end of file):
+    /// the stage, and each process of its own that keeps that input, owns the scratch, and a
+    /// preparer that outlives a killed runner keeps it. A standard stream, unlike a pre-exec hook,
+    /// leaves std on posix_spawn, which runs no fork handlers; a forked copy of a multi-threaded
+    /// runner can wait for ever in one (PROJ's) for a lock another thread held at the fork. This
+    /// rests on glibc 2.24 or newer: on an older or unrecognised glibc, std forks.
+    pub(crate) fn child_command(&self) -> Result<Command> {
         let mut command = Command::new(&self.executable);
-        let descriptor = self.lock.as_raw_fd();
-        // A surviving preparer must retain ownership if its runner is killed.
-        unsafe {
-            command.pre_exec(move || {
-                let flags = libc::fcntl(descriptor, libc::F_GETFD);
-                if flags < 0
-                    || libc::fcntl(descriptor, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        command
+        command.stdin(self.lock.try_clone()?);
+        Ok(command)
     }
 
     pub fn execute(
@@ -232,7 +226,7 @@ impl Run {
             .create(true)
             .append(true)
             .open(root.join("build.log"))?;
-        let mut child = self.child_command();
+        let mut child = self.child_command()?;
         child
             .arg(name)
             .arg("--year")
@@ -241,7 +235,6 @@ impl Run {
             .arg(&self.inputs)
             .arg("--out")
             .arg(output)
-            .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log);
         for (key, value) in extra {
