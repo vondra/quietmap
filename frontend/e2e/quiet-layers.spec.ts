@@ -1,24 +1,12 @@
 // Quiet areas preserve data colours and map labels across map styles and tilted views.
 import { expect, test, type Page } from '@playwright/test'
-import { HM3_VERSION, TILE_PX, paethPrediction } from '../src/lib/hm3-decoder'
-import { PHONE, POINT, afterPaint, canvasCenter, installHermeticMap, mapPixels, mapUrl, pngCenterPixel } from './support'
+import { PHONE, POINT, afterPaint, canvasCenter, hm3Encoded, installHermeticMap, mapPixels, mapUrl, pngCenterPixel } from './support'
 
 const TRAFFIC = [40, 80, 200, 255]
 /** The colours of the base map's labels (utils/basemaps.ts): dark on the standard map, white over the imagery. */
 const LABEL: Record<string, number[]> = { Standard: [26, 26, 26, 255], Satellite: [255, 255, 255, 255] }
 
-function uniformTile(lden: boolean, byte: number): Buffer {
-  const tile = Buffer.alloc(6 + TILE_PX * TILE_PX, byte)
-  tile.write(lden ? 'HMD ' : 'HM3 ', 0)
-  tile[4] = lden ? 1 : HM3_VERSION
-  tile[5] = 0
-  for (let at = TILE_PX * TILE_PX - 1; at >= 0; at--) {
-    tile[6 + at] -= paethPrediction(at % TILE_PX ? tile[6 + at - 1] : 0,
-      at >= TILE_PX ? tile[6 + at - TILE_PX] : 0,
-      at >= TILE_PX && at % TILE_PX ? tile[6 + at - TILE_PX - 1] : 0)
-  }
-  return tile
-}
+const uniformTile = (lden: boolean, byte: number) => hm3Encoded(lden, 0, undefined, byte)
 
 const varint = (value: number): number[] => (value < 128 ? [value] : [value % 128 + 128, ...varint(Math.floor(value / 128))])
 const bytesField = (field: number, bytes: number[]) => [field << 3 | 2, ...varint(bytes.length), ...bytes]

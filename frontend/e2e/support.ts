@@ -90,29 +90,55 @@ export const RECORD_LINK = `/?record${mapUrl(POINT).slice(1)}`
 export const HANDED = `/?browser=here${mapUrl(POINT).slice(1)}&d=${POINT.lat},${POINT.lng}`
 /** The phone `metres` up the road from where it stood first. */
 export const walked = (metres: number, accuracy: number) => ({ latitude: POINT.lat + metres / METRES_PER_DEGREE, longitude: POINT.lng, accuracy })
-/** The page has the phone's fix: the next one it is given is a later one. */
-export const told = (page: Page) => page.waitForTimeout(300)
+/** The phone is given `fix`, and the page has it: the next one it is given is a later one. */
+export async function told(page: Page, fix: { latitude: number, longitude: number, accuracy: number }) {
+  await page.context().setGeolocation(fix)
+  await page.waitForTimeout(300)
+}
 export const recording = (page: Page) => page.getByTestId('place-media').getByTestId('recording-time')
 export const stop = (page: Page) => page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
+/** The phone answers the page's watches only when the test says so (`positionTold`). */
+export const positionOnDemand = (page: Page) => page.addInitScript(() => {
+  const watches = new Map<number, PositionCallback>()
+  let asked = 0
+  navigator.geolocation.watchPosition = found => { watches.set(++asked, found); return asked }
+  navigator.geolocation.clearWatch = watch => void watches.delete(watch)
+  Object.assign(window, { positionTold: (latitude: number, longitude: number) => watches.forEach(found => found({ coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() } as GeolocationPosition)) })
+})
+export const positionTold = (page: Page, lat = POINT.lat, lng = POINT.lng) =>
+  page.evaluate(([lat, lng]) => (window as unknown as { positionTold: (...fix: number[]) => void }).positionTold(lat, lng), [lat, lng])
+/** A take begun at the open place's microphone, recording from its `second`. */
+export async function startRecording(page: Page, second = 2) {
+  await microphone(page).tap()
+  await expect(recording(page)).toHaveText(new RegExp(`^0:0[${second}-9]$`), { timeout: 15_000 })
+}
+/** `count` takes kept by the server (media-server.ts), the last one filed as `about` says. */
+export async function expectFiled(kept: { about: unknown }[], about: Record<string, unknown>, count = 1, timeout = 30_000) {
+  await expect.poll(() => kept.length, { timeout }).toBe(count)
+  expect(kept[count - 1].about).toMatchObject(about)
+}
 
-/** The test point's sone (or Lden in dB), one adjacent cell below the scale and the rest unassessed. */
-function hm3Tile(point?: PixelCenter, level?: number, lden = false): Buffer {
-  const tile = Buffer.alloc(6 + TILE_PX * TILE_PX, 255)
+/** An HM3 tile as the map serves it, Nden's or Lden's, of `layer`: `fill` in every cell, then `cells`
+ *  writes its own (row-major), and the rows encoded by Paeth's prediction. */
+export function hm3Encoded(lden: boolean, layer: number, cells: (grid: Buffer) => void = () => {}, fill = 255): Buffer {
+  const tile = Buffer.alloc(6 + TILE_PX * TILE_PX, fill)
   tile.write(lden ? 'HMD ' : 'HM3 ', 0, 'ascii')
   tile[4] = lden ? 1 : HM3_VERSION
-  tile[5] = 1
-  if (point && level != null) {
-    tile[6 + point.py * TILE_PX + point.px] = Math.round(lden ? 2 * level : 80 + 20 * Math.log2(level))
-    if (point.px + 1 < TILE_PX) tile[6 + point.py * TILE_PX + point.px + 1] = HM3_SILENCE
-  }
+  tile[5] = layer
+  cells(tile.subarray(6))
   for (let at = TILE_PX * TILE_PX - 1; at >= 0; at--) {
-    const left = at % TILE_PX ? tile[6 + at - 1] : 0
-    const above = at >= TILE_PX ? tile[6 + at - TILE_PX] : 0
-    const upperLeft = at >= TILE_PX && at % TILE_PX ? tile[6 + at - TILE_PX - 1] : 0
-    tile[6 + at] -= paethPrediction(left, above, upperLeft)
+    tile[6 + at] -= paethPrediction(at % TILE_PX ? tile[6 + at - 1] : 0, at >= TILE_PX ? tile[6 + at - TILE_PX] : 0,
+      at >= TILE_PX && at % TILE_PX ? tile[6 + at - TILE_PX - 1] : 0)
   }
   return tile
 }
+
+/** The test point's sone (or Lden in dB), one adjacent cell below the scale and the rest unassessed. */
+const hm3Tile = (point?: PixelCenter, level?: number, lden = false) => hm3Encoded(lden, 1, grid => {
+  if (!point || level == null) return
+  grid[point.py * TILE_PX + point.px] = Math.round(lden ? 2 * level : 80 + 20 * Math.log2(level))
+  if (point.px + 1 < TILE_PX) grid[point.py * TILE_PX + point.px + 1] = HM3_SILENCE
+})
 
 /** Replace the third-party basemap with a stable opaque-black tile. */
 export async function mockTerrainBasemap(page: Page): Promise<void> {

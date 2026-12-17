@@ -9,7 +9,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { ERROR_REPORT_URL, type ErrorReport } from '../src/lib/error-report'
 import { signedInMap } from './media-server'
-import { HANDED, IPHONE, PHONE, POINT, RECORD_LINK, STANDING, afterPaint, canvasCenter, microphone, pngCenterPixel, popupRequests, swipeDown } from './support'
+import {
+  HANDED, IPHONE, PHONE, POINT, RECORD_LINK, STANDING, afterPaint, canvasCenter, expectFiled, microphone, pngCenterPixel, popupRequests, startRecording, stop,
+  swipeDown,
+} from './support'
 
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 const askButton = (page: Page) => page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })
@@ -73,11 +76,9 @@ test.describe('an Android phone whose browser refuses the position', () => {
     // The place open, the word left the address: a reload or a copied link opens the place.
     expect(new URL(page.url()).search).toBe('')
     const [place] = await popupRequests(page)
-    await microphone(page).tap()
-    await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
-    await page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
-    await expect.poll(() => anonymous.length, { timeout: 30_000 }).toBe(1)
-    expect(anonymous[0].about).toMatchObject({ lat: place.lat, lng: place.lng })
+    await startRecording(page)
+    await stop(page)
+    await expectFiled(anonymous, { lat: place.lat, lng: place.lng })
   })
 })
 
@@ -318,11 +319,9 @@ test.describe('Safari, opened by the hand-over of the place the phone opened, re
     await expect(page.getByTestId('record-here').getByRole('alert')).toHaveText("The position is not allowed for the map: allow it at the icon beside the address.")
     await expect(page.getByTestId('record-here').getByRole('link')).toHaveCount(0)
     await page.screenshot(shot('handed-over-refused-iphone'))
-    await microphone(page).tap()
-    await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
-    await page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
-    await expect.poll(() => anonymous.length, { timeout: 30_000 }).toBe(1)
-    expect(anonymous[0].about).toMatchObject({ lat: POINT.lat, lng: POINT.lng })
+    await startRecording(page)
+    await stop(page)
+    await expectFiled(anonymous, { lat: POINT.lat, lng: POINT.lng })
   })
 })
 
@@ -406,11 +405,9 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     await expect(microphone(page)).toHaveText('Record')
     await context.setGeolocation({ latitude: POINT.lat + 0.003, longitude: POINT.lng, accuracy: 8 })
     await page.waitForTimeout(300)
-    await microphone(page).tap()
-    await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
-    await page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
-    await expect.poll(() => anonymous.length, { timeout: 30_000 }).toBe(1)
-    expect(anonymous[0].about).toMatchObject({ lat: expect.closeTo(POINT.lat + 0.003, 5) })
+    await startRecording(page)
+    await stop(page)
+    await expectFiled(anonymous, { lat: expect.closeTo(POINT.lat + 0.003, 5) })
   })
 
   test('the tap asks for the microphone once and the place offers Safari', async ({ page }) => {

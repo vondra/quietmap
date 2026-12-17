@@ -310,7 +310,6 @@ test('the visitor opening a place while the installed map finds the phone stops 
 
 test('the open place stands under the search field, renamed there; the search lists the places opened, the last first', async ({ page }) => {
   await installHermeticMap(page, POINT)
-  const tilePath = `/api/tiles/b1/road/${TILE_Z}/${POINT.tx}/${POINT.ty}.bin`
   const row = page.getByTestId('open-place')
   const field = row.getByTestId('place-title')
   const options = page.getByRole('option')
@@ -318,21 +317,13 @@ test('the open place stands under the search field, renamed there; the search li
     const { x, y } = await canvasCenter(page)
     await page.touchscreen.tap(x + dx, y + dy)
   }
-  const openAtPoint = async (url: string) => {
-    const tileLoaded = page.waitForResponse(response =>
-      new URL(response.url()).pathname === tilePath && response.status() === 200,
-    )
-    await page.goto(url)
-    await tileLoaded
-    await tapAt(0, 0)
-  }
   const rename = async (name: string) => {
     await field.tap()
     await field.fill(name)
     await page.keyboard.press('Enter')
     await expect(field).toHaveValue(name)
   }
-  await openAtPoint(mapUrl(POINT))
+  await openPoint(page)
   // The geocoded name stands under the search field as the field that renames it, in a size a phone
   // does not zoom into: a tap puts the caret into the name as written, to add to it. Escape leaves it
   // as it was, Enter keeps what was typed.
@@ -406,7 +397,7 @@ test('the open place stands under the search field, renamed there; the search li
 
   // A new document (a changed, ignored query string) and the same point: the name is kept; emptied, it
   // gives the geocoded one back.
-  await openAtPoint(`/?e2e=title${mapUrl(POINT).slice(1)}`)
+  await openPoint(page)
   await expect(field).toHaveValue('Above the house')
   await field.tap()
   await field.fill('')

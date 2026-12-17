@@ -1,7 +1,7 @@
 // A visitor narrows stays by quote and mapped total, opens one beyond reach and clears the area.
 import { expect, test, type Page } from '@playwright/test'
-import { HM3_VERSION, TILE_PX, paethPrediction } from '../src/lib/hm3-decoder'
-import { PHONE, POINT, TILE_Z, afterPaint, canvasCenter, hm3PixelCenter, installHermeticMap, mapUrl, popupRequests, swipeDown } from './support'
+import { TILE_PX } from '../src/lib/hm3-decoder'
+import { PHONE, POINT, TILE_Z, afterPaint, canvasCenter, hm3Encoded, hm3PixelCenter, installHermeticMap, mapUrl, popupRequests, swipeDown } from './support'
 
 const spots = [
   { name: 'Quiet affordable stay', dx: -0.004, dy: 0, total: 200, byte: 60, lden: 70 },
@@ -16,20 +16,10 @@ const listings = spots.map(p => ({
   freeCancellation: true, thumbnail: null, url: `https://www.stay22.com/allez/roam/${p.id}`,
 }))
 
-function tile(z: number, tx: number, ty: number, lden: boolean, missing: boolean, uniform = false): Buffer {
-  const out = Buffer.alloc(6 + TILE_PX * TILE_PX, 255)
-  out.write(lden ? 'HMD ' : 'HM3 ', 0)
-  out[4] = lden ? 1 : HM3_VERSION
-  out[5] = 0
-  // Coarse cells deliberately look quiet: a place must be judged at the native zoom.
-  if (z < TILE_Z || uniform) out.fill(60, 6)
-  if (z === TILE_Z && !missing && !uniform) for (const p of spots) if (p.tx === tx && p.ty === ty) out[6 + p.py * TILE_PX + p.px] = lden ? p.lden : p.byte
-  for (let at = TILE_PX * TILE_PX - 1; at >= 0; at--) {
-    out[6 + at] -= paethPrediction(at % TILE_PX ? out[6 + at - 1] : 0,
-      at >= TILE_PX ? out[6 + at - TILE_PX] : 0, at >= TILE_PX && at % TILE_PX ? out[6 + at - TILE_PX - 1] : 0)
-  }
-  return out
-}
+// Coarse cells deliberately look quiet: a place must be judged at the native zoom.
+const tile = (z: number, tx: number, ty: number, lden: boolean, missing: boolean, uniform = false) => hm3Encoded(lden, 0, grid => {
+  if (z === TILE_Z && !missing && !uniform) for (const p of spots) if (p.tx === tx && p.ty === ty) grid[p.py * TILE_PX + p.px] = lden ? p.lden : p.byte
+}, z < TILE_Z || uniform ? 60 : 255)
 
 async function fixtures(page: Page, offers = listings, uniformNoise = false) {
   await installHermeticMap(page, POINT)
