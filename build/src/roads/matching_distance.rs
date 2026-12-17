@@ -3,7 +3,7 @@
 use super::{input::Road, observation::Observation, observation_target::DistanceRule};
 use crate::geodesy::{
     METRES_PER_DEGREE_LAT_EQUATORIAL as LAT_M, METRES_PER_DEGREE_LON_EQUATORIAL as LON_M,
-    WEB_MERCATOR_RADIUS_M, flat_hypot_m, great_circle_m, mercator_y_to_lat_rad,
+    WEB_MERCATOR_RADIUS_M, mercator_y_to_lat_rad,
 };
 
 pub fn longitude_delta(value: f64) -> f64 {
@@ -16,12 +16,20 @@ pub fn longitude_delta(value: f64) -> f64 {
     }
 }
 
+// The matcher's own arithmetic, not geodesy's: a nearest-road tie can turn on the last bit.
 pub(crate) fn flat_distance(point: [f64; 2], other: [f64; 2]) -> f64 {
-    flat_hypot_m(point[1], point[0], other[1], other[0])
+    let cosine = ((point[1] + other[1]) / 2.0 * std::f64::consts::PI / 180.0).cos();
+    (longitude_delta(other[0] - point[0]) * LON_M * cosine).hypot((other[1] - point[1]) * LAT_M)
 }
 
 pub(crate) fn great_circle(point: [f64; 2], other: [f64; 2]) -> f64 {
-    great_circle_m(point[1], point[0], other[1], other[0])
+    let radians = |v: f64| v * std::f64::consts::PI / 180.0;
+    let dlat = radians(other[1] - point[1]);
+    let dlon = radians(other[0] - point[0]);
+    let a = (dlat / 2.0).sin().powi(2)
+        + radians(point[1]).cos() * radians(other[1]).cos() * (dlon / 2.0).sin().powi(2);
+    // IUGG mean Earth radius and arithmetic of the frozen point-counter matcher.
+    2.0 * 6_371_008.8 * a.sqrt().min(1.0).asin()
 }
 
 pub(crate) fn segment_distance(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> f64 {

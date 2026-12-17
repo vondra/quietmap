@@ -154,8 +154,14 @@ pub fn contains_parts(parts: &[Polygon], point: [f64; 2]) -> bool {
     })
 }
 
+// This module's own arithmetic (its longitude_delta folds every delta): a nearest-site tie can
+// turn on the last bit.
 pub fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
-    crate::geodesy::flat_hypot_m(a[1], a[0], b[1], b[0])
+    let dx = longitude_delta(b[0] - a[0])
+        * crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL
+        * ((a[1] + b[1]) * 0.5).to_radians().cos();
+    let dy = (b[1] - a[1]) * crate::geodesy::METRES_PER_DEGREE_LAT_EQUATORIAL;
+    dx.hypot(dy)
 }
 
 #[cfg(test)]
