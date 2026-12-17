@@ -1069,10 +1069,13 @@ the checksums of its datum grids and PROJ database, with no system-grid or netwo
 <details>
 <summary>The builder's code: fetch/, build/, physics/ and tiles/</summary>
 
-- [`fetch/`](https://github.com/vondra/quietmap/tree/main/fetch) downloads datasets and decodes publisher formats for the Rust builder. The downloads
+- [`fetch/`](https://github.com/vondra/quietmap/tree/main/fetch) downloads datasets and prepares some of them in Python before the builder reads them. The downloads
   include vessel-presence reports, noise barriers, national
   terrain models, wind turbines, WorldClim and the
-  <abbr title="Trans-European Transport Network">TEN-T</abbr> rail network.
+  <abbr title="Trans-European Transport Network">TEN-T</abbr> rail network. The readers of the
+  publishers' own formats, from road counts and timetables to facility registers, ship reports
+  and weather files, are Rust and live in
+  [`build/src/inputs/`](https://github.com/vondra/quietmap/tree/main/build/src/inputs).
 - [`build/`](https://github.com/vondra/quietmap/tree/main/build) turns the inputs into the tiles and every source's sound power. The `year` command
   runs the steps in dependency order. `bus`, `worship`, `venues` and `lodgings` extract mapped
   routes, activities and the lodgings that state their rooms from that year's OpenStreetMap state;
