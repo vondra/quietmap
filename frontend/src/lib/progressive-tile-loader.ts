@@ -39,10 +39,6 @@ const COMPLETE_SWAP_MAX_WAIT_MS = 4000
 type AncestorEntry = { promise: Promise<SourceTile | null>; done: boolean }
 const ancestorMemo = new Map<string, AncestorEntry>()
 const ANCESTOR_MEMO_MAX = 128
-/** Whether the ancestor at `url` was asked for (it may still be on its way). */
-export function ancestorAsked(url: string): boolean {
-  return ancestorMemo.has(url)
-}
 export function fetchAncestor(url: string): Promise<SourceTile | null> {
   const hit = ancestorMemo.get(url)
   if (hit) {
@@ -77,8 +73,9 @@ export function fetchAncestor(url: string): Promise<SourceTile | null> {
 /**
  * A tile's load: the sharp tile gets a short head start; past it, while it is
  * still loading, the z−Δ ANCESTOR (Δ = PREVIEW_DELTA) paints as a preview
- * (one ancestor serves 4^Δ children, browser-cached, so a cold-area tile paints
- * a smooth coarse field ~instantly instead of nothing) and the sharp tile
+ * when it was already asked (the ring's: one serves 4^Δ children, so the tile
+ * paints a smooth coarse field ~instantly instead of nothing; one asked now
+ * would share the line with this tile and come no sooner) and the sharp tile
  * replaces it when it lands, swapped on the same tile object (the caller's
  * `onRefined` bumps deck's repaint trigger). A preview with nothing real behind
  * it clears to transparent once the tile settles without levels (a preview
@@ -127,7 +124,7 @@ export async function loadTileProgressively(
   let previewImage: ImageData | null = null
   const previewReady = new Promise<void>((resolve) => {
     const spec = previewSpec
-    if (!spec) return
+    if (!spec || !ancestorMemo.has(spec.url)) return
     void (async () => {
       const ancestor = await fetchAncestor(spec.url)
       if (previewCtl.signal.aborted || !ancestor?.cells) return

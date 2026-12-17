@@ -10,7 +10,7 @@ import { PREVIEW_DELTA } from '../lib/hm3-compose'
 import { displayedTileZoom } from '../lib/hm3-sample'
 import { lngLatToTileFloat, wrapTileX } from '../lib/tile-math'
 import { MIN_ZOOM, WORLD_EXTENT, buildKey, publishes, tileUrl, useTileBuild, type HeatmapSource, type TileBuilds } from '../lib/tile-urls'
-import { loadTileProgressively, fetchAncestor, ancestorAsked, type HeatTile } from '../lib/progressive-tile-loader'
+import { loadTileProgressively, fetchAncestor, type HeatTile } from '../lib/progressive-tile-loader'
 import { compositeSig, baseRange, buildComposite, type Composite } from '../lib/tile-composite'
 import { overlayAnchorId } from '../utils/overlay-anchor'
 import { lowestDataLayerId } from '../lib/data-layers'
@@ -235,19 +235,6 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
 
   useEffect(() => { update() }, [update])
 
-  // MapLibre is idle once its own tiles are in and the frame that drew deck's is painted.
-  useEffect(() => {
-    const map = mapRef?.getMap()
-    if (!map) return
-    const openWhenFirstViewIn = () => {
-      if (firstViewIn.current || !noiseViewIn.current) return
-      firstViewIn.current = true
-      update()
-    }
-    map.on('idle', openWhenFirstViewIn)
-    return () => { map.off('idle', openWhenFirstViewIn) }
-  }, [mapRef, update])
-
   // Re-apply + rebuild the composite after the viewport settles.
   useEffect(() => {
     if (!mapRef) return
@@ -262,8 +249,8 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
   // first view is in, quietly pull the 3×3 ring of ancestor tiles around the
   // view plus the centre block one zoom deeper — memoized, low-priority,
   // ≤10 requests fired 600 ms after the map stops (deliberately outside deck's
-  // request budget) — so ANY pan or zoom direction already has its blurry
-  // preview in memory.
+  // request budget) — so a pan within the ring or the first zoom in finds its
+  // blurry preview in memory (a tile takes no other: see loadTileProgressively).
   const prefetchTimer = useRef(0)
   useEffect(() => {
     if (!mapRef || build === null || source === null) return
@@ -271,7 +258,12 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
     const prefetchRing = () => {
       window.clearTimeout(prefetchTimer.current)
       prefetchTimer.current = window.setTimeout(() => {
-        if (!firstViewIn.current) return prefetchRing()
+        if (!firstViewIn.current) {
+          // MapLibre's tiles count as in when failed too; a failure ends no frame, so no 'idle' would tell.
+          if (!noiseViewIn.current || !map.loaded() || map.isMoving()) return prefetchRing()
+          firstViewIn.current = true
+          update()
+        }
         const z = displayedTileZoom(build, map.getZoom(), zoomOffset)
         const pz = z - PREVIEW_DELTA
         if (pz < MIN_ZOOM) return
@@ -307,7 +299,7 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
       window.clearTimeout(prefetchTimer.current)
       map.off('moveend', prefetchRing)
     }
-  }, [mapRef, build, source, zoomOffset])
+  }, [mapRef, build, source, zoomOffset, update])
 
   // The heatmap's z-anchor (beforeId): beneath the data layers when any is on, else beneath the
   // labels and the app's own layers.
@@ -388,14 +380,15 @@ function makeHeatmapTileLayer(
       }
       const deckHasFallback = deckFallback()
       // z−Δ ancestor for the instant preview (shallow zooms are the warm band
-      // itself — no preview needed or possible below the z2 floor), only one
-      // the ring already asked: one asked now shares the link with this tile
-      // and comes no sooner.
+      // itself — no preview needed or possible below the z2 floor).
       const pz = z - PREVIEW_DELTA
       const mask = (1 << PREVIEW_DELTA) - 1
-      const previewUrl = tileUrl(build, source, pz, wx >> PREVIEW_DELTA, y >> PREVIEW_DELTA)
-      const preview = !deckHasFallback && pz >= MIN_ZOOM && ancestorAsked(previewUrl)
-        ? { url: previewUrl, blockX: wx & mask, blockY: y & mask }
+      const preview = !deckHasFallback && pz >= MIN_ZOOM
+        ? {
+            url: tileUrl(build, source, pz, wx >> PREVIEW_DELTA, y >> PREVIEW_DELTA),
+            blockX: wx & mask,
+            blockY: y & mask,
+          }
         : null
       const key = `${z}/${wx}/${y}`
       const token = Symbol(key)
