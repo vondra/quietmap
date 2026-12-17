@@ -84,8 +84,9 @@ function stands(change: Partial<Standing>, again = false) {
   // Once a place was open the wish is over: a place the visitor opens later is theirs. Only the refusal
   // of a phone the page was following is told `again`, beside the place.
   if (standing.wish === null && !again) next.wish = null
-  // The circle is the unanswered wish's: of an ask that found no place, until the next ask, a place or a refusal.
-  if (next.wish !== 'ask' || next.said !== 'not found') next.circle = null
+  // The circle is one ask's coarse answer, until a place opens or the phone refuses. Asked again (a tap,
+  // the page shown again) it stays while that ask is on its way: the map is there already.
+  if (!next.wish || next.wish === 'refused' || next.said === 'found') next.circle = null
   if (next.wish === standing.wish && next.said === standing.said && next.circle === standing.circle) return
   standing = next
   if (!next.wish) forgetWord('record')
@@ -219,7 +220,8 @@ export const recordHere = {
         if (!opening) return
         if (opening.best && opening.best.accuracyM <= COARSE_POSITION_M) return opens(opening.best)
         opening.waited = true
-        stands({ wish: 'ask', said: 'not found' })
+        // The wait passed: a circle of an ask before, where the phone may stand no more, is gone.
+        stands({ wish: 'ask', said: 'not found', circle: null })
         if (opening.best) circles(opening.best)
       }, POSITION_WAIT_MS),
     }
