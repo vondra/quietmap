@@ -115,6 +115,46 @@ test('the phone\'s place chosen again from the history is the visitor\'s: its ta
   expect(anonymous[0].about).toMatchObject({ lat: POINT.lat, lng: POINT.lng })
 })
 
+test.describe('with the camera flying', () => {
+  test.use({ contextOptions: { reducedMotion: 'no-preference' } })
+
+  test('while the map flies to a place chosen from the history, no take begins at the place being left', async ({ page, context }) => {
+    test.setTimeout(60_000)
+    const { anonymous } = await signedInMap(page, { signedIn: false })
+    await page.goto('/?record')
+    await expect(microphone(page)).toBeVisible()
+    await context.setGeolocation(walked(330, 8))
+    await told(page)
+    // The phone's place chosen by hand: for the second and a half of the flight its microphone waits.
+    await page.getByRole('combobox', { name: 'Search address' }).tap()
+    await page.getByRole('option').first().tap()
+    await expect(microphone(page)).toBeDisabled()
+    await expect(microphone(page)).toBeEnabled()
+    await microphone(page).tap()
+    await expect(recording(page)).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
+    await stop(page)
+    await expect.poll(() => anonymous.length, { timeout: 30_000 }).toBe(1)
+    expect(anonymous[0].about).toMatchObject({ lat: POINT.lat, lng: POINT.lng })
+  })
+})
+
+test('the phone\'s place named again by a link in the page is the visitor\'s: its take is filed there', async ({ page, context }) => {
+  test.setTimeout(60_000)
+  const { anonymous } = await signedInMap(page, { signedIn: false })
+  await page.goto('/?record')
+  await expect(microphone(page)).toBeVisible()
+  await context.setGeolocation(walked(330, 8))
+  await told(page)
+  // The same place at another zoom, as a link in the page or a typed address names it.
+  await page.evaluate(() => { window.location.hash = window.location.hash.replace(/([#&]z=)[^&]*/, '$115.5') })
+  await expect.poll(() => new URL(page.url()).hash).toContain('z=15.5')
+  await microphone(page).tap()
+  await expect(recording(page)).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
+  await stop(page)
+  await expect.poll(() => anonymous.length, { timeout: 30_000 }).toBe(1)
+  expect(anonymous[0].about).toMatchObject({ lat: POINT.lat, lng: POINT.lng })
+})
+
 test.describe('a desktop, whose locate button stays in reach beside an open place', () => {
   test.use({ viewport: { width: 1280, height: 720 }, isMobile: false, hasTouch: false })
 

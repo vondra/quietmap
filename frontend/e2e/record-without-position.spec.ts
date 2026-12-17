@@ -8,7 +8,7 @@
 // microphone the browser keeps is asked for once a tap, and offers the phone's own browser the same way.
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap } from './media-server'
-import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, microphone, popupRequests } from './support'
+import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, mapUrl, microphone, popupRequests } from './support'
 
 /** An Android app's own browser, by its name. */
 const APP_ON_ANDROID = { ...PHONE, userAgent: PHONE.userAgent.replace(')', '; wv)') }
@@ -154,6 +154,40 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await expect.poll(() => popupRequests(page)).toEqual([{ lat: POINT.lat, lng: POINT.lng }])
   })
 
+  test('the locate button pressed while the page asks: a fix known to 200 m, the map\'s move to its circle, then a sharp fix opens the place', async ({ page, context }) => {
+    await context.grantPermissions(['microphone', 'geolocation'])
+    await context.setGeolocation({ ...STANDING, accuracy: 200 })
+    await signedInMap(page, { signedIn: false })
+    await page.clock.install()
+    await page.goto(RECORD_LINK)
+    await expect(askButton(page)).toBeVisible()
+    // The control follows the phone at its zoom; the page's move to the circle, at the same zoom, is not the visitor's.
+    await page.getByRole('button', { name: 'Show my location' }).tap()
+    await expect(page.locator('.maplibregl-user-location-dot')).toBeVisible()
+    await page.clock.fastForward(20_000)
+    await expect(page.getByTestId('where-standing-said')).toHaveText('Your position was not found. Open your place on the map.')
+    await page.clock.fastForward(5_000)
+    await context.setGeolocation(STANDING)
+    await expect(microphone(page)).toBeVisible()
+  })
+
+  test('a first fix that comes after the page\'s wait, known only to 500 m, still takes the map to its circle', async ({ page }) => {
+    await page.addInitScript(([latitude, longitude]) => {
+      navigator.geolocation.watchPosition = found => {
+        setTimeout(() => found({ coords: { latitude, longitude, accuracy: 500 }, timestamp: Date.now() } as GeolocationPosition), 21_000)
+        return 1
+      }
+    }, [POINT.lat, POINT.lng])
+    await signedInMap(page, { signedIn: false })
+    await page.clock.install()
+    await page.goto('/?record#lat=40&lng=0&z=4')
+    await expect(askButton(page)).toBeVisible()
+    await page.clock.fastForward(21_000)
+    await expect.poll(() => Number(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('lat'))).toBeCloseTo(POINT.lat, 1)
+    expect(Number(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('z'))).toBeGreaterThan(11)
+    expect(await popupRequests(page)).toEqual([])
+  })
+
   test('a position that comes after the browser\'s own wait passed, the question still open, is taken', async ({ page }) => {
     // The browser says after 20 s that it has none, as some do with their question unanswered; the
     // visitor allows it and the phone answers at 25 s.
@@ -191,8 +225,70 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
   })
 })
 
+/** The address Safari is opened with by the hand-over of the place the phone opened. */
+const HANDED = `/?browser=here${mapUrl(POINT).slice(1)}&d=${POINT.lat},${POINT.lng}`
+
+test.describe('Safari, opened by the hand-over of the place the phone opened, refusing the position', () => {
+  test.use({ ...IPHONE, permissions: ['microphone'] })
+
+  test('the page says where to allow the position, and the place is the visitor\'s: a take is filed at it', async ({ page }) => {
+    test.setTimeout(60_000)
+    const { anonymous } = await signedInMap(page, { signedIn: false })
+    await page.goto(HANDED)
+    await expect(page.getByTestId('record-here').getByRole('alert')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
+    await expect(page.getByTestId('record-here').getByRole('link')).toHaveCount(0)
+    await page.screenshot(shot('handed-over-refused-iphone'))
+    await microphone(page).tap()
+    await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:0[2-9]$/, { timeout: 15_000 })
+    await page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
+    await expect.poll(() => anonymous.length, { timeout: 30_000 }).toBe(1)
+    expect(anonymous[0].about).toMatchObject({ lat: POINT.lat, lng: POINT.lng })
+  })
+})
+
+test.describe('Safari, opened by that hand-over, whose tab cannot keep the mark', () => {
+  test.use({ ...IPHONE, permissions: ['microphone', 'geolocation'], geolocation: STANDING })
+
+  test('a place then picked by hand takes the phone\'s word out of the mark in the address', async ({ page }) => {
+    await page.addInitScript(() => {
+      const set = Storage.prototype.setItem
+      Storage.prototype.setItem = function (this: Storage, ...kept: [string, string]) {
+        if (this === window.sessionStorage) throw new DOMException('No room', 'QuotaExceededError')
+        set.apply(this, kept)
+      }
+    })
+    await signedInMap(page, { signedIn: false })
+    await page.goto(HANDED)
+    await expect(microphone(page)).toBeVisible()
+    expect(new URL(page.url()).search).toBe('?browser=here')
+    const { x, y } = await canvasCenter(page)
+    await page.touchscreen.tap(x + 100, y - 100)
+    await expect.poll(() => popupRequests(page)).toHaveLength(2)
+    expect(new URL(page.url()).search).toBe('?browser')
+  })
+})
+
 test.describe('an iPhone whose browser keeps the microphone', () => {
   test.use({ ...IPHONE, permissions: ['geolocation'], geolocation: STANDING })
+
+  test('a worklet that hands no samples over ends the take with the way out, not at 0:00 for good', async ({ page, context }) => {
+    await context.grantPermissions(['geolocation', 'microphone'])
+    // The audio runs and the recorder's node never gives a block.
+    await page.addInitScript(() => {
+      window.AudioWorkletNode = class extends GainNode {
+        port = new MessageChannel().port1
+        constructor(context: BaseAudioContext) { super(context) }
+      } as unknown as typeof AudioWorkletNode
+    })
+    await signedInMap(page, { signedIn: false })
+    await page.goto(RECORD_LINK)
+    await microphone(page).tap()
+    // Not shown as recording before a block came.
+    await expect(page.getByTestId('recording-waits')).toBeVisible()
+    await expect(page.getByTestId('recording-time')).toHaveCount(0)
+    await expect(page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari' })).toBeVisible({ timeout: 8_000 })
+    await expect(microphone(page)).toBeEnabled()
+  })
 
   for (const [how, without] of [
     ['has no audio worklet', () => Object.defineProperty(AudioContext.prototype, 'audioWorklet', { get: () => undefined })],
