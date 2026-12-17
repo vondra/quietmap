@@ -51,7 +51,8 @@ export default function MobileDetailSheet({ expanded, onExpandedChange: setExpan
         <div
           className="flex items-center justify-center cursor-grab"
           {...sheet.handle}
-          onClick={() => setExpanded(!expanded)}
+          // A tap as the sheet slides away changes nothing of a sheet that is going.
+          onClick={() => { if (!sheet.sliding) setExpanded(!expanded) }}
           style={{ height: SHEET_CHROME_PX, touchAction: 'none' }}
           role="button"
           aria-label={expanded ? 'Collapse' : 'Expand'}

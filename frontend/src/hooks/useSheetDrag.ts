@@ -68,5 +68,5 @@ export function useSheetDrag(onDismissed: () => void, shown: unknown) {
     transform: dismissing ? 'translateY(100%)' : dragOffset > 0 ? `translateY(${dragOffset}px)` : undefined,
     transition: drag.current.isDragging ? 'none' : `transform ${DISMISS_SLIDE_MS / 1000}s ease-out`,
   }
-  return { handle: { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel }, style, dismiss }
+  return { handle: { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel }, style, dismiss, sliding: dismissing }
 }
