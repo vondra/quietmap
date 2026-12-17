@@ -7,7 +7,7 @@ import type { NoiseDetailContentProps } from './NoiseDetailContent'
 import type { Stay } from '../lib/stays'
 import type { DetailPosition } from '../lib/url-state'
 
-/** The answer's body: App asks for its code at the click. */
+/** The answer's body: App asks for its code at the click, and loads the page again for it if it failed. */
 export const PopupAnswerBody = lazyPart(() => import('./NoiseDetailContent'), () => (
   <div className="px-2.5 py-2 text-sm text-muted-foreground" role="status">The details could not be loaded.</div>
 ))

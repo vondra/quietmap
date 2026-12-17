@@ -11,6 +11,7 @@ import LayersPanel from './components/LayersPanel'
 import type { LayerControlsBodyProps } from './components/LayerControlsBody'
 import MobileDetailSheet from './components/MobileDetailSheet'
 import { PopupAnswerBody, type PopupProps } from './components/PopupAnswer'
+import { uploadsOnlyInThisPage } from './lib/pending-uploads'
 import BasemapBar from './components/BasemapBar'
 import { useUrlState } from './hooks/useUrlState'
 import { QUIET_THRESHOLD_DEFAULT, sameDetailPosition } from './lib/url-state'
@@ -197,6 +198,15 @@ export default function App() {
   // (AppErrorBoundary) ends then, and its write into the browser starts before the message is drawn
   // (a layout effect's cleanup runs within the commit), so the message's Reload waits for it.
   useLayoutEffect(() => () => media.stopRecording(), [media])
+  // The details' code failed to come before: the next place opens in the page loaded again, which asks for it
+  // anew, once no take runs and every take is kept in the browser.
+  useEffect(() => {
+    if (!detailPosition || !PopupAnswerBody.failed()) return
+    void (async () => {
+      if (media.shown().recording || (await uploadsOnlyInThisPage()).length) return
+      window.location.reload()
+    })()
+  }, [detailPosition, media])
 
   const detailTotalLden = noiseDetailData?.total_lden ?? null
   useEffect(() => {
