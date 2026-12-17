@@ -22,6 +22,10 @@ export const POSITION_OPTIONS: PositionOptions = { enableHighAccuracy: true, max
 export interface Standing {
   wish: 'asking' | 'ask' | 'refused' | null
   said: 'found' | 'not found' | null
+  /** The circle the phone may stand in, the best it gave in an ask that found no place: drawn on the map
+   *  for the visitor to open their place in (WhereStandingCircle). The wish's alone: a visitor who came
+   *  for the map and asks by the locate button has the control's own circle. */
+  circle: Stood | null
 }
 
 /** The open place's microphone (PlaceMedia), which takes the focus of the control it replaces (RecordHere). */
@@ -68,6 +72,7 @@ if (cameToRecord) tabKeeps.set(CAME_TO_RECORD, '1')
 let standing: Standing = {
   wish: new URLSearchParams(window.location.search).has('record') && window.matchMedia('(pointer: coarse)').matches && named === null ? 'ask' : null,
   said: null,
+  circle: null,
 }
 if (!standing.wish) forgetWord('record')
 const listeners = new Set<() => void>()
@@ -76,7 +81,9 @@ function stands(change: Partial<Standing>, again = false) {
   // Once a place was open the wish is over: a place the visitor opens later is theirs. Only the refusal
   // of a phone the page was following is told `again`, beside the place.
   if (standing.wish === null && !again) next.wish = null
-  if (next.wish === standing.wish && next.said === standing.said) return
+  // The circle is the unanswered wish's: of an ask that found no place, until the next ask, a place or a refusal.
+  if (next.wish !== 'ask' || next.said !== 'not found') next.circle = null
+  if (next.wish === standing.wish && next.said === standing.said && next.circle === standing.circle) return
   standing = next
   if (!next.wish) forgetWord('record')
   listeners.forEach(listener => listener())
@@ -124,7 +131,7 @@ function watches() {
     if (opening.best && fix.accuracyM >= opening.best.accuracyM) return
     opening.best = fix
     // After the wait, a coarse fix that is the best so far takes the map to its circle too.
-    if (opening.waited) map?.near(fix)
+    if (opening.waited) circles(fix)
   }, error => {
     // Only the refusal ends the watch: a phone with no position yet answers an error and then a fix.
     if (error.code === error.PERMISSION_DENIED) refused()
@@ -146,6 +153,12 @@ function refused() {
   clearTimeout(opening?.wait)
   opening = null
   stands({ wish: 'refused', said: null }, true)
+}
+
+/** The map goes to the circle a coarse fix says the phone may stand in, and the wish's page draws it. */
+function circles(fix: Stood) {
+  stands({ circle: fix })
+  map?.near(fix)
 }
 
 function opens(fix: Fix) {
@@ -204,7 +217,7 @@ export const recordHere = {
         if (opening.best && opening.best.accuracyM <= COARSE_POSITION_M) return opens(opening.best)
         opening.waited = true
         stands({ wish: 'ask', said: 'not found' })
-        if (opening.best) map?.near(opening.best)
+        if (opening.best) circles(opening.best)
       }, POSITION_WAIT_MS),
     }
     stands({ wish: 'asking', said: null })

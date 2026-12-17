@@ -60,6 +60,8 @@ function ReloadStyleOnContextRestore({ mapStyle }: { mapStyle: StyleSpecificatio
  *  visitor's ends the wait for the phone, and the control, when it is on, goes on following through them
  *  (under another mark it took a move at its own zoom for the visitor's and ended, the wait with it). */
 const TO_WHERE_STANDING = { geolocateSource: true }
+/** What the circle's ring keeps from the screen's sides (px): the page's gutter (index.css's --map-gutter). */
+const RING_MARGIN_PX = 12
 /** The equator's length (m), MapLibre's own figure, at 512 px a tile. */
 const EQUATOR_M = 40_075_017
 
@@ -75,7 +77,7 @@ function GoWhereStanding({ at }: { at: Position | Stood | null }) {
     if (!at || !map) return
     const center: [number, number] = [at.lng, at.lat]
     if (!('accuracyM' in at)) return void map.easeTo({ center, zoom: Math.max(map.getZoom(), SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: window.innerWidth < 768 ? 350 : 0, left: 0, right: 0 } }, TO_WHERE_STANDING)
-    const room = Math.min(window.innerWidth, window.innerHeight - 120)
+    const room = Math.min(window.innerWidth, window.innerHeight - 120) - 2 * RING_MARGIN_PX
     const zoom = Math.log2(room * EQUATOR_M * Math.cos(at.lat * Math.PI / 180) / (512 * 2 * at.accuracyM))
     map.easeTo({ center, zoom: Math.min(zoom, SEARCH_FLIGHT_ZOOM), padding: { top: 120, bottom: 0, left: 0, right: 0 } }, TO_WHERE_STANDING)
   }, [at, map])
@@ -259,7 +261,7 @@ export default function MapView({
       <DataLayersOverlay layers={dataLayers ?? []} />
       <FlyToLocation location={selectedLocation ?? null} onArrived={handleArrived} />
       <GoWhereStanding at={whereStanding} />
-      {whereStanding && 'accuracyM' in whereStanding && !detailPosition && <WhereStandingCircle at={whereStanding} />}
+      <WhereStandingCircle />
       <HoverTooltip source={heatmapSource} zoomOffset={tileZoomOffset} />
       <DetailPopup
         isCurrentDetailPosition={isCurrentDetailPosition}
