@@ -7,6 +7,24 @@ export const SEARCH_FLIGHT_ZOOM = 14
  *  map's own limit may stop it short). */
 export const ADDRESS_FLIGHT_ZOOM = 17
 
+/** Whether a flight to a chosen place is on its way. The place open is being left then, and no take
+ *  begins at it (PlaceMedia): begun in the flight, it took the place left for its own, the phone's if the
+ *  phone had opened it, and ended at the arrival. */
+let flying = false
+const watchers = new Set<() => void>()
+export const searchFlight = {
+  flying: () => flying,
+  subscribe(watcher: () => void) {
+    watchers.add(watcher)
+    return () => { watchers.delete(watcher) }
+  },
+  flies(now: boolean) {
+    if (flying === now) return
+    flying = now
+    watchers.forEach(watcher => watcher())
+  },
+}
+
 // ~0.1 m: flyTo lands on the target within float error; an interrupted flight
 // (a hash jump, a drag) is metres or more away. Longitudes compare modulo 360: a flight takes the
 // short way across the antimeridian and lands in the next world copy (181 as -179).

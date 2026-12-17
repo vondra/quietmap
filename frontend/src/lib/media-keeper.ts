@@ -230,6 +230,8 @@ export function createMediaKeeper(start: typeof startRecording) {
         recorder?.stop()
         movingOn = false
       }
+      // The same point chosen anew is another selection: the keeper holds the one open, which says who opened it.
+      if (!accountChanged && !ended && place !== shown.place) show({ place })
       if (accountChanged || ended) {
         show({ account, place, items: null, ...(ended ? { problem: null, microphoneKept: false } : {}), ...(accountChanged ? { unclaimed: 0, claimFailed: false } : {}) })
       }

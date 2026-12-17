@@ -15,6 +15,7 @@ import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
 import { MICROPHONE_ID } from '../lib/record-here'
 import { LEVELS_SHOWN } from '../lib/recorder'
+import { searchFlight } from '../lib/search-flight'
 import { OpenInRealBrowser } from './RecordHere'
 import { ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
@@ -34,11 +35,13 @@ const stateOf = (upload: Pending) => upload.sending ? 'saving' : upload.resendAt
 export function MediaButtons({ media }: { media: MediaKeeper }) {
   const shown = useSyncExternalStore(media.subscribe, media.shown)
   const camera = useRef<HTMLInputElement>(null)
+  // While the map flies to a place the visitor chose, the place open is being left: no take begins at it.
+  const leaving = useSyncExternalStore(searchFlight.subscribe, searchFlight.flying)
   if (!shown.place) return null
   return (
     <div className="hidden pointer-coarse:flex">
       {/* A browser starts a microphone only in a tap: this is the one, and the take starts at once. */}
-      <button id={MICROPHONE_ID} aria-label="Record the sound here" className={ICON_BUTTON} disabled={shown.recording != null} onClick={() => media.record()}>
+      <button id={MICROPHONE_ID} aria-label="Record the sound here" className={ICON_BUTTON} disabled={shown.recording != null || leaving} onClick={() => media.record()}>
         <Mic className="size-5" />
       </button>
       {shown.account && (

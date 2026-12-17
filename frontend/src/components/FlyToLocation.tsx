@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { useMap } from 'react-map-gl/maplibre'
 import { LngLat } from 'maplibre-gl'
-import { searchFlightArrived } from '../lib/search-flight'
+import { searchFlight, searchFlightArrived } from '../lib/search-flight'
 import type { DetailPosition } from '../lib/url-state'
 
 export interface SelectedLocation {
@@ -29,6 +29,7 @@ export default function FlyToLocation({ location, onArrived }: FlyToLocationProp
     // A place in the history can have a zoom above this map's limit.
     const zoom = Math.min(location.zoom, map.getMaxZoom())
     const point = new LngLat(location.lon, location.lat)
+    searchFlight.flies(true)
     map.flyTo({
       center: point,
       zoom,
@@ -39,6 +40,7 @@ export default function FlyToLocation({ location, onArrived }: FlyToLocationProp
     // An interrupted flight (hash navigation, a drag) also ends in moveend;
     // only a real arrival opens the popup — see searchFlightArrived.
     const arrive = () => {
+      searchFlight.flies(false)
       const c = map.getCenter()
       // At the Mercator edge the camera stops short to keep the screen inside the world.
       // Compare with the centre flyTo can reach, then open the visitor's original point.
@@ -60,6 +62,7 @@ export default function FlyToLocation({ location, onArrived }: FlyToLocationProp
 
     return () => {
       map.off('moveend', onMoveEnd)
+      searchFlight.flies(false)
     }
   }, [location, map, onArrived])
 
