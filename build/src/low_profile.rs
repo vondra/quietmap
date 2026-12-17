@@ -3,8 +3,8 @@
 //! garage-class or silent-class OSM building of comparable area stands within 15 m.
 
 use crate::dev4::z30_corner_mercator_m;
+use crate::geodesy::{METRES_PER_DEGREE_LON_EQUATORIAL as LON_M, mercator_y_to_lat_deg};
 use std::collections::HashMap;
-use tiles::geo::WGS84_A_M;
 
 /// (latitude, longitude, area) of low-class OSM buildings by bucket.
 type LowProfileBuckets = HashMap<(i32, i32), Vec<(f64, f64, f32)>>;
@@ -61,14 +61,14 @@ impl LowProfileLookup {
         }
         let key_lat = (lat * Self::GRID).floor() as i32;
         let key_lon = (lon * Self::GRID).floor() as i32;
-        let m_per_deg_lon = 111_320.0 * lat.to_radians().cos().max(0.1);
+        let m_per_deg_lon = LON_M * lat.to_radians().cos().max(0.1);
         for dy in -1..=1 {
             for dx in -1..=1 {
                 let Some(rows) = self.buckets.get(&(key_lat + dy, key_lon + dx)) else {
                     continue;
                 };
                 for &(building_lat, building_lon, building_area) in rows {
-                    let north_m = (building_lat - lat) * 111_320.0;
+                    let north_m = (building_lat - lat) * LON_M;
                     let east_m = (building_lon - lon) * m_per_deg_lon;
                     if north_m * north_m + east_m * east_m > Self::MATCH_M * Self::MATCH_M {
                         continue;
@@ -105,8 +105,7 @@ pub fn ring_area_m2(ring: &[(i32, i32)]) -> f64 {
         .map(|&(gx, gy)| z30_corner_mercator_m(gx, gy))
         .collect();
     let mean_y = points.iter().map(|p| p[1]).sum::<f64>() / points.len() as f64;
-    let mean_lat_deg =
-        (2.0 * (mean_y / WGS84_A_M).exp().atan() - std::f64::consts::FRAC_PI_2).to_degrees();
+    let mean_lat_deg = mercator_y_to_lat_deg(mean_y);
     let cos = mean_lat_deg.to_radians().cos();
     let n = points.len();
     let shoelace: f64 = (0..n)

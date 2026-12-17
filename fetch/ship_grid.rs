@@ -4,9 +4,9 @@ use proj4rs::{Proj, transform::transform};
 use serde::{Deserialize, Serialize};
 
 // Publisher's geographic area convention and the acoustic placement's local metre conversions.
-const AREA_METRES_PER_DEGREE: f64 = 111_320.0;
-const EAST_METRES_PER_DEGREE: f64 = 111_320.0;
-const NORTH_METRES_PER_DEGREE: f64 = 110_540.0;
+const AREA_METRES_PER_DEGREE: f64 = crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL;
+const EAST_METRES_PER_DEGREE: f64 = crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL;
+const NORTH_METRES_PER_DEGREE: f64 = crate::geodesy::METRES_PER_DEGREE_LAT_EQUATORIAL;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]

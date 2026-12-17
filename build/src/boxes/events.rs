@@ -660,14 +660,7 @@ fn columns_within(
 
 /// The horizontal distance (m) from the origin to a segment given in its frame.
 pub(crate) fn horizontal_distance_m(start: [f64; 3], end: [f64; 3]) -> f64 {
-    let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
-    let length_squared = dx * dx + dy * dy;
-    let t = if length_squared > 0.0 {
-        (-(start[0] * dx + start[1] * dy) / length_squared).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    (start[0] + t * dx).hypot(start[1] + t * dy)
+    crate::geodesy::point_to_segment_2d([0.0, 0.0], [start[0], start[1]], [end[0], end[1]])
 }
 
 /// A segment's identity in the shuffle: the same segment written to two squares' files (its

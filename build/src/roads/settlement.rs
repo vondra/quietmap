@@ -10,8 +10,8 @@ use std::{collections::BTreeSet, path::Path};
 // Original vector-density calibration of the 17 by 17 one-arcsecond window.
 const HALF_WINDOW: f64 = 8.5 / 3600.0;
 const BUILT_PIXELS: f64 = 8.0;
-const METRES_LATITUDE: f64 = 111_132.0;
-const METRES_LONGITUDE: f64 = 111_320.0;
+const METRES_LATITUDE: f64 = crate::geodesy::METRES_PER_DEGREE_WGS84_MEAN_LAT;
+const METRES_LONGITUDE: f64 = crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL;
 
 fn lonlat(grid: (i32, i32)) -> [f64; 2] {
     // The structures producer derives its quantum; the OSM extractor rounds that constant.
@@ -20,9 +20,8 @@ fn lonlat(grid: (i32, i32)) -> [f64; 2] {
     let x = f64::from(grid.0 - (1 << 29)) * quantum;
     let y = f64::from(grid.1 - (1 << 29)) * quantum;
     [
-        x / 6_378_137.0 * 180.0 / std::f64::consts::PI,
-        (2.0 * (y / 6_378_137.0).exp().atan() - std::f64::consts::FRAC_PI_2) * 180.0
-            / std::f64::consts::PI,
+        x / crate::geodesy::WEB_MERCATOR_RADIUS_M * 180.0 / std::f64::consts::PI,
+        crate::geodesy::mercator_y_to_lat_rad(y) * 180.0 / std::f64::consts::PI,
     ]
 }
 

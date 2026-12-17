@@ -405,9 +405,7 @@ pub fn project(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> (f64, f64) {
 }
 
 pub fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let cosine = ((a[0] + b[0]) / 2.0 * std::f64::consts::PI / 180.0).cos();
-    (geometry::wrapped_longitude_delta(a[1], b[1]) * 111_320.0 * cosine)
-        .hypot((b[0] - a[0]) * 110_540.0)
+    crate::geodesy::flat_hypot_m(a[0], a[1], b[0], b[1])
 }
 
 pub fn distance_to_line(point: [f64; 2], line: &[[f64; 2]]) -> f64 {
@@ -417,12 +415,7 @@ pub fn distance_to_line(point: [f64; 2], line: &[[f64; 2]]) -> f64 {
 }
 
 pub fn great_circle(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let radians = std::f64::consts::PI / 180.0;
-    let dlat = (b[0] - a[0]) * radians;
-    let dlon = geometry::wrapped_longitude_delta(a[1], b[1]) * radians;
-    let h = (dlat / 2.0).sin().powi(2)
-        + (a[0] * radians).cos() * (b[0] * radians).cos() * (dlon / 2.0).sin().powi(2);
-    2.0 * 6_371_008.8 * h.sqrt().min(1.0).asin()
+    crate::geodesy::great_circle_m(a[0], a[1], b[0], b[1])
 }
 
 /// The longest route a walk may take between the ends of an observed line (two stations, or a

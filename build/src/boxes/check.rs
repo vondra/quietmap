@@ -34,7 +34,7 @@ const BEYOND_REACH_M: f64 = 32_000.0;
 /// The receiver height above the ground (m).
 const RECEIVER_HEIGHT_M: f64 = 4.0;
 /// Metres per degree of latitude (only the reading filter uses it, with a margin).
-const METRES_PER_DEGREE: f64 = 111_000.0;
+const METRES_PER_DEGREE: f64 = crate::geodesy::METRES_PER_DEGREE_APPROX;
 /// Rings of z12 tiles around a point that hold its reach (3 tiles are over 16 km anywhere the
 /// slice lies), and one more for the terrain within one edge of their boxes.
 const REACH_RINGS: u32 = 3;

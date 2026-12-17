@@ -26,6 +26,7 @@ mod era5;
 mod facilities;
 #[path = "../../fetch/facilities.rs"]
 mod facility_inputs;
+mod geodesy;
 mod low_profile;
 mod obstacles;
 mod osm;

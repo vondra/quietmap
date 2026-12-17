@@ -17,6 +17,7 @@ mod tests;
 
 use crate::{
     dev4::Square,
+    geodesy::METRES_PER_DEGREE_LON_EQUATORIAL as LON_M,
     osm::geometry as grid,
     structures::{
         observations::{self, Observation},
@@ -100,14 +101,14 @@ pub fn selected(longitude: f64, latitude: f64, square: Square, halo: f64) -> (bo
     } else {
         x.abs().min((x - width).abs())
     };
-    let metres = 111_320.0 * latitude.to_radians().cos().max(0.01);
-    ((dy * 111_320.0).hypot(dx * metres) <= halo, false)
+    let metres = LON_M * latitude.to_radians().cos().max(0.01);
+    ((dy * LON_M).hypot(dx * metres) <= halo, false)
 }
 
 /// Halos under this reach only a point's own square and its eight neighbours: half a column
 /// (360/512 degrees) at `selected`'s cosine floor of 0.01, the other half a margin for the
 /// rounding of a longitude on a column edge; a row spans at least 6.7 km.
-pub const NEIGHBOUR_HALO_LIMIT_M: f64 = 360.0 / 512.0 * 111_320.0 * 0.01 / 2.0;
+pub const NEIGHBOUR_HALO_LIMIT_M: f64 = 360.0 / 512.0 * LON_M * 0.01 / 2.0;
 const _: () = assert!(SUPPORT_HALO_M < NEIGHBOUR_HALO_LIMIT_M);
 
 /// The indices in `index` of the squares `selected` admits a point to, each with whether it owns
@@ -142,7 +143,7 @@ pub fn square_index(squares: &[Square]) -> std::collections::HashMap<Square, usi
 
 pub fn touched_degrees(square: Square, halo: f64) -> Vec<[i16; 2]> {
     let [mut west, mut south, mut east, mut north] = bounds(square);
-    let latitude_pad = halo / 111_320.0;
+    let latitude_pad = halo / LON_M;
     let longitude_pad = latitude_pad / ((south + north) / 2.0).to_radians().cos().max(0.01);
     south = (south - latitude_pad).max(-90.0);
     north = (north + latitude_pad).min(90.0);

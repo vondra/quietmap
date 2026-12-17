@@ -33,7 +33,7 @@ impl<'a> NationalAttributes<'a> {
         }
         let (longitude, latitude) =
             grid_cell_lonlat(building.row.centroid.0, building.row.centroid.1);
-        let latitude_reach = 30.0 / 110_540.0;
+        let latitude_reach = 30.0 / crate::geodesy::METRES_PER_DEGREE_LAT_EQUATORIAL;
         let longitude_reach = (latitude_reach
             / (latitude.abs() + latitude_reach)
                 .min(90.0)
@@ -56,10 +56,11 @@ impl<'a> NationalAttributes<'a> {
                     {
                         continue;
                     }
-                    let dy = (point.latitude - latitude) * 110_540.0;
+                    let dy = (point.latitude - latitude)
+                        * crate::geodesy::METRES_PER_DEGREE_LAT_EQUATORIAL;
                     let dx =
                         crate::osm::geometry::wrapped_longitude_delta(longitude, point.longitude)
-                            * 111_320.0
+                            * crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL
                             * ((latitude + point.latitude) / 2.0).to_radians().cos();
                     let separation = dx.hypot(dy);
                     if separation < distance {

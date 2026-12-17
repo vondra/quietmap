@@ -11,11 +11,10 @@ use std::{collections::HashMap, path::Path};
 
 pub(super) fn lonlat(point: (f64, f64)) -> [f64; 2] {
     // The original frontage matcher multiplies and then divides; reassociation changes exact nearest-road ties.
-    let radius = crate::osm::geometry::WEB_MERCATOR_RADIUS_M;
+    let radius = crate::geodesy::WEB_MERCATOR_RADIUS_M;
     [
         point.0 / radius * 180.0 / std::f64::consts::PI,
-        (2.0 * (point.1 / radius).exp().atan() - std::f64::consts::FRAC_PI_2) * 180.0
-            / std::f64::consts::PI,
+        crate::geodesy::mercator_y_to_lat_rad(point.1) * 180.0 / std::f64::consts::PI,
     ]
 }
 

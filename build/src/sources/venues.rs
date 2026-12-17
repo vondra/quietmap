@@ -151,7 +151,6 @@ fn merge_nodes_into_outlines(sites: &mut Vec<VenueSite>) {
         }
         let (lat, lon, kind) = (sites[node].lat, sites[node].lon, sites[node].kind);
         let name = sites[node].name.to_lowercase();
-        let metres_per_degree = 111_195.0;
         let nearest = (0..sites.len())
             .filter(|&outline| sites[outline].area_m2 > 0.0 && sites[outline].kind == kind)
             .filter(|&outline| {
@@ -160,10 +159,7 @@ fn merge_nodes_into_outlines(sites: &mut Vec<VenueSite>) {
             })
             .map(|outline| {
                 let site = &sites[outline];
-                let (dy, dx) = (
-                    (site.lat - lat) * metres_per_degree,
-                    (site.lon - lon) * metres_per_degree * lat.to_radians().cos(),
-                );
+                let (dx, dy) = crate::geodesy::local_sphere_delta_m(lat, lon, site.lat, site.lon);
                 let reach = (site.area_m2 / std::f64::consts::PI).sqrt() + ON_OUTLINE_M;
                 (outline, dx.hypot(dy), reach)
             })

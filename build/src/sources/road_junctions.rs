@@ -14,7 +14,7 @@ use physics::emission::road::{JUNCTION_REACH_M, Junction};
 use std::collections::HashMap;
 
 /// Metres per degree of latitude, and of longitude at the equator.
-const METRES_PER_DEGREE: f64 = 111_195.0;
+const METRES_PER_DEGREE: f64 = crate::geodesy::METRES_PER_DEGREE_SPHERE;
 /// A junction this close to a way's line is on the way (m): it sits on one of its nodes.
 const ON_WAY_M: f64 = 2.0;
 /// The node tag of a traffic signal in the transport nodes' tags.

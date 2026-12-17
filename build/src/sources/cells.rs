@@ -9,11 +9,10 @@ use tiles::geo::{GlobalSteps, Mercator, TileId};
 use tiles::sources::Attribute;
 
 /// dev4's flat-earth metres per degree of latitude and of longitude at the equator (`grid::geo`).
-pub(super) const M_PER_DEG_LAT: f64 = 110_540.0;
-pub(super) const M_PER_DEG_LON_EQ: f64 = 111_320.0;
+pub(super) const M_PER_DEG_LAT: f64 = crate::geodesy::METRES_PER_DEGREE_LAT_EQUATORIAL;
+pub(super) const M_PER_DEG_LON_EQ: f64 = crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL;
 const SAMPLES_PER_CELL_SIDE: usize = 5;
-/// The Web Mercator world's width in metres.
-const WORLD_WIDTH_M: f64 = 2.0 * std::f64::consts::PI * tiles::geo::WGS84_A_M;
+const WORLD_WIDTH_M: f64 = crate::geodesy::EARTH_CIRCUMFERENCE_M;
 /// No footprint counts less than a square metre (dev4 `MIN_FOOTPRINT_AREA_M2`).
 const MINIMUM_AREA_M2: f64 = 1.0;
 /// Sources below this A-weighted sound power are dropped (dev4's audibility gate).
@@ -112,8 +111,7 @@ pub fn ring_area_m2(ring: &[(i32, i32)]) -> Option<f64> {
     }
     let points = continuous_metres(ring);
     let mean_y = points.iter().map(|p| p[1]).sum::<f64>() / points.len() as f64;
-    let mean_lat =
-        2.0 * (mean_y / tiles::geo::WGS84_A_M).exp().atan() - std::f64::consts::FRAC_PI_2;
+    let mean_lat = crate::geodesy::mercator_y_to_lat_rad(mean_y);
     let shoelace: f64 = (0..points.len())
         .map(|i| {
             let (a, b) = (points[i], points[(i + 1) % points.len()]);

@@ -227,9 +227,7 @@ fn emission_of(segment: &FlightSegment) -> Option<(AircraftType, SegmentEmission
 /// East and north metres from one (lat, lon) to another, on the local sphere (only a piece's
 /// climb sine uses it).
 fn geo_metres(from: [f64; 3], to: [f64; 3]) -> (f64, f64) {
-    let metres_per_degree = 111_195.0;
-    let east = (to[1] - from[1]) * metres_per_degree * from[0].to_radians().cos();
-    (east, (to[0] - from[0]) * metres_per_degree)
+    crate::geodesy::local_sphere_delta_m(from[0], from[1], to[0], to[1])
 }
 
 /// The square's tiles a segment's ends' tile box meets (columns and rows within the square), or

@@ -523,7 +523,7 @@ pub fn grid_cell(square: Square, at: (i32, i32)) -> (usize, usize) {
 /// Ground metres per z30 cell at a z30 northing (Web Mercator's scale).
 fn metres_per_z30(gy: i32) -> f64 {
     let y_m = (i64::from(gy) - (1 << 29)) as f64 * Z30_QUANTUM_M;
-    let latitude = 2.0 * (y_m / tiles::geo::WGS84_A_M).exp().atan() - std::f64::consts::FRAC_PI_2;
+    let latitude = crate::geodesy::mercator_y_to_lat_rad(y_m);
     Z30_QUANTUM_M * latitude.cos()
 }
 

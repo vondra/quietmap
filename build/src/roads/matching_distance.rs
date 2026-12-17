@@ -1,6 +1,10 @@
 //! Match measured points and line support with explicit distance and travel-direction semantics.
 
 use super::{input::Road, observation::Observation, observation_target::DistanceRule};
+use crate::geodesy::{
+    METRES_PER_DEGREE_LAT_EQUATORIAL as LAT_M, METRES_PER_DEGREE_LON_EQUATORIAL as LON_M,
+    WEB_MERCATOR_RADIUS_M, flat_hypot_m, great_circle_m, mercator_y_to_lat_rad,
+};
 
 pub fn longitude_delta(value: f64) -> f64 {
     if value > 180.0 {
@@ -13,28 +17,20 @@ pub fn longitude_delta(value: f64) -> f64 {
 }
 
 pub(crate) fn flat_distance(point: [f64; 2], other: [f64; 2]) -> f64 {
-    let cosine = ((point[1] + other[1]) / 2.0 * std::f64::consts::PI / 180.0).cos();
-    (longitude_delta(other[0] - point[0]) * 111_320.0 * cosine)
-        .hypot((other[1] - point[1]) * 110_540.0)
+    flat_hypot_m(point[1], point[0], other[1], other[0])
 }
 
 pub(crate) fn great_circle(point: [f64; 2], other: [f64; 2]) -> f64 {
-    let radians = |v: f64| v * std::f64::consts::PI / 180.0;
-    let dlat = radians(other[1] - point[1]);
-    let dlon = radians(other[0] - point[0]);
-    let a = (dlat / 2.0).sin().powi(2)
-        + radians(point[1]).cos() * radians(other[1]).cos() * (dlon / 2.0).sin().powi(2);
-    // IUGG mean Earth radius and arithmetic of the frozen point-counter matcher.
-    2.0 * 6_371_008.8 * a.sqrt().min(1.0).asin()
+    great_circle_m(point[1], point[0], other[1], other[0])
 }
 
 pub(crate) fn segment_distance(point: [f64; 2], start: [f64; 2], end: [f64; 2]) -> f64 {
     // Preserve the original line matcher's metric approximation for exact source parity.
     let cosine = (point[1] * std::f64::consts::PI / 180.0).cos();
-    let px = longitude_delta(point[0] - start[0]) * 111_320.0 * cosine;
-    let py = (point[1] - start[1]) * 110_540.0;
-    let ex = longitude_delta(end[0] - start[0]) * 111_320.0 * cosine;
-    let ey = (end[1] - start[1]) * 110_540.0;
+    let px = longitude_delta(point[0] - start[0]) * LON_M * cosine;
+    let py = (point[1] - start[1]) * LAT_M;
+    let ex = longitude_delta(end[0] - start[0]) * LON_M * cosine;
+    let ey = (end[1] - start[1]) * LAT_M;
     let length = ex * ex + ey * ey;
     if length < 1e-6 {
         return flat_distance(point, start);
@@ -42,8 +38,8 @@ pub(crate) fn segment_distance(point: [f64; 2], start: [f64; 2], end: [f64; 2]) 
     let fraction = ((px * ex + py * ey) / length).clamp(0.0, 1.0);
     // A shared survey endpoint must have the same distance from either incident line.
     if fraction == 1.0 {
-        return (longitude_delta(point[0] - end[0]) * 111_320.0 * cosine)
-            .hypot((point[1] - end[1]) * 110_540.0);
+        return (longitude_delta(point[0] - end[0]) * LON_M * cosine)
+            .hypot((point[1] - end[1]) * LAT_M);
     }
     (px - fraction * ex).hypot(py - fraction * ey)
 }
@@ -51,11 +47,9 @@ pub(crate) fn segment_distance(point: [f64; 2], start: [f64; 2], end: [f64; 2]) 
 pub fn road_points(road: &Road) -> [[f64; 2]; 3] {
     // Keep the producer's operation order: rounding at a shared survey endpoint can break a tie.
     let degrees = |(x, y): (f64, f64)| {
-        let radius = crate::osm::geometry::WEB_MERCATOR_RADIUS_M;
         [
-            (x / radius) * 180.0 / std::f64::consts::PI,
-            (2.0 * (y / radius).exp().atan() - std::f64::consts::PI / 2.0) * 180.0
-                / std::f64::consts::PI,
+            (x / WEB_MERCATOR_RADIUS_M) * 180.0 / std::f64::consts::PI,
+            mercator_y_to_lat_rad(y) * 180.0 / std::f64::consts::PI,
         ]
     };
     let [start_lon, start_lat] = degrees(road.start);

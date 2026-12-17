@@ -125,14 +125,12 @@ const TERRACE_OF_VENUE_M: f64 = 30.0;
 /// with its hours (the review of 2026-10-05, Codex B 11: both emitted, +1.1 dB); beside a venue
 /// tagged with no outdoor seating it stays its own crowd.
 fn terrace_of_a_venue(venues: &Venues, square: Square, (lat, lon): (f64, f64)) -> bool {
-    let metres_per_degree = 111_195.0;
     square.with_neighbours().into_iter().any(|near| {
         venues.in_square(near.x, near.y).iter().any(|venue| {
             if venue.seating == Seating::No {
                 return false;
             }
-            let dy = (venue.lat - lat) * metres_per_degree;
-            let dx = (venue.lon - lon) * metres_per_degree * lat.to_radians().cos();
+            let (dx, dy) = crate::geodesy::local_sphere_delta_m(lat, lon, venue.lat, venue.lon);
             dx.hypot(dy) <= TERRACE_OF_VENUE_M
         })
     })

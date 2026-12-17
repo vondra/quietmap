@@ -4,7 +4,7 @@ use crate::osm::geometry::{self as grid, poly::encode_grid_poly};
 use anyhow::{Result, ensure};
 use geos::{CoordSeq, Geom, Geometry, GeometryTypes, STRtree, SpatialIndex};
 
-pub const METRES_PER_DEGREE: f64 = 111_320.0;
+pub const METRES_PER_DEGREE: f64 = crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL;
 pub const MATCH_IOU: f64 = 0.5;
 
 // The frozen Python structures producer derives the quantum; OSM extraction's literal

@@ -2,10 +2,12 @@
 //! square paths, Arrow tables, the z30 grid and the one-arc-second raster windows.
 
 use std::path::{Path, PathBuf};
-use tiles::geo::{GlobalSteps, MAX_LATITUDE_DEG, WGS84_A_M};
 use tiles::terrain::{NODES_PER_DEGREE, Window};
 
 pub use crate::arrow_io::{Table, cell, column, positive, require_stamp, text};
+pub use crate::geodesy::{
+    Z30_QUANTUM_M, degrees_to_z30, z30_corner_degrees, z30_corner_mercator_m, z30_to_global,
+};
 pub use tiles::square::{SQUARES_PER_AXIS, Square};
 
 /// The dev4 prepared tree (`z9/<x>/<y>/*.arrow`) and its raster tree (`z9/<x>/<y>/*.u8|u16le`).
@@ -64,39 +66,6 @@ pub fn read_table(path: &Path) -> Result<Option<Table>, String> {
     crate::arrow_io::read_table(path, None)
 }
 
-/// The nearest global int16 step to the centre of a dev4 z30 cell. dev4's z30 grid counts
-/// 2^30 cells from the south-west corner with y growing north; one step is exactly 8 cells.
-pub fn z30_to_global(gx: i32, gy: i32) -> GlobalSteps {
-    let x = (2 * i64::from(gx) + 9).div_euclid(16);
-    let y = ((1i64 << 31) - 2 * i64::from(gy) + 7).div_euclid(16);
-    GlobalSteps { x, y }
-}
-
-/// (latitude, longitude) in degrees of a dev4 z30 cell's south-west corner, as dev4 decodes
-/// centroids (`grid_cell_lonlat`): the quantum is the Web Mercator circumference over 2^30.
-pub fn z30_corner_degrees(gx: i32, gy: i32) -> (f64, f64) {
-    let [x, y] = z30_corner_mercator_m(gx, gy);
-    let lat = 2.0 * (y / WGS84_A_M).exp().atan() - std::f64::consts::FRAC_PI_2;
-    (lat.to_degrees(), (x / WGS84_A_M).to_degrees())
-}
-
-/// The side of a dev4 z30 cell in Web Mercator metres: the circumference over 2^30.
-pub(crate) const Z30_QUANTUM_M: f64 = 0.037_322_767_717_044_72;
-
-/// Web Mercator metres (EPSG:3857) of a dev4 z30 cell's south-west corner (`grid_to_meters`).
-pub fn z30_corner_mercator_m(gx: i32, gy: i32) -> [f64; 2] {
-    [gx, gy].map(|g| (i64::from(g) - (1 << 29)) as f64 * Z30_QUANTUM_M)
-}
-
-/// The dev4 z30 cell holding a position (`lonlat_to_grid`), latitude clamped to the Mercator limit.
-pub fn degrees_to_z30(lat: f64, lon: f64) -> (i32, i32) {
-    let phi = lat.clamp(-MAX_LATITUDE_DEG, MAX_LATITUDE_DEG).to_radians();
-    let x = WGS84_A_M * lon.to_radians();
-    let y = WGS84_A_M * (std::f64::consts::FRAC_PI_4 + phi / 2.0).tan().ln();
-    let cell = |m: f64| ((m / Z30_QUANTUM_M).floor() as i64 + (1 << 29)) as i32;
-    (cell(x), cell(y))
-}
-
 /// dev4's node window of a z9 square: floor/ceil node edges, the polar rows reaching +-90 deg.
 pub fn z9_raster_window(square: Square) -> Window {
     let axis = i64::from(SQUARES_PER_AXIS);
@@ -131,7 +100,7 @@ pub fn z9_raster_window(square: Square) -> Window {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tiles::geo::{Mercator, TileId};
+    use tiles::geo::{GlobalSteps, Mercator, TileId, WGS84_A_M};
 
     #[test]
     fn z30_cells_land_on_their_tile() {

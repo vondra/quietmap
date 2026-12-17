@@ -65,12 +65,7 @@ pub fn mapped_geometry(bytes: &[u8]) -> Result<Vec<u8>> {
 }
 
 pub fn grid_point(longitude: f64, latitude: f64) -> (i32, i32) {
-    let radius = tiles::geo::WGS84_A_M;
-    let x = radius * longitude.to_radians();
-    let y = radius
-        * (std::f64::consts::FRAC_PI_4 + latitude.to_radians() / 2.0)
-            .tan()
-            .ln();
+    let [x, y] = crate::geodesy::lat_lon_to_mercator_m(latitude, longitude);
     let cell = |v: f64| (v / crate::dev4::Z30_QUANTUM_M).round() as i32 + (1 << 29);
     (cell(x), cell(y))
 }
@@ -160,11 +155,7 @@ pub fn contains_parts(parts: &[Polygon], point: [f64; 2]) -> bool {
 }
 
 pub fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
-    let dx = longitude_delta(b[0] - a[0])
-        * crate::osm::geometry::M_PER_DEG_LON_EQ
-        * ((a[1] + b[1]) * 0.5).to_radians().cos();
-    let dy = (b[1] - a[1]) * crate::osm::geometry::M_PER_DEG_LAT;
-    dx.hypot(dy)
+    crate::geodesy::flat_hypot_m(a[1], a[0], b[1], b[0])
 }
 
 #[cfg(test)]

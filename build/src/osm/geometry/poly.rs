@@ -1,7 +1,6 @@
 //! Integer z30 rings and polygon topology for prepared geometry.
 
-use super::{WEB_MERCATOR_RADIUS_M, grid_to_meters};
-use std::f64::consts::PI;
+use super::grid_to_meters;
 
 /// Legacy WKB footprint floor: keeps area-source emission and splitting finite.
 pub const MIN_FOOTPRINT_AREA_M2: f64 = 1.0;
@@ -54,8 +53,7 @@ pub fn decode_grid_poly(bytes: &[u8]) -> Option<GridRing> {
 
 /// 3857 metres to lon/lat degrees (inverse Mercator).
 pub fn meters_to_lonlat(x_m: f64, y_m: f64) -> (f64, f64) {
-    let lon = (x_m / WEB_MERCATOR_RADIUS_M).to_degrees();
-    let lat = (2.0 * (y_m / WEB_MERCATOR_RADIUS_M).exp().atan() - PI / 2.0).to_degrees();
+    let (lat, lon) = crate::geodesy::mercator_to_lat_lon_deg(x_m, y_m);
     (lon, lat)
 }
 

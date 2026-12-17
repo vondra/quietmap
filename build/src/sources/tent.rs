@@ -13,8 +13,6 @@ const MATCH_ANGLE_DEG: f64 = 30.0;
 /// Index cells (Web Mercator m); a segment is listed in the cells its box meets and their
 /// neighbours, so a row's middle finds every segment within reach in its own cell.
 const CELL_M: f64 = 2_000.0;
-/// The Web Mercator sphere's radius (m).
-const RADIUS_M: f64 = 6_378_137.0;
 
 /// Where a row runs: off the network, on a TEN-T freight line, on a core network corridor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -91,7 +89,7 @@ impl FreightNetwork {
     /// The tier of a row of `country` from `a` to `b` (Web Mercator m).
     pub fn tier(&self, country: [u8; 2], a: [f64; 2], b: [f64; 2]) -> Tier {
         let middle = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
-        let latitude = 2.0 * (middle[1] / RADIUS_M).exp().atan() - std::f64::consts::FRAC_PI_2;
+        let latitude = crate::geodesy::mercator_y_to_lat_rad(middle[1]);
         let ground = latitude.cos();
         let direction = (b[1] - a[1]).atan2(b[0] - a[0]);
         let mut best = Tier::Off;
@@ -104,13 +102,7 @@ impl FreightNetwork {
                 continue;
             }
             let (dx, dy) = (x1 - x0, y1 - y0);
-            let length_sq = dx * dx + dy * dy;
-            let t = if length_sq > 0.0 {
-                (((middle[0] - x0) * dx + (middle[1] - y0) * dy) / length_sq).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let distance = (middle[0] - x0 - t * dx).hypot(middle[1] - y0 - t * dy) * ground;
+            let distance = crate::geodesy::point_to_segment_2d(middle, [x0, y0], [x1, y1]) * ground;
             let pi = std::f64::consts::PI;
             let angle = ((dy.atan2(dx) - direction + pi / 2.0).rem_euclid(pi) - pi / 2.0).abs();
             if distance <= MATCH_M && angle <= MATCH_ANGLE_DEG.to_radians() {
@@ -131,7 +123,7 @@ mod tests {
     #[test]
     fn rows_take_the_tier_of_their_countrys_line_they_run_on() {
         // At 50 N one ground metre is 1/cos(50 deg) = 1.556 Mercator metres.
-        let y = RADIUS_M
+        let y = crate::geodesy::WEB_MERCATOR_RADIUS_M
             * (std::f64::consts::FRAC_PI_4 + 25f64.to_radians())
                 .tan()
                 .ln();
