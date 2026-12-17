@@ -10,7 +10,7 @@ import DetailCard from './components/DetailCard'
 import LayersPanel from './components/LayersPanel'
 import type { LayerControlsBodyProps } from './components/LayerControlsBody'
 import MobileDetailSheet from './components/MobileDetailSheet'
-import type { PopupProps } from './components/PopupAnswer'
+import { PopupAnswerBody, type PopupProps } from './components/PopupAnswer'
 import BasemapBar from './components/BasemapBar'
 import { useUrlState } from './hooks/useUrlState'
 import { QUIET_THRESHOLD_DEFAULT, sameDetailPosition } from './lib/url-state'
@@ -134,7 +134,7 @@ export default function App() {
   // Download the card while the server computes. Changing or closing the point cancels its request.
   useEffect(() => {
     if (!detailPosition) return
-    void import('./components/NoiseDetailContent')
+    void PopupAnswerBody.load()
     const controller = new AbortController()
     void streamPopup(detailPosition, controller.signal, {
       onUpdate: data => { if (isCurrentDetailPosition(detailPosition)) setNoiseAnswer({ position: detailPosition, data }) },

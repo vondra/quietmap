@@ -1,12 +1,16 @@
 // The popup's answer, the same in the desktop's card and the phone's sheet: the skeleton from the click
 // on, then the streamed answer, whose body is a chunk of its own off the first paint (App fetches it at
 // the click, while the server computes), or the error.
-import { lazy, Suspense } from 'react'
+import { Suspense } from 'react'
+import { lazyPart } from '../lib/lazy-part'
 import type { NoiseDetailContentProps } from './NoiseDetailContent'
 import type { Stay } from '../lib/stays'
 import type { DetailPosition } from '../lib/url-state'
 
-const NoiseDetailContent = lazy(() => import('./NoiseDetailContent'))
+/** The answer's body: App asks for its code at the click. */
+export const PopupAnswerBody = lazyPart(() => import('./NoiseDetailContent'), () => (
+  <div className="px-2.5 py-2 text-sm text-muted-foreground" role="status">The details could not be loaded.</div>
+))
 
 type AnswerProps = Omit<NoiseDetailContentProps, 'data'> & { data: NoiseDetailContentProps['data'] | null, error: string | null }
 
@@ -22,7 +26,7 @@ export interface PopupProps extends Omit<AnswerProps, 'place'> {
 
 export default function PopupAnswer({ data, error, ...content }: AnswerProps) {
   const skeleton = <DetailSkeleton position={content.place} error={error} />
-  return data ? <Suspense fallback={skeleton}><NoiseDetailContent data={data} {...content} /></Suspense> : skeleton
+  return data ? <Suspense fallback={skeleton}><PopupAnswerBody data={data} {...content} /></Suspense> : skeleton
 }
 
 /** The popup before its first streamed update: the clicked coordinate and "computing…", or the error. */
