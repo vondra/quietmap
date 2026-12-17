@@ -114,9 +114,7 @@ fn intersects(bounds: [f64; 4], squares: &HashSet<[u16; 2]>) -> bool {
 struct CollectedRecords {
     groups: BTreeMap<(u16, String), Vec<Movement>>,
     crossing_groups: BTreeMap<u16, Vec<Crossing>>,
-    claims: Claims,
     crossings: HashMap<[u16; 2], Vec<Crossing>>,
-    interval_keys: Vec<super::yards::YardEdgeKey>,
     unlocated: (usize, f64, f64),
     incomplete_zeros: usize,
 }
@@ -126,14 +124,11 @@ fn collect_records(
     flows: &Path,
     start: &str,
     end: &str,
-    halo_squares: &HashSet<[u16; 2]>,
 ) -> Result<CollectedRecords, String> {
     let mut collected = CollectedRecords {
         groups: BTreeMap::new(),
         crossing_groups: BTreeMap::new(),
-        claims: HashMap::new(),
         crossings: HashMap::new(),
-        interval_keys: Vec::new(),
         unlocated: (0, 0.0, 0.0),
         incomplete_zeros: 0,
     };
@@ -158,29 +153,11 @@ fn collect_records(
                     collected.incomplete_zeros += 1;
                     return Ok(());
                 }
-                if let Location::Interval {
-                    square,
-                    way,
-                    segment,
-                    from_m,
-                    to_m,
-                    occurrence,
-                } = movement.location
-                {
-                    collected.interval_keys.push((square, way, segment));
-                    if halo_squares.contains(&square) {
-                        collected.claims.entry(square).or_default().push((
-                            interval(&movement, way, segment, from_m, to_m, movement.matching),
-                            occurrence,
-                        ));
-                    }
-                } else {
-                    collected
-                        .groups
-                        .entry((movement.source_id, movement.country.clone()))
-                        .or_default()
-                        .push(movement);
-                }
+                collected
+                    .groups
+                    .entry((movement.source_id, movement.country.clone()))
+                    .or_default()
+                    .push(movement);
             }
             Record::Crossing(crossing) => {
                 if model.source(crossing.source_id).is_none() {
@@ -459,12 +436,11 @@ pub fn read(
     let CollectedRecords {
         groups,
         crossing_groups,
-        mut claims,
         crossings,
-        interval_keys,
         unlocated,
         incomplete_zeros,
-    } = collect_records(model, flows, start, end, &halo_squares)?;
+    } = collect_records(model, flows, start, end)?;
+    let mut claims = Claims::new();
     // When crossing inventories allocate across global cross-sections, keep 1-ring neighbour
     // timetable claims so boundary tracks see their parallel sibling's timetable across cuts,
     // and track direct-claim keys across the full crossing graph bounds for yard exemptions.
@@ -485,10 +461,7 @@ pub fn read(
             yard_bounds.push(bounds_squares(bounds));
         }
     }
-    let mut yard_direct_claims: HashSet<super::yards::YardEdgeKey> = interval_keys
-        .into_iter()
-        .filter(|&(sq, _, _)| in_yard_bounds(&yard_bounds, sq))
-        .collect();
+    let mut yard_direct_claims: HashSet<super::yards::YardEdgeKey> = HashSet::new();
     if unlocated.0 > 0 {
         eprintln!(
             "railways: {} unlocated observations: {} observed and {} calendar-estimated daily departures remain spatially unknown",

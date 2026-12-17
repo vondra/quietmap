@@ -38,7 +38,7 @@ pub(super) fn write_barriers(rows: &[Vec<String>], path: &Path) -> Result<()> {
     let mut height_tier = UInt8Builder::with_capacity(n);
 
     for row in rows {
-        if row.len() < 10 {
+        if row.len() < 11 {
             continue;
         }
         let s_gx = parse_grid_cell(&row[3]);
@@ -55,9 +55,7 @@ pub(super) fn write_barriers(rows: &[Vec<String>], path: &Path) -> Result<()> {
         len.append_value(row[7].parse().unwrap_or(0.0));
         height.append_value(row[8].parse().unwrap_or(0.0));
         material.append_value(row[9].parse().unwrap_or(0));
-        // The tier is spilled with the row; a pre-tier TSV (a finalize rerun
-        // over an old spill) marks the height as unmapped (tier 2).
-        height_tier.append_value(row.get(10).and_then(|v| v.parse().ok()).unwrap_or(2));
+        height_tier.append_value(row[10].parse().unwrap_or(2));
     }
 
     write_arrow(

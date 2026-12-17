@@ -136,10 +136,6 @@ pub fn roads(batch: &RecordBatch) -> Result<Vec<Road>> {
         .column_by_name("built_up")
         .map(|_| column::<UInt8Array>(batch, "built_up"))
         .transpose()?;
-    let city = batch
-        .column_by_name("city_id")
-        .map(|_| column::<UInt16Array>(batch, "city_id"))
-        .transpose()?;
     let text = |name, i| {
         batch
             .column_by_name(name)
@@ -178,7 +174,7 @@ pub fn roads(batch: &RecordBatch) -> Result<Vec<Road>> {
                 tunnel: tunnel.value(i),
                 built_up: built_up.map_or(0, |v| v.value(i)),
                 roundabout: junction.value(i) != 0,
-                country: (country.value(i), city.map_or(0, |v| v.value(i))),
+                country: (country.value(i), 0),
                 source_id: 0,
                 observation_source_id: 0,
                 count_origin_measured: false,

@@ -36,8 +36,7 @@ fn append_neighbor_approaches(
             let near: Vec<&Crossing> = nb_list
                 .iter()
                 .filter(|nb| {
-                    model.stamps_whole_line(nb.source_id)
-                        && nb.soundings.iter().any(|&s| s > 0.0)
+                    nb.soundings.iter().any(|&s| s > 0.0)
                         && own_sounding
                             .iter()
                             .any(|own| flat_dist(own.lat, own.lon, nb.lat, nb.lon) <= reach)
@@ -78,7 +77,7 @@ pub fn append(
     crossings: &[Crossing],
     regions: Option<&crate::osm::geography::Regions>,
     square: Square,
-    neighbors: Option<NeighborHorns<'_>>,
+    neighbors: NeighborHorns<'_>,
 ) -> Result<RecordBatch, String> {
     let own_sounding: Vec<&Crossing> = crossings
         .iter()
@@ -98,38 +97,28 @@ pub fn append(
         if let Some((row, latitude, longitude)) =
             horn_geometry::match_crossing(model, crossing, &rows)
         {
-            let clip = regions.filter(|_| model.stamps_whole_line(crossing.source_id));
             approaches.extend(horn_geometry::build_approaches(
-                index, crossing, row, latitude, longitude, &rows, clip, true,
+                index, crossing, row, latitude, longitude, &rows, regions, true,
             ));
         } else {
             unmatched += 1;
         }
     }
-    if let Some(neighbors) = neighbors {
-        let global_own: Vec<&Crossing> = own_sounding
-            .iter()
-            .copied()
-            .filter(|crossing| model.stamps_whole_line(crossing.source_id))
-            .collect();
-        if !global_own.is_empty() {
-            append_neighbor_approaches(
-                &mut approaches,
-                model,
-                &global_own,
-                square,
-                neighbors,
-                regions,
-            )?;
-        }
-    }
+    append_neighbor_approaches(
+        &mut approaches,
+        model,
+        &own_sounding,
+        square,
+        neighbors,
+        regions,
+    )?;
     approaches.sort_by_key(|approach| (approach.synth_osm, approach.approach_idx));
     let pieces = horn_geometry::merge_overlaps(&approaches);
     if pieces.is_empty() {
         return Ok(base.clone());
     }
     let horns =
-        horn_write::build_horn_batch(&base.schema(), base, model, crossings, &approaches, &pieces)?;
+        horn_write::build_horn_batch(&base.schema(), base, crossings, &approaches, &pieces)?;
     eprintln!(
         "railways: {sounding_count} sounding crossings, {unmatched} unmatched, {} horn pieces",
         pieces.len()

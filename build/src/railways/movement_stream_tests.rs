@@ -146,13 +146,17 @@ fn an_empty_railway_selection_has_a_completed_output_directory() {
     )
     .unwrap();
     let output = root.path().join("output/z9/0/0");
+    let no_crossings = std::collections::HashMap::new();
     assert_eq!(
         super::super::write::finalize_square(
             &model,
             &root.path().join("geography/z9/0/0"),
             &[],
             None,
-            None,
+            super::super::horns::NeighborHorns {
+                geography: root.path(),
+                all_crossings: &no_crossings,
+            },
             &Default::default(),
             &Default::default(),
             &output,
@@ -180,13 +184,8 @@ fn unknown_is_distinct_from_an_observed_zero() {
         matching: 2,
         rail_types: vec![0],
         coverage: Default::default(),
-        location: super::Location::Interval {
-            square: [0, 0],
-            way: 1,
-            segment: 0,
-            from_m: 0.0,
-            to_m: 10.0,
-            occurrence: 0,
+        location: super::Location::Region {
+            bounds: [49.0, 14.0, 50.0, 15.0],
         },
     };
     row.validate().unwrap();

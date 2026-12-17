@@ -93,10 +93,10 @@ pub fn build(
             &geography.join(&relative),
             own_crossings,
             regions.as_ref(),
-            Some(horns::NeighborHorns {
+            horns::NeighborHorns {
                 geography,
                 all_crossings: &crossings,
-            }),
+            },
             &intervals,
             &passenger_route_ways,
             &output.join(&relative),

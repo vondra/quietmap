@@ -59,7 +59,7 @@ fn base_batch(rows: &[TestRow]) -> RecordBatch {
 }
 
 #[test]
-fn non_whole_line_horns_keep_legacy_stamp_clip_and_neighbor_behavior() {
+fn horns_clip_at_border_and_merge_neighbor_approaches() {
     let model = horn_geometry::tests::test_model();
     let border_lat = 49.0;
     let regions = horn_geometry::tests::us_ca_regions(border_lat);
@@ -137,10 +137,10 @@ fn non_whole_line_horns_keep_legacy_stamp_clip_and_neighbor_behavior() {
         &[us_own, ca_own],
         Some(&regions),
         Square { x: 96, y: 175 },
-        Some(NeighborHorns {
+        NeighborHorns {
             geography: root.path(),
             all_crossings: &all_crossings,
-        }),
+        },
     )
     .unwrap();
 
@@ -167,18 +167,15 @@ fn non_whole_line_horns_keep_legacy_stamp_clip_and_neighbor_behavior() {
             }
         }
     }
-    assert!(!us_pieces.is_empty());
-    assert!(
-        us_pieces
-            .iter()
-            .all(|&(m, _, _)| m == super::super::encode::MATCHING_GLOBAL_SECTION)
-    );
-    assert!(us_pieces.iter().any(|&(_, l, _)| l > 15.0 && l < 25.0));
-    let us_total_len: f32 = us_pieces.iter().map(|&(_, l, _)| l).sum();
-    assert!((us_total_len - 277.6).abs() < 3.0);
-    assert_eq!(ca_pieces.len(), 2);
-    for &(m, l, d) in &ca_pieces {
-        assert_eq!(m, 0);
-        assert!((l - 357.61).abs() < 1.5 && (d - 1.5).abs() < 1e-9);
+    for pieces in [&us_pieces, &ca_pieces] {
+        assert!(!pieces.is_empty());
+        assert!(
+            pieces
+                .iter()
+                .all(|&(m, _, _)| m == super::super::encode::MATCHING_GLOBAL_SECTION)
+        );
+        assert!(pieces.iter().any(|&(_, l, _)| l > 15.0 && l < 25.0));
+        let total_len: f32 = pieces.iter().map(|&(_, l, _)| l).sum();
+        assert!((total_len - 277.6).abs() < 3.0);
     }
 }

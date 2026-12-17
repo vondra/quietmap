@@ -42,14 +42,6 @@ pub enum Location {
     Region {
         bounds: [f64; 4],
     },
-    Interval {
-        square: [u16; 2],
-        way: i64,
-        segment: i16,
-        from_m: f64,
-        to_m: f64,
-        occurrence: i64,
-    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -196,18 +188,6 @@ impl Movement {
                     && valid_point(bounds[2], bounds[3])
                     && bounds[0] <= bounds[2]
                     && bounds[1] <= bounds[3]
-            }
-            Location::Interval {
-                square,
-                from_m,
-                to_m,
-                ..
-            } => {
-                square.iter().all(|axis| *axis < 512)
-                    && from_m.is_finite()
-                    && to_m.is_finite()
-                    && *from_m >= 0.0
-                    && to_m > from_m
             }
         };
         if !valid {

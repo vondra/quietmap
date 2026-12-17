@@ -28,7 +28,7 @@ pub fn finalize_square(
     source_dir: &Path,
     crossings: &[super::types::Crossing],
     regions: Option<&crate::osm::geography::Regions>,
-    neighbor_horns: Option<super::horns::NeighborHorns<'_>>,
+    neighbor_horns: super::horns::NeighborHorns<'_>,
     intervals: &HashMap<(i64, i16), Vec<Interval>>,
     passenger_route_ways: &HashSet<i64>,
     output: &Path,

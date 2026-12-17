@@ -35,13 +35,8 @@ fn observation(annual_count: f64, days: &[bool]) -> Movement {
         coverage: Coverage::from_days(days).unwrap(),
         missing_calendar_estimate: [0.0; 2],
         attributes: Default::default(),
-        location: Location::Interval {
-            square: [256, 256],
-            way: 1,
-            segment: 0,
-            from_m: 0.0,
-            to_m: 100.0,
-            occurrence: 0,
+        location: Location::Region {
+            bounds: [49.0, 14.0, 50.0, 15.0],
         },
     };
     movement.estimate_missing_calendar();
