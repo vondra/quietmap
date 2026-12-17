@@ -32,6 +32,8 @@ pub fn build(
     output: &Path,
     scratch: &Path,
 ) -> Result<()> {
+    let started = std::time::Instant::now();
+    let cpu_before = process_cpu_seconds();
     let input = inputs
         .required(crate::year::Kind::PrepareOsm)
         .map_err(|error| anyhow!(error))?;
@@ -90,7 +92,27 @@ pub fn build(
     finalize::finalize(&spill_path, output, SPILL_BUCKETS, &squares)?;
     geography::bake(&regions, &squares, output)?;
     std::fs::remove_dir_all(scratch)?;
+    eprintln!(
+        "osm: {} squares in {:.1} s ({:.1} CPU s)",
+        squares.len(),
+        started.elapsed().as_secs_f64(),
+        process_cpu_seconds() - cpu_before
+    );
     Ok(())
+}
+
+fn process_cpu_seconds() -> f64 {
+    let read = |who: libc::c_int| {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+        // SAFETY: getrusage fills the rusage it is given for RUSAGE_SELF / RUSAGE_CHILDREN.
+        let usage = unsafe {
+            libc::getrusage(who, usage.as_mut_ptr());
+            usage.assume_init()
+        };
+        let secs = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
+        secs(usage.ru_utime) + secs(usage.ru_stime)
+    };
+    read(libc::RUSAGE_SELF) + read(libc::RUSAGE_CHILDREN)
 }
 
 #[cfg(test)]

@@ -445,6 +445,7 @@ pub fn build(inputs: &YearInputs, squares: &[Square], output: &Path) -> Result<(
     squares
         .par_iter()
         .try_for_each_init(open_rasters, |rasters, &selected| {
+            let started = std::time::Instant::now();
             let rasters = rasters.as_ref().map_err(|e| anyhow!("{e:#}"))?;
             let rows = square(
                 source,
@@ -456,7 +457,11 @@ pub fn build(inputs: &YearInputs, squares: &[Square], output: &Path) -> Result<(
             )?;
             let name = format!("z9/{}/{}", selected.x, selected.y);
             prepare_rows::write(&output.join(&name).join("structures.arrow"), &rows)?;
-            eprintln!("structures: {name}: {} rows", rows.len());
+            eprintln!(
+                "structures: {name}: {} rows, {:.1} s",
+                rows.len(),
+                started.elapsed().as_secs_f64()
+            );
             Ok(())
         })
 }

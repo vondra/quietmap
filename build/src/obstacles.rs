@@ -64,6 +64,7 @@ fn build_square(
     square: Square,
     out: &Path,
 ) -> Result<usize, String> {
+    let started = std::time::Instant::now();
     let side = i64::from(TILES_PER_SIDE) * STEPS_PER_TILE as i64;
     let (west, north) = (i64::from(square.x) * side, i64::from(square.y) * side);
     // An outline can cross the square's cells only if its box meets the square's.
@@ -108,6 +109,14 @@ fn build_square(
         .map(|(&tile, members)| Ok((tile, encode(&tile_outlines(tile, &outlines, members)?))))
         .collect::<Result<_, String>>()?;
     write_square(out, Kind::Obstacles, square, &tiles)?;
+    eprintln!(
+        "obstacles: square {}/{}: {} tiles, {} outlines, {:.1} s",
+        square.x,
+        square.y,
+        tiles.len(),
+        outlines.len(),
+        started.elapsed().as_secs_f64()
+    );
     Ok(tiles.len())
 }
 

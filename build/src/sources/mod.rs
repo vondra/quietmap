@@ -315,6 +315,7 @@ fn build_square(
     square: Square,
     (terrain, out): (&Path, &Path),
 ) -> Result<(usize, decks::DeckCounts), String> {
+    let started = std::time::Instant::now();
     let owned = |item: &Converted| Square::of(item.tile) == square;
     let mut converted = Vec::new();
     // The industrial sites the buildings of the square and its neighbours may stand in.
@@ -383,7 +384,14 @@ fn build_square(
         }
         writer.add(tile, &sources.encode())?;
     }
-    Ok((writer.finish()?, decks.counts))
+    let tiles = writer.finish()?;
+    eprintln!(
+        "sources: square {}/{}: {tiles} tiles, {:.1} s",
+        square.x,
+        square.y,
+        started.elapsed().as_secs_f64()
+    );
+    Ok((tiles, decks.counts))
 }
 
 #[cfg(test)]

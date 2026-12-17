@@ -117,6 +117,7 @@ pub fn build(
 ) -> Result<usize, String> {
     let mut written = 0;
     for &square in squares {
+        let started = std::time::Instant::now();
         let mut rasters = HashMap::new();
         for neighbour in square.with_neighbours() {
             rasters.insert(neighbour, SquareRaster::load(dev4, neighbour)?);
@@ -151,6 +152,13 @@ pub fn build(
             .flatten()
             .collect::<Vec<_>>();
         write_square(out, Kind::Terrain, square, &tiles)?;
+        eprintln!(
+            "terrain: square {}/{}: {} tiles, {:.1} s",
+            square.x,
+            square.y,
+            tiles.len(),
+            started.elapsed().as_secs_f64()
+        );
         written += tiles.len();
     }
     Ok(written)

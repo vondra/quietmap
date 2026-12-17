@@ -105,7 +105,9 @@ pub fn build(
                 y: square.y as u16,
             },
         )?;
-        eprintln!("railways: {relative}: {rows} finalized rows");
+        if rows > 0 {
+            eprintln!("railways: {relative}: {rows} finalized rows");
+        }
     }
     Ok(())
 }
