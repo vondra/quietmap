@@ -12,10 +12,9 @@ use super::split::{ChildGeom, split_parent};
 use super::square_intervals::Interval;
 use super::topology::load_square_pieces;
 use crate::osm::geometry::Square;
-use arrow_array::RecordBatch;
 use arrow_array::{
-    Array, BooleanArray, Float32Array, Int16Array, Int32Array, Int64Array, StringArray, UInt8Array,
-    UInt16Array,
+    BooleanArray, Float32Array, Int16Array, Int32Array, Int64Array, RecordBatch, StringArray,
+    UInt8Array, UInt16Array,
 };
 use arrow_select::concat::concat_batches;
 use std::collections::{HashMap, HashSet};
@@ -72,35 +71,28 @@ pub fn finalize_square(
 }
 
 pub(crate) fn col_i64<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a Int64Array, String> {
-    downcast(batch, name)
+    crate::arrow_io::column(batch, name)
 }
 pub(crate) fn col_i16<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a Int16Array, String> {
-    downcast(batch, name)
+    crate::arrow_io::column(batch, name)
 }
 pub(crate) fn col_i32<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a Int32Array, String> {
-    downcast(batch, name)
+    crate::arrow_io::column(batch, name)
 }
 pub(crate) fn col_u8<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a UInt8Array, String> {
-    downcast(batch, name)
+    crate::arrow_io::column(batch, name)
 }
 pub(crate) fn col_u16<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a UInt16Array, String> {
-    downcast(batch, name)
+    crate::arrow_io::column(batch, name)
 }
 pub(crate) fn col_f32<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a Float32Array, String> {
-    downcast(batch, name)
+    crate::arrow_io::column(batch, name)
 }
 fn col_bool<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a BooleanArray, String> {
-    downcast(batch, name)
+    crate::arrow_io::column(batch, name)
 }
 fn col_str<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a StringArray, String> {
-    downcast(batch, name)
-}
-
-fn downcast<'a, T: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T, String> {
-    batch
-        .column_by_name(name)
-        .and_then(|column| column.as_any().downcast_ref::<T>())
-        .ok_or_else(|| format!("railways Arrow missing {name}"))
+    crate::arrow_io::column(batch, name)
 }
 
 fn row_country(batch: &RecordBatch, row: usize) -> Result<[u8; 2], String> {

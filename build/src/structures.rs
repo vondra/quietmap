@@ -135,12 +135,7 @@ struct Rows<'b> {
 
 impl<'b> Rows<'b> {
     fn of(batch: &'b RecordBatch) -> Result<Self, String> {
-        fn column<'b, T: 'static>(batch: &'b RecordBatch, name: &str) -> Result<&'b T, String> {
-            batch
-                .column_by_name(name)
-                .and_then(|column| column.as_any().downcast_ref::<T>())
-                .ok_or_else(|| format!("column {name} missing or of another type"))
-        }
+        use crate::arrow_io::column;
         let rows = Rows {
             kind: column(batch, "kind")?,
             geom: column(batch, "geom")?,

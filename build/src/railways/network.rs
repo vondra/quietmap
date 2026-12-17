@@ -1,7 +1,7 @@
 //! A connected railway graph keyed by original OSM node identity and source-way cuts.
 use super::write::{col_f32, col_i16, col_i32, col_i64, col_u8, col_u16};
 use crate::osm::geometry;
-use arrow_array::{Array, Float64Array, RecordBatch, StringArray, UInt16Array};
+use arrow_array::{Array, Float64Array, StringArray, UInt16Array};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
@@ -107,12 +107,7 @@ pub fn squares(directory: &Path) -> Result<Vec<[u16; 2]>, String> {
     Ok(squares)
 }
 
-fn number<'a, T: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T, String> {
-    batch
-        .column_by_name(name)
-        .and_then(|column| column.as_any().downcast_ref())
-        .ok_or_else(|| format!("source railway topology lacks {name}"))
-}
+use crate::arrow_io::column as number;
 
 impl Network {
     /// An edge's OSM piece, way, segment and start along the way: the order in which equal

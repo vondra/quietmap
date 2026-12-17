@@ -11,13 +11,13 @@ use super::road_slope::{SquareHeights, WayRow, chains, row_slopes};
 use super::road_traffic::{BuildingTraffic, Guess, thai_rural_road_ref};
 use super::tagged_speeds::tagged_speed_kmh;
 use super::{Converted, Reach, fields, group_key, metres, split_at_tile_edges};
+use crate::arrow_io::column_ref as col;
 use crate::climate::Temperature;
 use crate::dev4::{Dev4, Square, require_stamp, z30_corner_degrees, z30_to_global};
 use crate::roads::signs::{DERESTRICTED_CODE, fastest_legal_kmh, signed_speed};
 use crate::source_tables::SourceTables;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Float64Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type};
-use arrow_array::{Array, RecordBatch};
 use physics::bands::{BANDS, PERIOD_HOURS, PERIODS};
 use physics::emission::road::{CategoryFlow, Junction, VehicleCategory, line_emission_db};
 use physics::emission::road_surface::{
@@ -181,20 +181,19 @@ pub(super) fn copied_counts(
     let (mut counted, mut tunnels) = (Vec::new(), Vec::new());
     let mut first = 0;
     for batch in &table.batches {
-        let c = Columns { batch };
-        let i32s = |name| c.get(name).map(|a| a.as_primitive::<Int32Type>());
-        let f64s = |name| c.get(name).map(|a| a.as_primitive::<Float64Type>());
+        let i32s = |name| col(batch, name).map(|a| a.as_primitive::<Int32Type>());
+        let f64s = |name| col(batch, name).map(|a| a.as_primitive::<Float64Type>());
         let (start_x, start_y, end_x, end_y) = (
             i32s("start_gx")?,
             i32s("start_gy")?,
             i32s("end_gx")?,
             i32s("end_gy")?,
         );
-        let class = c.get("road_class")?.as_primitive::<UInt8Type>();
-        let oneway = c.get("oneway")?.as_primitive::<UInt8Type>();
-        let estimated = c.get("traffic_estimated")?.as_primitive::<UInt8Type>();
-        let source_id = c.get("source_id")?.as_primitive::<UInt16Type>();
-        let names = c.get("name")?.as_string::<i32>();
+        let class = col(batch, "road_class")?.as_primitive::<UInt8Type>();
+        let oneway = col(batch, "oneway")?.as_primitive::<UInt8Type>();
+        let estimated = col(batch, "traffic_estimated")?.as_primitive::<UInt8Type>();
+        let source_id = col(batch, "source_id")?.as_primitive::<UInt16Type>();
+        let names = col(batch, "name")?.as_string::<i32>();
         let aadt = [
             f64s("aadt_light")?,
             f64s("aadt_medium")?,
@@ -202,10 +201,10 @@ pub(super) fn copied_counts(
             f64s("aadt_moto")?,
         ];
         let cross_section = f64s("cross_section_aadt")?;
-        let tunnel = c.get("tunnel")?.as_boolean();
+        let tunnel = col(batch, "tunnel")?.as_boolean();
         let (first_node, last_node) = (
-            c.get("way_start_node")?.as_primitive::<Int64Type>(),
-            c.get("way_end_node")?.as_primitive::<Int64Type>(),
+            col(batch, "way_start_node")?.as_primitive::<Int64Type>(),
+            col(batch, "way_end_node")?.as_primitive::<Int64Type>(),
         );
         for row in 0..batch.num_rows() {
             let source = source_id.value(row);
@@ -260,15 +259,14 @@ fn local_motorcycles(
     let mut local = LocalMotorcycles::default();
     let mut batch_first_row = 0;
     for batch in &table.batches {
-        let c = Columns { batch };
-        let class = c.get("road_class")?.as_primitive::<UInt8Type>();
-        let estimated = c.get("traffic_estimated")?.as_primitive::<UInt8Type>();
-        let source_id = c.get("source_id")?.as_primitive::<UInt16Type>();
+        let class = col(batch, "road_class")?.as_primitive::<UInt8Type>();
+        let estimated = col(batch, "traffic_estimated")?.as_primitive::<UInt8Type>();
+        let source_id = col(batch, "source_id")?.as_primitive::<UInt16Type>();
         let observation_estimated = batch
             .column_by_name("traffic_observation_estimated")
             .map(|a| a.as_primitive::<UInt8Type>());
         let aadt = ["aadt_light", "aadt_medium", "aadt_heavy", "aadt_moto"]
-            .map(|name| c.get(name).map(|a| a.as_primitive::<Float64Type>()));
+            .map(|name| col(batch, name).map(|a| a.as_primitive::<Float64Type>()));
         let aadt = [
             aadt[0].clone()?,
             aadt[1].clone()?,
@@ -467,19 +465,6 @@ pub(crate) fn default_speed(
     }
 }
 
-struct Columns<'a> {
-    batch: &'a RecordBatch,
-}
-
-impl<'a> Columns<'a> {
-    fn get(&self, name: &str) -> Result<&'a dyn Array, String> {
-        self.batch
-            .column_by_name(name)
-            .map(|c| c.as_ref())
-            .ok_or_else(|| format!("roads.arrow: no column {name}"))
-    }
-}
-
 /// The rows of every way, whichever batches they are in, and the table's row count; with `reach`
 /// only the ways with a row reaching into it (no other row is converted).
 fn way_rows(
@@ -490,17 +475,19 @@ fn way_rows(
     let mut wanted = std::collections::HashSet::new();
     let mut first_row = 0;
     for batch in &table.batches {
-        let c = Columns { batch };
-        let i32s = |name| c.get(name).map(|a| a.as_primitive::<Int32Type>());
+        let i32s = |name| col(batch, name).map(|a| a.as_primitive::<Int32Type>());
         let (start_x, start_y, end_x, end_y) = (
             i32s("start_gx")?,
             i32s("start_gy")?,
             i32s("end_gx")?,
             i32s("end_gy")?,
         );
-        let osm_id = c.get("osm_id")?.as_primitive::<Int64Type>();
-        let segment_index = c.get("segment_idx")?.as_primitive::<Int16Type>();
-        let (tunnel, bridge) = (c.get("tunnel")?.as_boolean(), c.get("bridge")?.as_boolean());
+        let osm_id = col(batch, "osm_id")?.as_primitive::<Int64Type>();
+        let segment_index = col(batch, "segment_idx")?.as_primitive::<Int16Type>();
+        let (tunnel, bridge) = (
+            col(batch, "tunnel")?.as_boolean(),
+            col(batch, "bridge")?.as_boolean(),
+        );
         for row in 0..batch.num_rows() {
             let (start, end) = (
                 (start_x.value(row), start_y.value(row)),
@@ -559,9 +546,8 @@ pub fn convert(
         .map(|place| (place, Junction::TrafficLights))
         .collect();
     for batch in &table.batches {
-        let c = Columns { batch };
-        let i32s = |name| c.get(name).map(|a| a.as_primitive::<Int32Type>());
-        let junction = c.get("junction")?.as_primitive::<UInt8Type>();
+        let i32s = |name| col(batch, name).map(|a| a.as_primitive::<Int32Type>());
+        let junction = col(batch, "junction")?.as_primitive::<UInt8Type>();
         let ends = [
             (i32s("start_gx")?, i32s("start_gy")?),
             (i32s("end_gx")?, i32s("end_gy")?),
@@ -601,9 +587,8 @@ pub fn convert(
     for batch in &table.batches {
         let batch_first_row = first_row;
         first_row += batch.num_rows();
-        let c = Columns { batch };
-        let i32s = |name| c.get(name).map(|a| a.as_primitive::<Int32Type>());
-        let u8s = |name| c.get(name).map(|a| a.as_primitive::<UInt8Type>());
+        let i32s = |name| col(batch, name).map(|a| a.as_primitive::<Int32Type>());
+        let u8s = |name| col(batch, name).map(|a| a.as_primitive::<UInt8Type>());
         let (start_x, start_y, end_x, end_y) = (
             i32s("start_gx")?,
             i32s("start_gy")?,
@@ -624,12 +609,15 @@ pub fn convert(
             u8s("built_up")?,
         );
         let access = u8s("access")?;
-        let (tunnel, bridge) = (c.get("tunnel")?.as_boolean(), c.get("bridge")?.as_boolean());
-        let (names, refs) = (
-            c.get("name")?.as_string::<i32>(),
-            c.get("ref")?.as_string::<i32>(),
+        let (tunnel, bridge) = (
+            col(batch, "tunnel")?.as_boolean(),
+            col(batch, "bridge")?.as_boolean(),
         );
-        let osm_id = c.get("osm_id")?.as_primitive::<Int64Type>();
+        let (names, refs) = (
+            col(batch, "name")?.as_string::<i32>(),
+            col(batch, "ref")?.as_string::<i32>(),
+        );
+        let osm_id = col(batch, "osm_id")?.as_primitive::<Int64Type>();
         let within: Vec<bool> = (0..batch.num_rows())
             .map(|row| {
                 reach.is_none_or(|reach| {
@@ -640,7 +628,7 @@ pub fn convert(
                 })
             })
             .collect();
-        let country = c.get("country_iso")?.as_primitive::<UInt16Type>();
+        let country = col(batch, "country_iso")?.as_primitive::<UInt16Type>();
         for row in 0..batch.num_rows() {
             if !within[row] {
                 continue;
@@ -1322,7 +1310,7 @@ mod tests {
                 ("road_traffic_contract".into(), "1".into()),
             ]),
         ));
-        let batch = RecordBatch::try_new(
+        let batch = arrow_array::RecordBatch::try_new(
             schema.clone(),
             columns.into_iter().map(|(_, a)| a).collect(),
         )

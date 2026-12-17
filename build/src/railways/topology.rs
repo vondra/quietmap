@@ -2,9 +2,7 @@
 
 use crate::osm::geometry::{cumulative_flat_metres, interpolate_longitude_short_arc};
 use arrow_array::{Array, Float64Array, Int16Array, Int32Array, Int64Array, ListArray};
-use arrow_ipc::reader::FileReader;
 use std::collections::HashMap;
-use std::fs::File;
 use std::path::Path;
 
 pub const PIECES_FILE: &str = "railways.pieces.arrow";
@@ -57,12 +55,10 @@ impl Piece {
 /// is left out: it can hold no interval, and evidence naming it fails in `split_parent`.
 pub fn load_square_pieces(square_dir: &Path) -> Result<HashMap<(i64, i16), Piece>, String> {
     let path = square_dir.join(PIECES_FILE);
-    if !path.is_file() {
+    let Some(reader) = crate::arrow_io::open_reader(&path, None)? else {
         return Ok(HashMap::new());
-    }
+    };
     let failure = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-    let reader = FileReader::try_new(File::open(&path).map_err(|e| failure(&e))?, None)
-        .map_err(|e| failure(&e))?;
     if reader
         .schema()
         .metadata()
@@ -75,21 +71,13 @@ pub fn load_square_pieces(square_dir: &Path) -> Result<HashMap<(i64, i16), Piece
     let mut pieces = HashMap::new();
     for batch in reader {
         let batch = batch.map_err(|e| failure(&e))?;
-        macro_rules! column {
-            ($name:literal, $kind:ty) => {
-                batch
-                    .column_by_name($name)
-                    .and_then(|column| column.as_any().downcast_ref::<$kind>())
-                    .ok_or_else(|| failure(&concat!("missing ", $name)))?
-            };
-        }
-        let way_id = column!("way_id", Int64Array);
-        let segment_idx = column!("segment_idx", Int16Array);
-        let first_vertex_m = column!("first_vertex_m", Float64Array);
-        let from_m = column!("from_m", Float64Array);
-        let to_m = column!("to_m", Float64Array);
-        let chain_lat = column!("chain_lat_e7", ListArray);
-        let chain_lon = column!("chain_lon_e7", ListArray);
+        let way_id: &Int64Array = crate::arrow_io::column(&batch, "way_id")?;
+        let segment_idx: &Int16Array = crate::arrow_io::column(&batch, "segment_idx")?;
+        let first_vertex_m: &Float64Array = crate::arrow_io::column(&batch, "first_vertex_m")?;
+        let from_m: &Float64Array = crate::arrow_io::column(&batch, "from_m")?;
+        let to_m: &Float64Array = crate::arrow_io::column(&batch, "to_m")?;
+        let chain_lat: &ListArray = crate::arrow_io::column(&batch, "chain_lat_e7")?;
+        let chain_lon: &ListArray = crate::arrow_io::column(&batch, "chain_lon_e7")?;
         for row in 0..batch.num_rows() {
             if first_vertex_m.is_null(row) {
                 continue;

@@ -264,7 +264,7 @@ pub fn write(path: &Path, rows: &[Observation], inputs: &YearInputs) -> Result<(
 }
 
 pub fn read(path: &Path, inputs: &YearInputs) -> Result<Vec<Observation>> {
-    let reader = arrow_ipc::reader::FileReader::try_new(File::open(path)?, None)?;
+    let reader = crate::arrow_io::open_required(path, None).map_err(anyhow::Error::msg)?;
     ensure!(
         reader.schema().as_ref() == &schema(inputs)?,
         "observation schema or manifest differs"

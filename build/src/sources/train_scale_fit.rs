@@ -1,7 +1,8 @@
 //! Fit each country's factors on guessed train counts so its mapped heavy rail runs the national train-km.
 use super::national_train_km::{NationalTrainKm, from_eurostat};
-use super::rail_traffic::{Trains, column, run_trains};
+use super::rail_traffic::{Trains, run_trains};
 use super::tent::{FreightNetwork, Tier};
+use crate::arrow_io::column_ref as column;
 use crate::dev4::{Dev4, Square, Table, z30_corner_mercator_m};
 use crate::railways::freight_eligibility::table_freight_eligibility;
 use crate::source_tables::TrainScales;

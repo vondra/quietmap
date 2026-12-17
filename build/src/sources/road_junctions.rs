@@ -161,16 +161,17 @@ fn cell(xy: [f64; 2]) -> (i64, i64) {
 
 /// The traffic signals on the square's roads (latitude, longitude).
 pub fn traffic_signals(dev4: &Dev4, square: Square) -> Result<Vec<(f64, f64)>, String> {
-    let Some(table) = dev4.table(square, "transport_nodes.arrow")? else {
+    let Some(table) = dev4.table_columns(
+        square,
+        "transport_nodes.arrow",
+        &["gx", "gy", "family", "osm_tags"],
+    )?
+    else {
         return Ok(Vec::new());
     };
     let mut signals = Vec::new();
     for batch in &table.batches {
-        let column = |name: &str| {
-            batch
-                .column_by_name(name)
-                .ok_or_else(|| format!("transport_nodes.arrow: no column {name}"))
-        };
+        let column = |name: &str| crate::arrow_io::column_ref(batch, name);
         let (gx, gy) = (
             column("gx")?.as_primitive::<Int32Type>(),
             column("gy")?.as_primitive::<Int32Type>(),

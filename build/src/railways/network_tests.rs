@@ -1,7 +1,7 @@
 //! Regression tests for `Network::read` schema requirements across selected and off-selection squares.
 use super::*;
 use crate::railways::model::RailModel;
-use arrow_array::{Float32Array, Int16Array, Int32Array, Int64Array, UInt8Array};
+use arrow_array::{Float32Array, Int16Array, Int32Array, Int64Array, RecordBatch, UInt8Array};
 use arrow_ipc::writer::FileWriter;
 use arrow_schema::{DataType, Field, Schema};
 use std::collections::{HashMap, HashSet};

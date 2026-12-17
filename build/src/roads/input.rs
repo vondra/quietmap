@@ -67,13 +67,13 @@ impl Road {
 }
 
 pub fn column<'a, T: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T> {
-    let value = crate::dev4::column::<T>(batch, name).map_err(anyhow::Error::msg)?;
+    let value = crate::arrow_io::column::<T>(batch, name).map_err(anyhow::Error::msg)?;
     ensure!(value.null_count() == 0, "null road column {name}");
     Ok(value)
 }
 
 pub fn load(path: &Path) -> Result<Vec<RecordBatch>> {
-    let reader = arrow_ipc::reader::FileReader::try_new(std::fs::File::open(path)?, None)?;
+    let reader = crate::arrow_io::open_required(path, None).map_err(anyhow::Error::msg)?;
     let schema = reader.schema();
     ensure!(
         schema.metadata().get("grid").map(String::as_str) == Some("z30")

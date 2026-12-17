@@ -86,11 +86,8 @@ fn mapped_square(
     let surroundings = Surroundings::load(traffic, square).map_err(|e| anyhow!(e))?;
     let iso = u16::from_le_bytes(country);
     for batch in &table.batches {
-        let column = |name: &str| {
-            batch
-                .column_by_name(name)
-                .ok_or_else(|| anyhow!("roads.arrow has no {name}"))
-        };
+        let column =
+            |name: &str| crate::arrow_io::column_ref(batch, name).map_err(anyhow::Error::msg);
         let u8s = |name| column(name).map(|a| a.as_primitive::<UInt8Type>());
         let (class, built_up, oneway, lanes) = (
             u8s("road_class")?,

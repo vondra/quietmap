@@ -24,10 +24,8 @@ pub(super) fn build_horn_batch(
         .collect();
     let matched_idx = UInt32Array::from(matched);
     let take_col = |name: &str| -> Result<ArrayRef, String> {
-        let column = base
-            .column_by_name(name)
-            .ok_or_else(|| format!("finalized railways Arrow lacks {name}"))?;
-        take(column.as_ref(), &matched_idx, None).map_err(|err| err.to_string())
+        let column = crate::arrow_io::column_ref(base, name)?;
+        take(column, &matched_idx, None).map_err(|err| err.to_string())
     };
     // Piece geometry: interpolate along the approach, snapping every end
     // (shared boundaries snap identically: the snap is deterministic).

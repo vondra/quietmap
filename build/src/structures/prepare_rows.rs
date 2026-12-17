@@ -1,11 +1,12 @@
 //! OSM building rows and the consumed structures Arrow schema, without the retired runtime index.
 
+use crate::arrow_io;
 use anyhow::{Result, ensure};
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BooleanArray, Float32Array, Int16Array, Int32Array, Int64Array,
     RecordBatch, StringArray, UInt8Array, UInt16Array, UInt32Array,
 };
-use arrow_ipc::{reader::FileReader, writer::FileWriter};
+use arrow_ipc::writer::FileWriter;
 use arrow_schema::{DataType, Field, Schema};
 use std::{fs::File, path::Path, sync::Arc};
 
@@ -37,15 +38,14 @@ pub struct OsmBuilding {
     pub ground_activity: bool,
 }
 
-pub fn column<'a, T: 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T> {
-    crate::dev4::column(batch, name).map_err(anyhow::Error::msg)
+fn column<'a, T: 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T> {
+    arrow_io::column(batch, name).map_err(anyhow::Error::msg)
 }
 
 pub fn read_osm(path: &Path) -> Result<Vec<OsmBuilding>> {
-    if !path.exists() {
+    let Some(reader) = arrow_io::open_reader(path, None).map_err(anyhow::Error::msg)? else {
         return Ok(vec![]);
-    }
-    let reader = FileReader::try_new(File::open(path)?, None)?;
+    };
     ensure!(
         reader.schema().metadata().get("grid").map(String::as_str) == Some("z30")
             && reader
@@ -189,10 +189,9 @@ pub struct OsmWall {
 }
 
 pub fn read_walls(path: &Path) -> Result<Vec<OsmWall>> {
-    if !path.exists() {
+    let Some(reader) = arrow_io::open_reader(path, None).map_err(anyhow::Error::msg)? else {
         return Ok(vec![]);
-    }
-    let reader = FileReader::try_new(File::open(path)?, None)?;
+    };
     ensure!(
         reader.schema().metadata().get("grid").map(String::as_str) == Some("z30")
             && reader

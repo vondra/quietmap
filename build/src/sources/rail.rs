@@ -2,9 +2,10 @@
 //! per-category emission of each period's trains, and the display record of the line.
 
 use super::decks::Decks;
-use super::rail_traffic::{column, run_trains};
+use super::rail_traffic::run_trains;
 use super::tent::{FreightNetwork, Tier};
 use super::{Converted, fields, group_key, split_at_tile_edges};
+use crate::arrow_io::column_ref as column;
 use crate::dev4::{Dev4, Square, Table, require_stamp, z30_corner_mercator_m, z30_to_global};
 use crate::railways::freight_eligibility::{table_freight_eligibility, utf8_value};
 use crate::source_tables::SourceTables;

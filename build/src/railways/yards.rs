@@ -200,26 +200,18 @@ fn corridor_at(batch: &RecordBatch, row: usize) -> String {
 /// an unreadable file is.
 fn load_yard_rings(dir: &Path) -> Result<Vec<GridRing>, String> {
     let path = dir.join("industrial.arrow");
-    let bytes = match std::fs::read(&path) {
-        Ok(bytes) => bytes,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(format!("reads {}: {err}", path.display())),
+    let Some(reader) = crate::arrow_io::open_reader(&path, None)? else {
+        return Ok(Vec::new());
     };
-    let cursor = std::io::Cursor::new(bytes);
-    let reader = arrow_ipc::reader::FileReader::try_new(cursor, None)
-        .map_err(|err| format!("opens {}: {err}", path.display()))?;
     let mut rings = Vec::new();
     for batch in reader {
         let batch = batch.map_err(|err| format!("reads {}: {err}", path.display()))?;
-        let Some(source_type) = batch
-            .column_by_name("source_type")
-            .and_then(|col| col.as_any().downcast_ref::<arrow_array::UInt8Array>())
+        let Ok(source_type) =
+            crate::arrow_io::column::<arrow_array::UInt8Array>(&batch, "source_type")
         else {
             continue;
         };
-        let geom = batch
-            .column_by_name("geom")
-            .and_then(|col| col.as_any().downcast_ref::<BinaryArray>());
+        let geom = crate::arrow_io::column::<BinaryArray>(&batch, "geom").ok();
         for row in 0..batch.num_rows() {
             if source_type.value(row) != YARD_SOURCE_TYPE {
                 continue;

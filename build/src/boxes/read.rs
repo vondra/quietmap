@@ -2,10 +2,11 @@
 //! boxes need, one struct per airborne or cruise segment of an aircraft (ground segments go to
 //! ground operations; a surface vehicle's track is never a flight, however high its heights read).
 
+use crate::arrow_io::column_ref as column;
 use crate::stage1::DayFile;
+use arrow_array::RecordBatch;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Float32Type, UInt8Type, UInt64Type};
-use arrow_array::{Array, RecordBatch};
 use rayon::prelude::*;
 use std::path::Path;
 
@@ -91,13 +92,6 @@ pub fn accelerations(
             (acceleration.abs() <= ACCELERATION_MAX_MS2).then_some(acceleration)
         })
         .collect()
-}
-
-fn column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a dyn Array, String> {
-    batch
-        .column_by_name(name)
-        .map(|column| column.as_ref())
-        .ok_or_else(|| format!("segments: no column {name}"))
 }
 
 fn padded<const N: usize>(bytes: &[u8]) -> [u8; N] {

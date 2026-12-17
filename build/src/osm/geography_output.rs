@@ -6,7 +6,7 @@ use super::{
 };
 use anyhow::{Result, anyhow, ensure};
 use arrow_array::{Array, Int32Array, RecordBatch, UInt16Array};
-use arrow_ipc::{reader::FileReader, writer::FileWriter};
+use arrow_ipc::writer::FileWriter;
 use arrow_schema::{DataType, Field, Schema};
 use std::{collections::BTreeMap, fs::File, path::Path, sync::Arc};
 
@@ -16,10 +16,11 @@ pub fn bake(regions: &Regions, squares: &[crate::dev4::Square], root: &Path) -> 
         std::fs::create_dir_all(&directory)?;
         for family in ["roads", "railways", "industrial", "barriers"] {
             let path = directory.join(format!("{family}.arrow"));
-            if !path.exists() {
+            let Some(reader) =
+                crate::arrow_io::open_reader(&path, None).map_err(anyhow::Error::msg)?
+            else {
                 continue;
-            }
-            let reader = FileReader::try_new(File::open(&path)?, None)?;
+            };
             let temporary = path.with_extension("arrow.tmp");
             let mut writer = None;
             for batch in reader {
@@ -57,10 +58,8 @@ pub fn bake(regions: &Regions, squares: &[crate::dev4::Square], root: &Path) -> 
 fn coordinates(batch: &RecordBatch, prefix: &str, row: usize) -> Result<(f64, f64)> {
     let coordinate = |axis| -> Result<i32> {
         let name = format!("{prefix}_{axis}");
-        let values = batch
-            .column_by_name(&name)
-            .and_then(|column| column.as_any().downcast_ref::<Int32Array>())
-            .ok_or_else(|| anyhow!("invalid {name}"))?;
+        let values =
+            crate::arrow_io::column::<Int32Array>(batch, &name).map_err(anyhow::Error::msg)?;
         ensure!(!values.is_null(row), "null {name}");
         Ok(values.value(row))
     };

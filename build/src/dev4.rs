@@ -1,25 +1,17 @@
 //! Prepared spatial inputs retain the r260924 z9 interchange layout:
 //! square paths, Arrow tables, the z30 grid and the one-arc-second raster windows.
 
-use arrow_array::types::ArrowPrimitiveType;
-use arrow_array::{Array, Float32Array, PrimitiveArray, RecordBatch, StringArray};
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tiles::geo::{GlobalSteps, MAX_LATITUDE_DEG, WGS84_A_M};
 use tiles::terrain::{NODES_PER_DEGREE, Window};
 
+pub use crate::arrow_io::{Table, cell, column, positive, require_stamp, text};
 pub use tiles::square::{SQUARES_PER_AXIS, Square};
 
 /// The dev4 prepared tree (`z9/<x>/<y>/*.arrow`) and its raster tree (`z9/<x>/<y>/*.u8|u16le`).
 pub struct Dev4 {
     pub prepared: PathBuf,
     pub rasters: PathBuf,
-}
-
-/// An Arrow IPC file read whole: its schema metadata and record batches.
-pub struct Table {
-    pub metadata: HashMap<String, String>,
-    pub batches: Vec<RecordBatch>,
 }
 
 impl Dev4 {
@@ -41,7 +33,17 @@ impl Dev4 {
 
     /// A prepared Arrow table, or `None` when the square has no such file.
     pub fn table(&self, square: Square, name: &str) -> Result<Option<Table>, String> {
-        read_table(&self.prepared_file(square, name))
+        crate::arrow_io::read_table(&self.prepared_file(square, name), None)
+    }
+
+    /// A prepared Arrow table projecting only `columns`, or `None` when the square has no such file.
+    pub fn table_columns(
+        &self,
+        square: Square,
+        name: &str,
+        columns: &[&str],
+    ) -> Result<Option<Table>, String> {
+        crate::arrow_io::read_table(&self.prepared_file(square, name), Some(columns))
     }
 
     /// The square's country (ISO 3166 alpha-2, little-endian) from dev4's 13-byte
@@ -59,55 +61,7 @@ impl Dev4 {
 }
 
 pub fn read_table(path: &Path) -> Result<Option<Table>, String> {
-    let file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("{}: {error}", path.display())),
-    };
-    let reader = arrow_ipc::reader::FileReader::try_new(std::io::BufReader::new(file), None)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    let metadata = reader.schema().metadata().clone().into();
-    let batches = reader
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(Some(Table { metadata, batches }))
-}
-
-/// Require a schema stamp, so a converter never reads a table of another contract.
-pub fn require_stamp(table: &Table, key: &str, value: &str) -> Result<(), String> {
-    match table.metadata.get(key) {
-        Some(found) if found == value => Ok(()),
-        found => Err(format!("stamp {key}: expected {value:?}, found {found:?}")),
-    }
-}
-
-/// A typed column of a batch.
-pub fn column<'a, T: 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T, String> {
-    batch
-        .column_by_name(name)
-        .and_then(|column| column.as_any().downcast_ref::<T>())
-        .ok_or_else(|| format!("column {name} missing or of another type"))
-}
-
-/// A nullable text cell; null reads as empty.
-pub fn text(values: &StringArray, row: usize) -> &str {
-    if values.is_valid(row) {
-        values.value(row)
-    } else {
-        ""
-    }
-}
-
-/// A nullable cell of a primitive column.
-pub fn cell<T: ArrowPrimitiveType>(values: &PrimitiveArray<T>, row: usize) -> Option<T::Native> {
-    values.is_valid(row).then(|| values.value(row))
-}
-
-/// A nullable float cell when it is positive.
-pub fn positive(values: &Float32Array, row: usize) -> Option<f64> {
-    cell(values, row)
-        .filter(|value| *value > 0.0)
-        .map(f64::from)
+    crate::arrow_io::read_table(path, None)
 }
 
 /// The nearest global int16 step to the centre of a dev4 z30 cell. dev4's z30 grid counts

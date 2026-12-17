@@ -331,11 +331,7 @@ fn read_roads(dev4: &Dev4, square: Square) -> Result<Option<Vec<RoadRow>>, Strin
     require_stamp(&table, "grid", "z30")?;
     let mut rows = Vec::new();
     for batch in &table.batches {
-        let get = |name: &str| {
-            batch
-                .column_by_name(name)
-                .ok_or_else(|| format!("roads.arrow: no column {name}"))
-        };
+        let get = |name: &str| crate::arrow_io::column_ref(batch, name);
         let i32s = |name| get(name).map(|c| c.as_primitive::<Int32Type>());
         let u8s = |name| get(name).map(|c| c.as_primitive::<UInt8Type>());
         let (sx, sy, ex, ey) = (

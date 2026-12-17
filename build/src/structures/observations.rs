@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use arrow_array::{
     Array, ArrayRef, BinaryArray, BooleanArray, Float64Array, RecordBatch, UInt8Array,
 };
-use arrow_ipc::{reader::FileReader, writer::FileWriter};
+use arrow_ipc::writer::FileWriter;
 use arrow_schema::{DataType, Field, Schema};
 use geos::Geometry;
 use std::{fs::File, path::Path, sync::Arc};
@@ -96,7 +96,7 @@ pub fn write(path: &Path, rows: &[Observation], year: &str) -> Result<()> {
 }
 
 pub fn read(path: &Path, year: &str) -> Result<Vec<Observation>> {
-    let reader = FileReader::try_new(File::open(path)?, None)?;
+    let reader = crate::arrow_io::open_required(path, None).map_err(anyhow::Error::msg)?;
     ensure!(
         *reader.schema() == schema(year),
         "{}: wrong structure observation schema or year",

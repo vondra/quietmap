@@ -1,15 +1,16 @@
 //! Preserve measured and missing-day trains separately through run medians, country scaling and period allocation.
 use super::runs::{RunRow, length_weighted_median, run_groups};
 use super::tent::Tier;
+use crate::arrow_io::column_ref as column;
 use crate::dev4::{Table, z30_corner_mercator_m};
 use crate::railways::encode::{
     MATCHING_GLOBAL_SECTION, MATCHING_PASSENGER_ROUTE, MATCHING_SHARED_BY_TRACKS,
 };
 use crate::railways::merge::STATUS_ESTIMATED;
 use crate::source_tables::{SourceTables, TrainScales};
+use arrow_array::RecordBatch;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Float64Type, Int32Type, UInt8Type, UInt16Type};
-use arrow_array::{Array, RecordBatch};
 use physics::bands::PERIODS;
 use physics::emission::rail::{FreightRegion, RailType};
 use tiles::sources::GUESSED_TRAIN_SOURCES;
@@ -42,13 +43,6 @@ pub(super) fn train_scales(
         },
         if guessed(sources[1]) { passenger } else { 1.0 },
     ]
-}
-
-pub(super) fn column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a dyn Array, String> {
-    batch
-        .column_by_name(name)
-        .map(|c| c.as_ref())
-        .ok_or_else(|| format!("railways.arrow: no column {name}"))
 }
 
 /// One row's trains as dev4 stamped them: passenger and freight per period, the status and source

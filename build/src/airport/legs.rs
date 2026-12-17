@@ -4,10 +4,11 @@
 
 use super::low_ends::{Airborne, FlightTrack, LowEnd};
 use crate::aircraft::{IS_DEPARTURE, SECONDARY_ONLY};
+use crate::arrow_io::column_ref as column;
 use crate::stage1::DayFile;
+use arrow_array::RecordBatch;
 use arrow_array::cast::AsArray;
 use arrow_array::types::{Float32Type, UInt8Type, UInt64Type};
-use arrow_array::{Array, RecordBatch};
 use physics::doc29::profiles_generated::noise_class_of;
 use physics::emission::airport::GroundVehicle;
 use rayon::prelude::*;
@@ -71,13 +72,6 @@ pub struct DayLegs {
     pub legs: Vec<GroundLeg>,
     pub low_ends: Vec<LowEnd>,
     pub lift_offs: HashSet<(u64, u16)>,
-}
-
-fn column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a dyn Array, String> {
-    batch
-        .column_by_name(name)
-        .map(|column| column.as_ref())
-        .ok_or_else(|| format!("segments: no column {name}"))
 }
 
 /// The ground legs of the day file at `path` whose ends (latitude, longitude) `keep` accepts, and

@@ -125,15 +125,18 @@ fn read_rows(
     bridges: &mut Vec<RowEnds>,
     approaches: &mut HashSet<Place>,
 ) -> Result<(), String> {
-    let Some(table) = dev4.table(square, name)? else {
+    let Some(table) = dev4.table_columns(
+        square,
+        name,
+        &[
+            "start_gx", "start_gy", "end_gx", "end_gy", "bridge", "tunnel",
+        ],
+    )?
+    else {
         return Ok(());
     };
     for batch in &table.batches {
-        let column = |column: &str| {
-            batch
-                .column_by_name(column)
-                .ok_or_else(|| format!("{name}: no column {column}"))
-        };
+        let column = |name: &str| crate::arrow_io::column_ref(batch, name);
         let ends = [
             column("start_gx")?.as_primitive::<Int32Type>(),
             column("start_gy")?.as_primitive::<Int32Type>(),

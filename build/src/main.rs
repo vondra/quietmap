@@ -10,6 +10,7 @@ mod structure_inputs;
 
 mod aircraft;
 mod airport;
+mod arrow_io;
 mod barriers;
 mod boxes;
 mod cli;

@@ -181,12 +181,7 @@ pub(crate) fn table_freight_eligibility(
     })
 }
 
-fn downcast<'a, T: Array + 'static>(batch: &'a RecordBatch, name: &str) -> Result<&'a T, String> {
-    batch
-        .column_by_name(name)
-        .and_then(|column| column.as_any().downcast_ref::<T>())
-        .ok_or_else(|| format!("railways.arrow: no column {name}"))
-}
+use crate::arrow_io::column as downcast;
 
 #[cfg(test)]
 mod tests {

@@ -56,21 +56,10 @@ fn sibling(directory: &Path, kind: &str) -> Result<std::path::PathBuf, String> {
 }
 
 /// The map's `route=train` relations, refused unless written under the contract read here.
-fn train_route_relations(directory: &Path) -> Result<FileReader<File>, String> {
-    let reader = FileReader::try_new(
-        File::open(sibling(directory, "train-routes")?).map_err(|error| error.to_string())?,
-        None,
-    )
-    .map_err(|error| error.to_string())?;
-    if reader
-        .schema()
-        .metadata()
-        .get("train_routes_contract")
-        .map(String::as_str)
-        != Some("1")
-    {
-        return Err("unsupported train route contract".into());
-    }
+fn train_route_relations(directory: &Path) -> Result<FileReader<BufReader<File>>, String> {
+    let reader = crate::arrow_io::open_required(&sibling(directory, "train-routes")?, None)?;
+    crate::arrow_io::require_schema_stamp(&reader.schema(), "train_routes_contract", "1")
+        .map_err(|_| "unsupported train route contract".to_string())?;
     Ok(reader)
 }
 

@@ -5,9 +5,9 @@ use arrow_array::{
     Array, ArrayRef, BinaryArray, Float32Array, Float64Array, Int64Array, RecordBatch, StringArray,
     UInt8Array, UInt16Array,
 };
-use arrow_ipc::{reader::FileReader, writer::FileWriter};
+use arrow_ipc::writer::FileWriter;
 use arrow_schema::{DataType, Field, Schema};
-use std::{collections::HashMap, fs::File, io::BufReader, path::Path, sync::Arc};
+use std::{collections::HashMap, fs::File, path::Path, sync::Arc};
 
 pub const INDUSTRY: u8 = 0;
 pub const LEISURE: u8 = 1;
@@ -129,15 +129,12 @@ pub fn write(path: &Path, rows: &[Facility], year: &str, input_hash: &str) -> Re
 /// Whether `path` holds a row of `source_type`, reading that column alone: the world's squares
 /// are scanned for the few that do.
 pub fn holds_source_type(path: &Path, source_type: u8) -> Result<bool> {
-    let file = BufReader::new(File::open(path).with_context(|| path.display().to_string())?);
-    let column = FileReader::try_new(file, None)?
-        .schema()
-        .index_of("source_type")?;
-    let file = BufReader::new(File::open(path)?);
-    for batch in FileReader::try_new(file, Some(vec![column]))? {
+    for batch in
+        crate::arrow_io::open_required(path, Some(&["source_type"])).map_err(anyhow::Error::msg)?
+    {
         let batch = batch?;
-        let types =
-            crate::dev4::column::<UInt8Array>(&batch, "source_type").map_err(anyhow::Error::msg)?;
+        let types = crate::arrow_io::column::<UInt8Array>(&batch, "source_type")
+            .map_err(anyhow::Error::msg)?;
         if types.iter().flatten().any(|found| found == source_type) {
             return Ok(true);
         }
@@ -152,10 +149,7 @@ pub fn read(
     input_hash: &str,
     (role, source_type): (Option<u8>, Option<u8>),
 ) -> Result<Vec<Facility>> {
-    let reader = FileReader::try_new(
-        BufReader::new(File::open(path).with_context(|| path.display().to_string())?),
-        None,
-    )?;
+    let reader = crate::arrow_io::open_required(path, None).map_err(anyhow::Error::msg)?;
     for (key, value) in [
         ("facility_contract", "1"),
         ("crs", "EPSG:4326"),

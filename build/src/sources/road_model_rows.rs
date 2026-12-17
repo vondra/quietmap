@@ -1,6 +1,7 @@
 //! The counted rows of a prepared tree, each with the trip ends its buildings make around it.
 
 use super::road_traffic::{BuildingTraffic, major_group, thai_rural_road_ref};
+use crate::arrow_io;
 use crate::dev4::{Dev4, Square, require_stamp};
 use crate::roads::observation_sample::SamplingDesign;
 use crate::year::{Kind, YearInputs};
@@ -57,10 +58,7 @@ fn column<'a>(
     batch: &'a arrow_array::RecordBatch,
     name: &str,
 ) -> Result<&'a dyn arrow_array::Array> {
-    batch
-        .column_by_name(name)
-        .map(|c| c.as_ref())
-        .ok_or_else(|| anyhow!("roads.arrow has no {name}"))
+    arrow_io::column_ref(batch, name).map_err(anyhow::Error::msg)
 }
 
 /// A main class's mapped length in a country, on or off a rural road network.
