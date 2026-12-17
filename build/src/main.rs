@@ -16,7 +16,6 @@ mod codes;
 mod commands;
 mod commands_aircraft;
 mod commands_aircraft_check;
-mod commands_airspace;
 mod dev4;
 mod facilities;
 mod geodesy;
