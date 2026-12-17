@@ -200,12 +200,7 @@ fn parse(recipe: &Recipe, inputs: &YearInputs, reader: impl Read) -> Result<Vec<
                 })
                 .map(|j| points[j].row.total.unwrap())
                 .collect::<Vec<_>>();
-            neighbors.sort_by(f64::total_cmp);
-            let median = if neighbors.is_empty() {
-                0.0
-            } else {
-                (neighbors[(neighbors.len() - 1) / 2] + neighbors[neighbors.len() / 2]) / 2.0
-            };
+            let median = crate::median(&mut neighbors).unwrap_or(0.0);
             ramps[i] =
                 point.named_slip || point.row.total.unwrap() < recipe.slip_total_ratio * median;
         }

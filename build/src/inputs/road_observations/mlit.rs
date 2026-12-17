@@ -45,13 +45,12 @@ fn digits(value: &str) -> String {
         .collect()
 }
 fn median(values: impl Iterator<Item = f64>) -> f64 {
-    let mut values = values.collect::<Vec<_>>();
-    values.sort_by(f64::total_cmp);
-    let n = values.len();
-    if n % 2 == 1 {
-        values[n / 2]
+    let mut values: Vec<f64> = values.collect();
+    let value = crate::median(&mut values).expect("non-empty MLIT sample");
+    if values.len().is_multiple_of(2) {
+        value.round()
     } else {
-        ((values[n / 2 - 1] + values[n / 2]) / 2.0).round()
+        value
     }
 }
 

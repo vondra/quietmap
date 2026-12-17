@@ -39,10 +39,7 @@ pub const PIECES_PER_BOX: usize = 2;
 
 /// The days of the window: baseline days carry the primary provider; increment days add the
 /// flights only the secondary provider saw.
-pub struct Window {
-    pub baseline_days: Vec<String>,
-    pub increment_days: Vec<String>,
-}
+pub use crate::year::SamplingWindow as Window;
 
 /// One kept piece of a box: what the popup needs to compute it exactly and name its flight
 /// (about 100 B; a box keeps a few for the whole year).
@@ -441,11 +438,16 @@ pub fn build_square(
     );
     // A day's segments with their weights, each flight's segments together in their order.
     let read_day = |(day, roles): &(String, shuffle::DayRoles)| {
+        let (primary, secondary) = roles.weights(counts);
         shuffle::square_day(shuffled, square, day).map(|segments| {
             let mut weighted: Vec<(FlightSegment, f64)> = segments
                 .into_iter()
                 .map(|segment| {
-                    let weight = roles.weight(&segment, counts);
+                    let weight = if segment.flags & read::FLAG_SECONDARY_ONLY != 0 {
+                        secondary
+                    } else {
+                        primary
+                    };
                     (segment, weight)
                 })
                 .collect();

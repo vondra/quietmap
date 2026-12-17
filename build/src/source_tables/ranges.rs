@@ -135,7 +135,7 @@ impl RangeRecord {
 
 /// The middle of positive `values`, between two middle ones their geometric mean (counts and
 /// areas compare as levels do); `None` of none.
-fn median(mut values: Vec<f64>) -> Option<f64> {
+fn geometric_median(mut values: Vec<f64>) -> Option<f64> {
     values.sort_by(f64::total_cmp);
     match values.len() {
         0 => None,
@@ -203,8 +203,8 @@ impl Ranges {
                 .sum()
         });
         let (Some(typical_shots_per_year), Some(typical_area_m2)) = (
-            median(counted().map(|(_, shots)| shots).collect()),
-            median(areas.collect()),
+            geometric_median(counted().map(|(_, shots)| shots).collect()),
+            geometric_median(areas.collect()),
         ) else {
             return Err(
                 "military-ranges: no small-arms record tells its shots a year and its outline"

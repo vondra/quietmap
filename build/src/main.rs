@@ -54,6 +54,20 @@ mod year_models;
 #[cfg(test)]
 pub(crate) use cli::parse_squares;
 
+/// Arithmetic median of `values` sorted in place; `None` when empty.
+pub(crate) fn median(values: &mut [f64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(f64::total_cmp);
+    let mid = values.len() / 2;
+    Some(if values.len().is_multiple_of(2) {
+        0.5 * (values[mid - 1] + values[mid])
+    } else {
+        values[mid]
+    })
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     if let Err(error) = commands::run(&arguments) {

@@ -123,39 +123,7 @@ fn square_day_path(out: &Path, square: Square, day: &str) -> PathBuf {
         .join(format!("{day}.seg"))
 }
 
-/// The roles of a day: its primary flights count (a baseline day), its flights only the
-/// secondary provider saw count (an increment day).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DayRoles {
-    pub baseline: bool,
-    pub increment: bool,
-}
-
-impl DayRoles {
-    fn counts(self, segment: &FlightSegment) -> bool {
-        if segment.flags & FLAG_SECONDARY_ONLY != 0 {
-            self.increment
-        } else {
-            self.baseline
-        }
-    }
-
-    /// A segment's weight on such a day: one average day of the window's `baseline` and
-    /// `increment` days (the P/B + S/I estimator).
-    pub fn weight(self, segment: &FlightSegment, (baseline, increment): (usize, usize)) -> f64 {
-        if segment.flags & FLAG_SECONDARY_ONLY != 0 {
-            if self.increment {
-                1.0 / increment as f64
-            } else {
-                0.0
-            }
-        } else if self.baseline {
-            1.0 / baseline as f64
-        } else {
-            0.0
-        }
-    }
-}
+pub use crate::year::DayRoles;
 
 /// Writes the segments of every day of `window` under `segments_dir` that counts into the day
 /// files of the `scope` squares under `out`. Days already done are skipped, and so are days whose
@@ -166,13 +134,7 @@ pub fn shuffle(
     scope: &HashSet<Square>,
     out: &Path,
 ) -> Result<usize, String> {
-    let mut days: Vec<&String> = window
-        .baseline_days
-        .iter()
-        .chain(&window.increment_days)
-        .collect();
-    days.sort();
-    days.dedup();
+    let days = window.days();
     let mut squares: Vec<Square> = scope.iter().copied().collect();
     squares.sort();
     // A shuffle holds one scope: its day markers say nothing of squares added later.
@@ -210,7 +172,7 @@ pub fn shuffle(
         !squares_of(&segment, scope).is_empty()
     };
     let mut left = 0;
-    for day in days {
+    for (day, roles) in &days {
         if day_marker(out, day).exists() {
             continue;
         }
@@ -219,17 +181,16 @@ pub fn shuffle(
             left += 1;
             continue;
         }
-        let roles = DayRoles {
-            baseline: window.baseline_days.contains(day),
-            increment: window.increment_days.contains(day),
-        };
+        let roles = *roles;
         let segments = read_segments(&path, &in_scope)?;
         // (square, segment) for every square a counting segment meets, then each square's
         // records in segment order.
         let mut routed: Vec<(usize, usize)> = segments
             .par_iter()
             .enumerate()
-            .filter(|(_, segment)| roles.counts(segment))
+            .filter(|(_, segment)| {
+                roles.counts_secondary_only(segment.flags & FLAG_SECONDARY_ONLY != 0)
+            })
             .flat_map_iter(|(index, segment)| {
                 let index_of = &index_of;
                 squares_of(segment, scope)
@@ -331,20 +292,7 @@ pub fn holds(out: &Path, squares: &[Square]) -> Result<(), String> {
 /// flights.
 pub fn window_days(out: &Path, window: &Window) -> Result<Vec<(String, DayRoles)>, String> {
     let done = shuffled_days(out)?;
-    let mut planned: Vec<(String, DayRoles)> = window
-        .baseline_days
-        .iter()
-        .chain(&window.increment_days)
-        .map(|day| {
-            let roles = DayRoles {
-                baseline: window.baseline_days.contains(day),
-                increment: window.increment_days.contains(day),
-            };
-            (day.clone(), roles)
-        })
-        .collect();
-    planned.sort_by(|a, b| a.0.cmp(&b.0));
-    planned.dedup();
+    let planned = window.days();
     if done != planned {
         let missing: Vec<&str> = planned
             .iter()

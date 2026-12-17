@@ -302,8 +302,82 @@ impl Manifest {
         }
         Ok(days)
     }
+}
 
-    pub fn window(&self) -> crate::boxes::Window {
+/// The roles of a day in an aircraft sampling window (the P/B + S/I estimator).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayRoles {
+    pub baseline: bool,
+    pub increment: bool,
+}
+
+impl DayRoles {
+    /// `(primary, secondary)` weights for a day given the window's `(baseline, increment)` counts.
+    pub fn weights(self, (baseline, increment): (usize, usize)) -> (f64, f64) {
+        let share = |active: bool, count: usize| {
+            if active {
+                1.0 / count.max(1) as f64
+            } else {
+                0.0
+            }
+        };
+        (
+            share(self.baseline, baseline),
+            share(self.increment, increment),
+        )
+    }
+
+    pub fn counts_secondary_only(self, secondary_only: bool) -> bool {
+        if secondary_only {
+            self.increment
+        } else {
+            self.baseline
+        }
+    }
+}
+
+/// The sampling window of an aircraft/airport year: baseline days for primary flights and
+/// increment days for flights only the secondary provider saw.
+#[derive(Debug, Clone, Default)]
+pub struct SamplingWindow {
+    pub baseline_days: Vec<String>,
+    pub increment_days: Vec<String>,
+}
+
+impl SamplingWindow {
+    /// Sorted unique days of the window, each paired with its baseline/increment roles.
+    pub fn days(&self) -> Vec<(String, DayRoles)> {
+        let mut days: Vec<(String, DayRoles)> = self
+            .baseline_days
+            .iter()
+            .chain(&self.increment_days)
+            .map(|day| {
+                (
+                    day.clone(),
+                    DayRoles {
+                        baseline: self.baseline_days.contains(day),
+                        increment: self.increment_days.contains(day),
+                    },
+                )
+            })
+            .collect();
+        days.sort_by(|a, b| a.0.cmp(&b.0));
+        days.dedup();
+        days
+    }
+
+    /// `(primary, secondary)` weights of `day` in this window.
+    pub fn day_weights(&self, day: &str) -> (f64, f64) {
+        DayRoles {
+            baseline: self.baseline_days.iter().any(|listed| listed == day),
+            increment: self.increment_days.iter().any(|listed| listed == day),
+        }
+        .weights((self.baseline_days.len(), self.increment_days.len()))
+    }
+}
+
+impl Manifest {
+    pub fn window(&self) -> SamplingWindow {
         let mut day = date(&self.flows.start).expect("validated flow start");
         let end = date(&self.flows.end).expect("validated flow end");
         let mut baseline_days = Vec::new();
@@ -313,7 +387,7 @@ impl Manifest {
             }
             day = day.succ_opt().expect("validated flow end");
         }
-        crate::boxes::Window {
+        SamplingWindow {
             baseline_days,
             increment_days: self.flows.increment_days.clone(),
         }

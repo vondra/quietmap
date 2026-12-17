@@ -31,15 +31,7 @@ pub(crate) struct Counted {
 /// The median as the 2026 screening took it: the mean of the middle two of an even count; none
 /// of no values (a band that admits nothing).
 fn median(values: &mut [f64]) -> f64 {
-    values.sort_by(f64::total_cmp);
-    let n = values.len();
-    if n == 0 {
-        f64::NAN
-    } else if n % 2 == 1 {
-        values[n / 2]
-    } else {
-        0.5 * (values[n / 2 - 1] + values[n / 2])
-    }
+    crate::median(values).unwrap_or(f64::NAN)
 }
 
 /// The bounds of a value's 3-MAD band among `values`.

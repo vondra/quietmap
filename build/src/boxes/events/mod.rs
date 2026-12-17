@@ -142,15 +142,9 @@ pub fn build_square(
     let receivers = Receivers::new(square, terrain_root)?;
     let inputs = squares_within_reach(square);
     let place = place_atmosphere(weather, square);
-    let (baseline, increment) = (
-        days.iter()
-            .filter(|(_, roles)| roles.baseline)
-            .count()
-            .max(1) as f64,
-        days.iter()
-            .filter(|(_, roles)| roles.increment)
-            .count()
-            .max(1) as f64,
+    let counts_pair = (
+        days.iter().filter(|(_, roles)| roles.baseline).count(),
+        days.iter().filter(|(_, roles)| roles.increment).count(),
     );
     let read_day = |day: &str| -> Result<Vec<FlightSegment>, String> {
         let read: Vec<Vec<FlightSegment>> = inputs
@@ -163,14 +157,7 @@ pub fn build_square(
     let mut next = days.first().map(|(day, _)| read_day(day));
     for (index, (_, roles)) in days.iter().enumerate() {
         let segments = next.take().expect("the day read ahead")?;
-        let weights = (
-            if roles.baseline { 1.0 / baseline } else { 0.0 },
-            if roles.increment {
-                1.0 / increment
-            } else {
-                0.0
-            },
-        );
+        let weights = roles.weights(counts_pair);
         let ((), following) = rayon::join(
             || count_day(&mut counts, &segments, (&receivers, &place), weights),
             || days.get(index + 1).map(|(day, _)| read_day(day)),

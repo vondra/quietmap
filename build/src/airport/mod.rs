@@ -220,14 +220,7 @@ impl Traffic {
 /// A day's weights as the boxes take them: primary movements count 1/baseline on baseline days,
 /// the ones only the secondary provider saw 1/increment on increment days.
 pub fn day_weights(window: &Window, day: &str) -> (f64, f64) {
-    let share = |days: &[String]| {
-        if days.iter().any(|listed| listed == day) {
-            1.0 / days.len() as f64
-        } else {
-            0.0
-        }
-    };
-    (share(&window.baseline_days), share(&window.increment_days))
+    window.day_weights(day)
 }
 
 /// The z9 square holding a point (latitude, longitude).
@@ -271,20 +264,14 @@ pub fn build(
     let keep = |start: [f64; 2], end: [f64; 2]| {
         within.contains(&square_of(start)) || within.contains(&square_of(end))
     };
-    let mut days: Vec<&String> = window
-        .baseline_days
-        .iter()
-        .chain(&window.increment_days)
-        .collect();
-    days.sort();
-    days.dedup();
+    let days = window.days();
     // First pass: the airstrips missing from OSM.
     let read_day = |day: &str| {
         let path = segments_dir.join("segments").join(format!("{day}.arrow"));
         read_ground_legs(&path, &keep)
     };
     let mut discovery = strips::Discovery::default();
-    for day in &days {
+    for (day, _) in &days {
         discovery.add_day(&read_day(day)?.legs, &osm_index);
     }
     let found = discovery.strips();
@@ -297,7 +284,7 @@ pub fn build(
     );
     let mut traffic = Traffic::new(&aeroways);
     let mut months = frequency::Months::new(window);
-    for day in &days {
+    for (day, _) in &days {
         let started = std::time::Instant::now();
         let legs = read_day(day)?;
         let rolls = traffic.add_day(
