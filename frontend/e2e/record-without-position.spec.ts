@@ -8,10 +8,8 @@
 // microphone the browser keeps is asked for once a tap, and offers the phone's own browser the same way.
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap } from './media-server'
-import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, mapUrl, microphone, popupRequests } from './support'
+import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, mapUrl, microphone, pngCenterPixel, popupRequests } from './support'
 
-/** An Android app's own browser, by its name. */
-const APP_ON_ANDROID = { ...PHONE, userAgent: PHONE.userAgent.replace(')', '; wv)') }
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 const askButton = (page: Page) => page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })
 
@@ -48,28 +46,26 @@ test.describe('an iPhone whose browser refuses the position', () => {
   })
 })
 
-test.describe('an Android app\'s browser that refuses the position', () => {
-  test.use({ ...APP_ON_ANDROID, permissions: ['microphone'] })
-
-  test('the page offers Chrome', async ({ page }) => {
-    await signedInMap(page, { signedIn: false })
-    await page.goto(RECORD_LINK)
-    const link = page.getByTestId('record-here').getByRole('link', { name: 'Open in Chrome for location and recording', exact: true })
-    await expect(link).toBeVisible()
-    expect(await link.getAttribute('href')).toMatch(/^intent:\/\/127\.0\.0\.1:4173\/\?record&browser#lat=.*#Intent;scheme=http;package=com\.android\.chrome;S\.browser_fallback_url=http%3A%2F%2F127\.0\.0\.1%3A4173%2F%3Frecord%26browser%23lat.*;end$/)
-    await page.screenshot(shot('refused-android-app'))
-  })
-})
-
-test.describe('a phone\'s own browser that refuses the position', () => {
+test.describe('an Android phone whose browser refuses the position', () => {
+  // Chrome's own name, as Telegram's browser on Android gives it too: the page cannot tell them apart.
   test.use({ ...PHONE, permissions: ['microphone'] })
 
-  test('the page says where to allow the position, and a place opened by hand records, its take filed there', async ({ page }) => {
+  test('the page offers Chrome, once: the page Chrome opens says where to allow the position, and a place opened by hand records there', async ({ page }) => {
     test.setTimeout(60_000)
     const { anonymous } = await signedInMap(page, { signedIn: false })
     await page.goto(RECORD_LINK)
-    await expect(page.getByTestId('record-here')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
-    await page.screenshot(shot('refused-phone'))
+    const here = page.getByTestId('record-here')
+    const link = here.getByRole('link', { name: 'Open in Chrome for location and recording', exact: true })
+    await expect(link).toBeVisible()
+    // The page's own address, the mark in it, before the intent's own fragment and again as its fallback.
+    const marked = page.url().replace('?record', '?record&browser')
+    expect(await link.getAttribute('href')).toBe(`${marked.replace('http', 'intent')}#Intent;scheme=http;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(marked)};end`)
+    await page.screenshot(shot('refused-android'))
+    // In Chrome itself the intent opens its own address in place: the marked page, which offers no way round.
+    await page.goto(RECORD_LINK.replace('?record', '?record&browser'))
+    await expect(here.getByRole('alert')).toHaveText("The position is not allowed for the map: allow it in the browser's settings.")
+    await expect(here.getByRole('link')).toHaveCount(0)
+    await page.screenshot(shot('refused-in-chrome-android'))
     const { x, y } = await canvasCenter(page)
     await page.touchscreen.tap(x, y)
     await expect(microphone(page)).toBeVisible()
@@ -130,11 +126,19 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await expect.poll(() => Number(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('lat'))).toBeCloseTo(POINT.lat, 1)
     expect(Number(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('z'))).toBeGreaterThan(11)
     expect(new URL(page.url()).search).toBe('?record')
+    // A sighted visitor sees where to look: the circle is drawn, the map beside the fix tinted the locate
+    // button's blue (the fix stands in the middle of the room under the search field).
+    const fix = { x: 390 / 2, y: 120 + (844 - 120) / 2 }
+    await expect.poll(async () => {
+      const [red, , blue] = await pngCenterPixel(page, await page.screenshot({ clip: { x: fix.x + 39, y: fix.y - 1, width: 3, height: 3 } }))
+      return blue - red
+    }).toBeGreaterThan(0)
     await page.screenshot(shot('coarse-phone'))
-    const { x, y } = await canvasCenter(page)
-    await page.touchscreen.tap(x, y - 100)
-    await expect(microphone(page)).toBeVisible()
+    // A tap in the circle opens the place, with the button that records.
+    await page.touchscreen.tap(fix.x + 30, fix.y + 20)
+    await expect(microphone(page)).toHaveText('Record')
     await expect(page.getByTestId('record-here')).toHaveCount(0)
+    await page.screenshot(shot('coarse-place-opened-phone'))
   })
 
   test('a sharp fix after a coarse one opens the place, the visitor having touched nothing: the map\'s own move to the circle ends no wait', async ({ page, context }) => {
@@ -323,7 +327,8 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     // Safari is another browser: what the app's browser kept for its tab is not there.
     await page.evaluate(() => sessionStorage.clear())
     await page.goto(handOver!.replace('x-safari-', ''))
-    await expect(microphone(page)).toBeVisible()
+    // Handed over to record: the microphone is the button with its word.
+    await expect(microphone(page)).toHaveText('Record')
     await context.setGeolocation({ latitude: POINT.lat + 0.003, longitude: POINT.lng, accuracy: 8 })
     await page.waitForTimeout(300)
     await microphone(page).tap()
@@ -352,7 +357,8 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     await expect(link).toBeFocused()
     await expect(page.getByTestId('place-media').getByRole('alert')).toHaveText(/^The microphone is not allowed for the map/)
     // The place is in the address Safari opens.
-    expect(await link.getAttribute('href')).toMatch(/^x-safari-http:\/\/127\.0\.0\.1:4173\/\?browser=here#.*&d=/)
+    expect(await link.getAttribute('href')).toBe(`x-safari-${page.url().replace('/#', '/?browser=here#')}`)
+    expect(page.url()).toContain('&d=')
     await page.screenshot(shot('microphone-kept-iphone'))
     // Asked again by itself, a browser's question closed as it opened.
     await page.waitForTimeout(3500)

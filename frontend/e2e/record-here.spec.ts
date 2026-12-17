@@ -42,6 +42,11 @@ test.describe('phone', () => {
       await page.goto('/?record')
       const button = microphone(page)
       await expect(button).toBeVisible()
+      // Come to record, the visitor finds the one control that does, wide and with its word; no icon to guess.
+      await expect(button).toHaveText('Record')
+      expect((await button.boundingBox())!.width).toBeGreaterThan(300)
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+      await expect(page.getByRole('button', { name: 'Record the sound here' })).toHaveCount(1)
       // Nothing to read or press before the tap, and the word left the address: a reload or a copied
       // link opens this place.
       await expect(page.getByTestId('record-here')).toHaveCount(0)
@@ -95,6 +100,8 @@ test.describe('phone', () => {
     const button = microphone(page)
     await button.tap()
     await expect(page.getByText('The microphone is not allowed for the map')).toBeVisible()
+    // An Android phone, whichever browser gave the refusal: the way to Chrome, once, beside the reason for a screen reader.
+    await expect(page.getByTestId('place-media').getByRole('link', { name: 'Open in Chrome to record', exact: true })).toBeVisible()
     await expect(button).toBeVisible()
     await button.tap()
     await expect(page.getByTestId('place-media').getByTestId('recording-time')).toHaveText(/^0:\d\d$/)
