@@ -39,7 +39,7 @@ export const PLACE_TITLES_MAX = 200
 export const TITLE_MAX = 80
 /** Two points closer than this (m) are one place. */
 export const SAME_PLACE_M = 30
-const METRES_PER_DEGREE = 111_320
+export const METRES_PER_DEGREE = 111_320
 
 /** A geocoded name's first part (the place before its region and country). */
 export function placeLabel(name: string | null): string | null {

@@ -6,6 +6,7 @@ import { setRTLTextPlugin, type GeolocateControl as GeolocateControlInstance, ty
 // The package's exports name its ES module only; MapLibre's workers load this script file.
 import rtlTextPlugin from '../../node_modules/@mapbox/mapbox-gl-rtl-text/dist/mapbox-gl-rtl-text.js?url'
 import FlyToLocation from './FlyToLocation'
+import WhereStandingCircle from './WhereStandingCircle'
 import DetailPopup from './DetailPopup'
 import FlightTrackLayer from './FlightTrackLayer'
 import SegmentFanLayer from './SegmentFanLayer'
@@ -258,6 +259,7 @@ export default function MapView({
       <DataLayersOverlay layers={dataLayers ?? []} />
       <FlyToLocation location={selectedLocation ?? null} onArrived={handleArrived} />
       <GoWhereStanding at={whereStanding} />
+      {whereStanding && 'accuracyM' in whereStanding && !detailPosition && <WhereStandingCircle at={whereStanding} />}
       <HoverTooltip source={heatmapSource} zoomOffset={tileZoomOffset} />
       <DetailPopup
         isCurrentDetailPosition={isCurrentDetailPosition}
