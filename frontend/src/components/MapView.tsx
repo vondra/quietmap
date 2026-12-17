@@ -55,9 +55,10 @@ function ReloadStyleOnContextRestore({ mapStyle }: { mapStyle: StyleSpecificatio
   return null
 }
 
-/** Marks the camera's moves to where the phone stands, as the locate control marks its own: only a move
- *  of the visitor's ends the wait for the phone. */
-const TO_WHERE_STANDING = { toWhereStanding: true }
+/** The camera's moves to where the phone stands carry the locate control's own mark: only a move of the
+ *  visitor's ends the wait for the phone, and the control, when it is on, goes on following through them
+ *  (under another mark it took a move at its own zoom for the visitor's and ended, the wait with it). */
+const TO_WHERE_STANDING = { geolocateSource: true }
 /** The equator's length (m), MapLibre's own figure, at 512 px a tile. */
 const EQUATOR_M = 40_075_017
 
@@ -148,8 +149,8 @@ export default function MapView({
   // The control marks its own camera moves, and the page its own to where the phone stands; a resize of
   // the map's box (a phone turned) is no move of the visitor's either, and MapLibre's follow skips it the
   // same way, by the entries it carries.
-  const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, toWhereStanding?: boolean, 0?: unknown }) => {
-    if (!e.geolocateSource && !e.toWhereStanding && !(e[0] instanceof ResizeObserverEntry)) recordHere.cancel()
+  const handleMoveStart = useCallback((e: ViewStateChangeEvent & { geolocateSource?: boolean, 0?: unknown }) => {
+    if (!e.geolocateSource && !(e[0] instanceof ResizeObserverEntry)) recordHere.cancel()
   }, [])
   // Not the place the page started with: an ask begun as it starts runs before this effect first does.
   const placeShown = useRef(detailPosition)
