@@ -19,8 +19,11 @@ const MICROPHONE = { echoCancellation: false, noiseSuppression: false, autoGainC
 // The worklet's file comes with the page on a touch screen, where the microphone is, and a tap finds it
 // in the browser's cache: asked for at the tap, it waited 12 s behind a photo's upload on a weak signal
 // (the owner's takes of 2026-12-16), and a take's first sample waits for it.
-if (window.matchMedia('(pointer: coarse)').matches) void fetch(workletUrl).catch(() => {})
+// Read to its end: a cache may keep only an answer that was.
+if (window.matchMedia('(pointer: coarse)').matches) void fetch(workletUrl).then(answer => answer.arrayBuffer()).catch(() => {})
 const CANNOT_RECORD = 'This browser cannot record here.'
+/** A worklet hands a block over every tenth of a second once the audio runs: thirty missed are no slow start. */
+const NO_BLOCKS_MS = 3000
 /** A take whose first NO_SOUND_CHECKED_S are quieter than NO_SOUND_DBFS (their RMS against full scale)
  *  holds no microphone's sound: a phone's microphone hisses at about -90 dBFS A-weighted, more
  *  unweighted, while an input that gives nothing gives zeros or their rounding (a Bluetooth headset's on
@@ -143,6 +146,7 @@ export function startRecording(
   function end(why: TakeEnd | null, problem?: string, microphoneKept = false) {
     if (ended) return
     ended = true
+    clearTimeout(noBlocks)
     document.removeEventListener('visibilitychange', hidden)
     window.removeEventListener('pagehide', left)
     stream?.getTracks().forEach(track => track.stop())
@@ -154,15 +158,19 @@ export function startRecording(
     onEnd({ sound: flac.end(), durationS: taken / rate, takenAt: takenAt ?? Date.now(), details: { ...details, endedAt: new Date().toISOString(), ended: why } })
   }
 
+  /** The audio runs: the take records from its first block of samples, and a worklet that hands none
+   *  over ends it. */
+  let noBlocks: ReturnType<typeof setTimeout> | undefined
   function begin() {
     if (ended) return
-    phase = 'recording'
-    show()
+    noBlocks ??= setTimeout(() => end(null, CANNOT_RECORD, true), NO_BLOCKS_MS)
   }
 
   // A take runs until the visitor stops it, or until it holds its most samples, and is kept then.
   function keep(samples: Float32Array) {
     if (ended) return
+    clearTimeout(noBlocks)
+    phase = 'recording'
     takenAt ??= Math.round(Date.now() - samples.length / rate * 1000)
     const kept = samples.subarray(0, samplesMax - taken)
     const squares = kept.reduce((sum, sample) => sum + sample * sample, 0)
