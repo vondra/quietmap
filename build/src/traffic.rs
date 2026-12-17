@@ -129,13 +129,13 @@ pub(crate) fn building_load(
         |per_dwelling: f64, cap: f64| ((gfa / per_dwelling).floor().max(1.0).min(cap), 0.0);
     use crate::codes::BuildingType;
     let kind = BuildingType::from_code(building_type);
-    if kind == BuildingType::Residential && area_m2.is_some_and(|area| area < SHED_UP_TO_M2) {
+    // Only a row coded residential is a shed or a small house; from_code reads an unknown code as
+    // residential too, which takes the plain dwellings below.
+    let coded_residential = building_type == BuildingType::Residential as u8;
+    if coded_residential && area_m2.is_some_and(|area| area < SHED_UP_TO_M2) {
         return (0.0, 0.0);
     }
-    if kind == BuildingType::Residential
-        && footprint <= HOUSE_UP_TO_M2
-        && storeys <= HOUSE_UP_TO_STOREYS
-    {
+    if coded_residential && footprint <= HOUSE_UP_TO_M2 && storeys <= HOUSE_UP_TO_STOREYS {
         return dwellings(150.0, 2.0);
     }
     let trips = |size: f64, per_100: f64, floor: f64, cap: f64| {

@@ -28,9 +28,11 @@ pub struct Edge {
 
 impl Edge {
     pub fn family(&self) -> u8 {
-        match crate::codes::RailType::from_code(self.rail_type) {
-            crate::codes::RailType::Rail => 1,
-            crate::codes::RailType::NarrowGauge => 2,
+        // Rail (0) and narrow gauge (3) by their codes: RailType::from_code would read a code no
+        // mapper writes as rail.
+        match self.rail_type {
+            0 => 1,
+            3 => 2,
             _ => 0,
         }
     }

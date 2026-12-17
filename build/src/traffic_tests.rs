@@ -103,6 +103,11 @@ fn homes_and_shops_make_dev4s_trips() {
     let (_, resort) = building_load(tables, 6, 9, Some(10_000.0));
     assert!((resort - 90_000.0 / 85.4 * 2.45).abs() < 3.0, "{resort}");
     assert_eq!(building_load(tables, 10, 1, Some(20.0)), (0.0, 0.0));
+    assert_eq!(
+        building_load(tables, 14, 1, Some(18.0)),
+        (1.0, 0.0),
+        "an unknown code is plain dwellings, never a shed"
+    );
     assert_eq!(trips_per_dwelling(tables, u16::from_le_bytes(*b"AT")), 3.4);
 }
 
