@@ -79,11 +79,17 @@ let standing: Standing = {
 }
 if (!standing.wish) forgetWord('record')
 const listeners = new Set<() => void>()
+/** The browser's own word on the position, asked for at its first refusal (a browser gives one, but Safari
+ *  before 16), and what it said at the last. */
+let permission: PermissionStatus | undefined
+let refusedAs: PermissionState | undefined
 function stands(change: Partial<Standing>, again = false) {
   const next = { ...standing, ...change }
   // Once a place was open the wish is over: a place the visitor opens later is theirs. Only the refusal
   // of a phone the page was following is told `again`, beside the place.
   if (standing.wish === null && !again) next.wish = null
+  // The browser's change of the permission is listened to only while it refuses.
+  if (permission) permission.onchange = next.wish === 'refused' ? looksAgain : null
   // The circle is one ask's coarse answer, until a place opens or the phone refuses. Asked again (a tap,
   // the page shown again) it stays while that ask is on its way: the map is there already.
   if (!next.wish || next.wish === 'refused' || next.said === 'found') next.circle = null
@@ -157,6 +163,23 @@ function refused() {
   clearTimeout(opening?.wait)
   opening = null
   stands({ wish: 'refused', said: null }, true)
+  const told = (status: PermissionStatus) => {
+    permission = status
+    refusedAs = status.state
+    stands({})
+  }
+  if (permission) told(permission)
+  else void navigator.permissions?.query({ name: 'geolocation' }).then(told, () => {})
+}
+
+/** Refused, the page looks whether the browser has changed its word since, without being loaded again:
+ *  when the browser tells a change of the permission, and as the page is shown again (Safari tells no
+ *  change). Allowed, the phone is asked at once: the visitor has just said yes. To be asked for again, the
+ *  button that asks is back. */
+function looksAgain() {
+  if (standing.wish !== 'refused' || !permission || permission.state === refusedAs) return
+  if (permission.state === 'granted') recordHere.ask()
+  else if (permission.state === 'prompt') stands({ wish: 'ask' })
 }
 
 /** The map goes to the circle a coarse fix says the phone may stand in, and the wish's page draws it. */
@@ -177,7 +200,7 @@ function opens(fix: Fix) {
 // Unseen, the phone may move: the fixes kept are dropped as the page comes back, and the watch begins anew,
 // an ask on its way with it, whose best fix and wait were of where the phone stood before.
 document.addEventListener('visibilitychange', () => {
-  if (watch === null) return
+  if (watch === null) return looksAgain()
   if (document.visibilityState === 'hidden') {
     clearTimeout(opening?.wait)
     return navigator.geolocation.clearWatch(watch)
