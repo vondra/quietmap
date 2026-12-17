@@ -10,7 +10,7 @@ import { PREVIEW_DELTA } from '../lib/hm3-compose'
 import { displayedTileZoom } from '../lib/hm3-sample'
 import { lngLatToTileFloat, wrapTileX } from '../lib/tile-math'
 import { MIN_ZOOM, WORLD_EXTENT, buildKey, publishes, tileUrl, useTileBuild, type HeatmapSource, type TileBuilds } from '../lib/tile-urls'
-import { loadTileProgressively, fetchAncestor, type HeatTile } from '../lib/progressive-tile-loader'
+import { loadTileProgressively, fetchAncestor, ancestorAsked, type HeatTile } from '../lib/progressive-tile-loader'
 import { compositeSig, baseRange, buildComposite, type Composite } from '../lib/tile-composite'
 import { overlayAnchorId } from '../utils/overlay-anchor'
 import { lowestDataLayerId } from '../lib/data-layers'
@@ -118,6 +118,12 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
   }, [])
   useEffect(() => () => dropTileTails(''), [dropTileTails])
 
+  // The first view's own tiles, base map and noise, come before those fetched around it (the over-zoom
+  // composite with its margin, the ancestor ring): on a slow link they shared it and were most of its bytes.
+  const firstViewIn = useRef(false)
+  const noiseViewIn = useRef(false)
+  const onNoiseViewLoad = useCallback(() => { noiseViewIn.current = true }, [])
+
   // One interleaved MapboxOverlay (shares MapLibre's GL context), detached on WebGL context loss
   // (freeing cached tiles while lost and avoiding cross-context GL deletes) and rebuilt on restore.
   useEffect(() => {
@@ -183,7 +189,7 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
         dropTileTails(`${buildKey(build, source)}-o${zoomOffset}`)
         layers.push(makeHeatmapTileLayer(
           build, source, beforeId, refineSeq.current, onRefined,
-          tileTails.current, zoomOffset,
+          tileTails.current, zoomOffset, onNoiseViewLoad,
         ))
       }
     } else {
@@ -193,7 +199,7 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
       layers.push(makeQuietZonesLayer(metric, quietThreshold, build, beforeId, zoomOffset))
     }
     overlay.setProps({ layers })
-  }, [overlay, mapRef, build, source, metric, quietThreshold, onRefined, dropTileTails, zoomOffset])
+  }, [overlay, mapRef, build, source, metric, quietThreshold, onRefined, dropTileTails, zoomOffset, onNoiseViewLoad])
   applyRef.current = apply
   // Slider, quantity and grid changes need a repaint without a camera move.
   useEffect(() => { apply() }, [apply])
@@ -208,7 +214,7 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
       pending.current = false
       const map = mapRef?.getMap()
       if (!map || !mounted.current) return
-      if (build !== null && source !== null && map.getZoom() >= overzoomFrom(build)) {
+      if (build !== null && source !== null && firstViewIn.current && map.getZoom() >= overzoomFrom(build)) {
         const range = baseRange(map.getBounds(), build)
         const sig = compositeSig(build, source, range)
         if (composite.current?.sig !== sig) {
@@ -229,6 +235,19 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
 
   useEffect(() => { update() }, [update])
 
+  // MapLibre is idle once its own tiles are in and the frame that drew deck's is painted.
+  useEffect(() => {
+    const map = mapRef?.getMap()
+    if (!map) return
+    const openWhenFirstViewIn = () => {
+      if (firstViewIn.current || !noiseViewIn.current) return
+      firstViewIn.current = true
+      update()
+    }
+    map.on('idle', openWhenFirstViewIn)
+    return () => { map.off('idle', openWhenFirstViewIn) }
+  }, [mapRef, update])
+
   // Re-apply + rebuild the composite after the viewport settles.
   useEffect(() => {
     if (!mapRef) return
@@ -239,12 +258,12 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
     }
   }, [mapRef, update])
 
-  // Idle ancestor prefetch: once the viewport settles, quietly pull the 3×3
-  // ring of ancestor tiles around the view plus the centre block one zoom
-  // deeper — memoized, low-priority, ≤10 small requests fired
-  // 600 ms after the map stops (deliberately outside deck's request budget:
-  // they must never queue ahead of sharp tiles) — so ANY pan or zoom
-  // direction already has its blurry preview in memory.
+  // Idle ancestor prefetch: once the viewport settles, and not before the
+  // first view is in, quietly pull the 3×3 ring of ancestor tiles around the
+  // view plus the centre block one zoom deeper — memoized, low-priority,
+  // ≤10 requests fired 600 ms after the map stops (deliberately outside deck's
+  // request budget) — so ANY pan or zoom direction already has its blurry
+  // preview in memory.
   const prefetchTimer = useRef(0)
   useEffect(() => {
     if (!mapRef || build === null || source === null) return
@@ -252,6 +271,7 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
     const prefetchRing = () => {
       window.clearTimeout(prefetchTimer.current)
       prefetchTimer.current = window.setTimeout(() => {
+        if (!firstViewIn.current) return prefetchRing()
         const z = displayedTileZoom(build, map.getZoom(), zoomOffset)
         const pz = z - PREVIEW_DELTA
         if (pz < MIN_ZOOM) return
@@ -324,6 +344,7 @@ function makeHeatmapTileLayer(
   onRefined: () => void,
   registry: { aborts: Set<() => void>; loaded: Set<string>; inFlight: Map<string, symbol> },
   zoomOffset: number,
+  onViewportLoad: () => void,
 ) {
   const { aborts: tails, loaded, inFlight } = registry
   return new TileLayer<HeatTile | null>({
@@ -349,6 +370,7 @@ function makeHeatmapTileLayer(
     // best-available's brief parent+child overlap during a zoom double-draws the
     // colour → a dark flash. no-overlap never overlaps them.
     refinementStrategy: 'no-overlap',
+    onViewportLoad,
     getTileData: ({ index, signal }) => {
       const { x, y, z } = index
       const wx = wrapTileX(x, z)
@@ -366,15 +388,14 @@ function makeHeatmapTileLayer(
       }
       const deckHasFallback = deckFallback()
       // z−Δ ancestor for the instant preview (shallow zooms are the warm band
-      // itself — no preview needed or possible below the z2 floor).
+      // itself — no preview needed or possible below the z2 floor), only one
+      // the ring already asked: one asked now shares the link with this tile
+      // and comes no sooner.
       const pz = z - PREVIEW_DELTA
       const mask = (1 << PREVIEW_DELTA) - 1
-      const preview = !deckHasFallback && pz >= MIN_ZOOM
-        ? {
-            url: tileUrl(build, source, pz, wx >> PREVIEW_DELTA, y >> PREVIEW_DELTA),
-            blockX: wx & mask,
-            blockY: y & mask,
-          }
+      const previewUrl = tileUrl(build, source, pz, wx >> PREVIEW_DELTA, y >> PREVIEW_DELTA)
+      const preview = !deckHasFallback && pz >= MIN_ZOOM && ancestorAsked(previewUrl)
+        ? { url: previewUrl, blockX: wx & mask, blockY: y & mask }
         : null
       const key = `${z}/${wx}/${y}`
       const token = Symbol(key)

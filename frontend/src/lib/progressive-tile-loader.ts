@@ -39,6 +39,10 @@ const COMPLETE_SWAP_MAX_WAIT_MS = 4000
 type AncestorEntry = { promise: Promise<SourceTile | null>; done: boolean }
 const ancestorMemo = new Map<string, AncestorEntry>()
 const ANCESTOR_MEMO_MAX = 128
+/** Whether the ancestor at `url` was asked for (it may still be on its way). */
+export function ancestorAsked(url: string): boolean {
+  return ancestorMemo.has(url)
+}
 export function fetchAncestor(url: string): Promise<SourceTile | null> {
   const hit = ancestorMemo.get(url)
   if (hit) {
