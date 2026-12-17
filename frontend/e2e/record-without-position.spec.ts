@@ -81,6 +81,52 @@ test.describe('an Android phone whose browser refuses the position', () => {
   })
 })
 
+test.describe('a browser that comes to allow the position it refused, the page not loaded again', () => {
+  /** The page handed to the phone's own browser, which refuses the position without asking, as for a site
+   *  blocked in its settings: the sentence that says where to allow it. */
+  async function refusedByTheBrowser(page: Page) {
+    const browser = await page.context().newCDPSession(page)
+    const { targetInfo } = await browser.send('Target.getTargetInfo')
+    await browser.send('Browser.setPermission', { permission: { name: 'geolocation' }, setting: 'denied', browserContextId: targetInfo.browserContextId })
+    await signedInMap(page, { signedIn: false })
+    await page.goto(RECORD_LINK.replace('?record', '?record&browser'))
+    await expect(page.getByTestId('record-here').getByRole('alert')).toHaveText(/allow it at the icon beside the address\.$/)
+  }
+
+  test.describe('Chrome on Android, which tells the change', () => {
+    test.use({ ...PHONE, permissions: ['microphone'] })
+
+    test('allowed at the icon beside the address, the phone is asked at once and its place opens', async ({ page, context }) => {
+      await refusedByTheBrowser(page)
+      await context.setGeolocation(STANDING)
+      await context.grantPermissions(['microphone', 'geolocation'])
+      await expect(microphone(page)).toHaveText('Record')
+      await expect(page.getByTestId('record-here')).toHaveCount(0)
+    })
+  })
+
+  test.describe('Safari, which tells no change', () => {
+    test.use({ ...IPHONE, permissions: ['microphone'] })
+
+    test('the page shown again looks: the browser ready to ask again, the button that asks is back', async ({ page, context }) => {
+      await page.addInitScript(() => {
+        const told = navigator.permissions.query.bind(navigator.permissions)
+        navigator.permissions.query = async name => {
+          const status = await told(name)
+          return { get state() { return status.state }, set onchange(_: unknown) {} } as PermissionStatus
+        }
+      })
+      await refusedByTheBrowser(page)
+      await context.clearPermissions()
+      await page.waitForTimeout(300)
+      await expect(page.getByTestId('record-here').getByRole('alert')).toBeVisible()
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await expect(askButton(page)).toBeVisible()
+      await expect(page.getByTestId('record-here').getByRole('alert')).toHaveCount(0)
+    })
+  })
+})
+
 test.describe('a phone that gives its position late, in a tap or coarsely', () => {
   test.use({ ...PHONE, permissions: ['microphone'] })
 
