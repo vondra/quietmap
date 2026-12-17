@@ -1,12 +1,13 @@
 // The media routes on a fresh SQLite file and media directory for their tests, with a signed-in
 // visitor's and a page without an account's requests, whole and in parts.
+import assert from 'node:assert/strict'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import type test from 'node:test'
-import Fastify from 'fastify'
+import Fastify, { type FastifyInstance } from 'fastify'
 import compress from '@fastify/compress'
 import rateLimit from '@fastify/rate-limit'
 import { flacEncoder } from '../../../frontend/src/lib/flac.ts'
@@ -53,6 +54,27 @@ export function freeBytesOfTestDisk(directory: string): () => number {
   return () => DISK_FREE_BYTES - readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile())
     .reduce((bytes, entry) => bytes + statSync(join(entry.parentPath, entry.name)).size, 0)
+}
+
+/** The requests `app` admits to their bodies' reading, past every check of their headers: the function
+ *  returned runs `begin` and waits until `count` more are admitted, failing after ten seconds rather
+ *  than waiting for ever. A request left open keeps the server's close, and so the test, waiting: the
+ *  caller ends its requests in a `finally`. */
+export function admissionsOf(app: FastifyInstance): (count: number, begin: () => void) => Promise<void> {
+  let admitted = 0
+  app.addHook('preParsing', async (_request, _reply, payload) => {
+    admitted++
+    return payload
+  })
+  return async (count, begin) => {
+    const until = admitted + count
+    const deadline = Date.now() + 10_000
+    begin()
+    while (admitted < until) {
+      assert.ok(Date.now() < deadline, `${count} requests admitted to their bodies' reading within ten seconds`)
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+  }
 }
 
 /** The routes on a fresh database, the disk deemed to have room unless `diskFreeMinBytes` says (against

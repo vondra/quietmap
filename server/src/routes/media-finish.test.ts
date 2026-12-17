@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
-import { DEVICE, ORIGIN, PLACE, TAKEN_AT, flacAndWav, id, noise, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
+import { DEVICE, ORIGIN, PLACE, TAKEN_AT, admissionsOf, flacAndWav, id, noise, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 import { wavFileOfFlac } from '../media/flac.ts'
 
 const device = (name = DEVICE) => ({ origin: ORIGIN, 'x-quietmap-device': name })
@@ -54,12 +54,7 @@ test('an account deleted while its take is rebuilt keeps nothing of it', async (
 
 test('a finishing part, an empty one too, is among the four bodies of takes without an account read at once', async (t) => {
   const { app, store, sendPart, anonymous } = await server(t)
-  // The parts admitted to their bodies' reading: past every check of their headers.
-  let admitted = 0
-  app.addHook('preParsing', async (_request, _reply, payload) => {
-    admitted++
-    return payload
-  })
+  const admitted = admissionsOf(app)
   await app.listen({ port: 0, host: '127.0.0.1' })
   const { port } = app.server.address() as AddressInfo
   const recording = wav(1)
@@ -80,12 +75,8 @@ test('a finishing part, an empty one too, is among the four bodies of takes with
   // The fifth device's take has every byte in, and nobody finished it.
   const whole = store.media.addUploadPart({ id: id(4), userId: null, device: id(504), bodyBytes: recording.length, keptBytes: recording.length }, 0, recording, Date.now())
   assert.ok(typeof whole === 'object' && 'serial' in whole)
-  admitted = 0
-  for (let k = 0; k < 4; k++) void begin(k)
-  // A request left open would keep the server's close, and so the test, waiting for ever: they end
-  // here whatever is asserted.
   try {
-    while (admitted < 4) await new Promise(resolve => setTimeout(resolve, 10))
+    await admitted(4, () => { for (let k = 0; k < 4; k++) void begin(k) })
     const busy = await sendPart(device(id(504)), 4, recording, recording.length, 0)
     assert.deepEqual([busy.statusCode, Number(busy.headers['retry-after']) > 0, readdirSync(anonymous)], [503, true, []])
   } finally {

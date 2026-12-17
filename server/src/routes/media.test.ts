@@ -24,7 +24,7 @@ import test from 'node:test'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 import { ANONYMOUS_BYTES_A_DAY, ANONYMOUS_TAKES_A_DAY, ANONYMOUS_TAKES_A_DEVICE_A_DAY, MEDIA_ITEMS_MAX } from '../accounts/media-store.ts'
 import { AccountStore } from '../accounts/store.ts'
-import { DEVICE, DISK_FREE_BYTES, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, freeBytesOfTestDisk, id, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
+import { DEVICE, DISK_FREE_BYTES, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, admissionsOf, freeBytesOfTestDisk, id, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 
 test('a recording uploaded under its id is listed at its place, read whole and in ranges, and deleted with its file', async (t) => {
   const { app, signIn, upload, media } = await server(t)
@@ -327,10 +327,10 @@ test("a database from before takes without an account keeps its items, their own
 
 test('takes without an account are read four at a time across the server, and one the day, the pool or the disk refuses is not read at all', async (t) => {
   const { app, store } = await server(t)
+  const admitted = admissionsOf(app)
   await app.listen({ port: 0, host: '127.0.0.1' })
   const { port } = app.server.address() as AddressInfo
   const open: ClientRequest[] = []
-  t.after(() => { for (const request of open) request.destroy() })
   /** A take whose body is begun and never ended: one admitted waits for the rest; one refused is answered. */
   const begin = (k: number, length: number) => new Promise<IncomingMessage>(resolve => {
     const request = httpRequest({ host: '127.0.0.1', port, method: 'PUT', path: `/api/media/anonymous/${id(k)}`, agent: false, headers: {
@@ -343,23 +343,28 @@ test('takes without an account are read four at a time across the server, and on
     request.write(Buffer.alloc(10))
     open.push(request)
   })
-  for (let k = 0; k < 4; k++) void begin(k, 1000)
+  try {
+    await admitted(4, () => { for (let k = 0; k < 4; k++) void begin(k, 1000) })
+    const busy = await begin(9, 1000)
+    assert.equal(busy.statusCode, 503)
+    assert.ok(Number(busy.headers['retry-after']) > 0)
+  } finally {
+    for (const request of open.splice(0)) request.destroy()
+  }
   await new Promise(resolve => setTimeout(resolve, 100))
-  const busy = await begin(9, 1000)
-  assert.equal(busy.statusCode, 503)
-  assert.ok(Number(busy.headers['retry-after']) > 0)
-  for (const request of open.splice(0)) request.destroy()
-  await new Promise(resolve => setTimeout(resolve, 100))
-  // The day's bytes almost spent: a take whose length passes them is refused before its body.
-  store.media.addAnonymousTake(id(700), { id: id(800), ...PLACE, takenAt: TAKEN_AT, durationS: 1 }, wav(1), Date.now())
-  const spent = await begin(10, ANONYMOUS_BYTES_A_DAY)
-  assert.equal(spent.statusCode, 429)
-  assert.ok(Number(spent.headers['retry-after']) > 86_000)
-  // With the readers gone, one is read again: its whole body, not a recording, is refused as such.
-  const free = await begin(11, 10)
-  assert.equal(free.statusCode, 400)
-  // The server closes once no request is left open.
-  for (const request of open.splice(0)) request.destroy()
+  try {
+    // The day's bytes almost spent: a take whose length passes them is refused before its body.
+    store.media.addAnonymousTake(id(700), { id: id(800), ...PLACE, takenAt: TAKEN_AT, durationS: 1 }, wav(1), Date.now())
+    const spent = await begin(10, ANONYMOUS_BYTES_A_DAY)
+    assert.equal(spent.statusCode, 429)
+    assert.ok(Number(spent.headers['retry-after']) > 86_000)
+    // With the readers gone, one is read again: its whole body, not a recording, is refused as such.
+    const free = await begin(11, 10)
+    assert.equal(free.statusCode, 400)
+  } finally {
+    // The server closes once no request is left open.
+    for (const request of open.splice(0)) request.destroy()
+  }
 })
 
 test("a take's room on the disk is judged once, before its file is written", async (t) => {

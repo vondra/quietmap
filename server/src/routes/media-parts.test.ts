@@ -19,7 +19,7 @@ import test from 'node:test'
 import { UPLOAD_PART_BYTES_MAX } from '../../../frontend/src/lib/upload-in-parts.ts'
 import { RECORDING_SAMPLES_MAX } from '../../../frontend/src/lib/wav.ts'
 import { ANONYMOUS_TAKES_A_DEVICE_A_DAY, MEDIA_ITEMS_MAX, UPLOAD_NOT_CONTINUED_MS } from '../accounts/media-store.ts'
-import { DEVICE, DISK_FREE_BYTES, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, flacAndWav, id, noise, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
+import { DEVICE, DISK_FREE_BYTES, ORIGIN, PHOTO, PLACE, TAKEN_AT, about, admissionsOf, flacAndWav, id, noise, pointAndTime, server, wav } from '../test-fixtures/media-routes.ts'
 
 const device = (name = DEVICE) => ({ origin: ORIGIN, 'x-quietmap-device': name })
 
@@ -188,11 +188,11 @@ test("an upload in parts holds its room from its first part: an account's items,
 
 test('the parts of takes without an account are read four at a time across the server; an empty part waits for none', async (t) => {
   const { app, sendPart } = await server(t)
+  const admitted = admissionsOf(app)
   await app.listen({ port: 0, host: '127.0.0.1' })
   const { port } = app.server.address() as AddressInfo
   const recording = wav(1)
   const open: ClientRequest[] = []
-  t.after(() => { for (const request of open) request.destroy() })
   /** A part of 1,000 bytes begun and never ended. */
   const begin = (k: number) => new Promise<IncomingMessage>(resolve => {
     const request = httpRequest({ host: '127.0.0.1', port, method: 'PATCH', path: `/api/media/anonymous/${id(k)}`, agent: false, headers: {
@@ -206,13 +206,15 @@ test('the parts of takes without an account are read four at a time across the s
     open.push(request)
   })
   for (let k = 0; k < 5; k++) assert.equal((await sendPart(device(id(500 + k)), k, recording, 0, 0)).statusCode, 204)
-  for (let k = 0; k < 4; k++) void begin(k)
-  await new Promise(resolve => setTimeout(resolve, 100))
-  const busy = await begin(4)
-  assert.equal(busy.statusCode, 503)
-  assert.ok(Number(busy.headers['retry-after']) > 0)
-  assert.equal((await sendPart(device(id(504)), 4, recording, 0, 0)).statusCode, 204)
-  for (const request of open.splice(0)) request.destroy()
+  try {
+    await admitted(4, () => { for (let k = 0; k < 4; k++) void begin(k) })
+    const busy = await begin(4)
+    assert.equal(busy.statusCode, 503)
+    assert.ok(Number(busy.headers['retry-after']) > 0)
+    assert.equal((await sendPart(device(id(504)), 4, recording, 0, 0)).statusCode, 204)
+  } finally {
+    for (const request of open.splice(0)) request.destroy()
+  }
   await new Promise(resolve => setTimeout(resolve, 100))
   assert.equal((await sendPart(device(id(504)), 4, recording, 0, 1_000)).statusCode, 204)
 })
