@@ -6,7 +6,7 @@
 // asked, once, the link and the code using each other up, a fifth wrong code ending that code alone and
 // leaving its link, what is not a code refused before the database, no write lock for a challenge without
 // a code, ten codes a client an hour counted only from the map, a code kept under the key beside the
-// database through a restart, a database from before the codes; the session's cookie, renewed at most
+// database through a restart, a database from before the codes, a first start in a directory not yet made; the session's cookie, renewed at most
 // daily and ended after 180 days unused; a change refused for
 // a page that names another account; names under the 30 m rule and the later time, recent places
 // replaced one per place with their times, a database from before the times or from the counts read
@@ -272,6 +272,14 @@ test('a database from before the codes keeps its links working, and new links ge
   assert.ok(store.useLink('old-token', now))
   const link = store.requestLink('owner@example.org', now)!
   assert.ok(store.useCode(link.challenge, link.code, now))
+})
+
+test("a first start makes the database's directory, the files beside it with it", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'qm-accounts-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const store = new AccountStore(join(directory, 'accounts', 'accounts.sqlite'))
+  t.after(() => store.close())
+  assert.ok(store.requestLink('owner@example.org', Date.now()))
 })
 
 test('a session is renewed at most daily, its cookie sent anew, and ends 180 days unused or when signed out', async (t) => {

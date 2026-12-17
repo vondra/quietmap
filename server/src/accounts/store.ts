@@ -15,7 +15,7 @@ import type { Point } from '../../../frontend/src/lib/coordinates.ts'
 import { LINK_MS } from '../../../frontend/src/lib/sign-in-code.ts'
 import { DAY_MS, HOUR_MS } from '../time.ts'
 import { openAccountsDatabase, sha256, transaction } from './database.ts'
-import { MediaStore, type MediaStoreOptions } from './media-store.ts'
+import { MediaStore, mediaDirectories, type MediaStoreOptions } from './media-store.ts'
 
 /** Links mailed to one address in an hour. */
 const LINKS_AN_ADDRESS_AN_HOUR = 3
@@ -71,19 +71,31 @@ export class AccountStore {
   /** The account's recordings and photos, and the takes without an account. */
   readonly media: MediaStore
 
+  /** The files beside the database are made before it opens (SQLite makes no directory); a start that
+   *  fails leaves the database closed. */
   constructor(path: string, mediaOptions: MediaStoreOptions = {}) {
-    this.#db = openAccountsDatabase(path)
-    this.media = new MediaStore(this.#db, path, mediaOptions)
+    const directories = mediaDirectories(path)
     this.#codeKey = codeKey(`${path}-code-key`)
-    // A rollback to an older server can also leave new names without anchors.
-    this.#transaction(() => {
-      for (const row of this.#db.prepare('SELECT DISTINCT user_id FROM place_titles WHERE anchor_lat IS NULL').all()) {
-        const id = Number(row.user_id)
-        const { titles, recent } = this.places(id)
-        this.#writeTitles(id, bindPlaceTitles(titles, recent))
-      }
-    })
-    this.forgetEnded(Date.now())
+    this.#db = openAccountsDatabase(path)
+    try {
+      this.media = new MediaStore(this.#db, directories, mediaOptions)
+      // A database from before the names had anchors gets them, its names bound to them in the same
+      // transaction; a rollback to an older server can also leave new names without anchors.
+      this.#transaction(() => {
+        if (!this.#db.prepare('PRAGMA table_info(place_titles)').all().some(column => column.name === 'anchor_lat')) {
+          this.#db.exec('ALTER TABLE place_titles ADD COLUMN anchor_lat REAL; ALTER TABLE place_titles ADD COLUMN anchor_lng REAL')
+        }
+        for (const row of this.#db.prepare('SELECT DISTINCT user_id FROM place_titles WHERE anchor_lat IS NULL').all()) {
+          const id = Number(row.user_id)
+          const { titles, recent } = this.places(id)
+          this.#writeTitles(id, bindPlaceTitles(titles, recent))
+        }
+      })
+      this.forgetEnded(Date.now())
+    } catch (error) {
+      this.#db.close()
+      throw error
+    }
   }
 
   close(): void {

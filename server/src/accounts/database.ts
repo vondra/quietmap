@@ -1,6 +1,7 @@
-// The accounts' SQLite file opened: its pragmas, its tables, and every older schema migrated to them,
-// each step in one transaction, so that a start cut short changes all of a step or nothing. Also the
-// two primitives every part of the accounts shares.
+// The accounts' SQLite file opened: its pragmas, its tables, and every older schema migrated to them
+// (but the place names' anchors, which AccountStore adds as it binds the names to them), each step in
+// one transaction, so that a start cut short changes all of a step or nothing; a step that fails leaves
+// the file closed. Also the two primitives every part of the accounts shares.
 import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -56,6 +57,16 @@ const columnsOf = (db: DatabaseSync, table: string) =>
 /** Opens the accounts' file at `path`, migrated. */
 export function openAccountsDatabase(path: string): DatabaseSync {
   const db = new DatabaseSync(path)
+  try {
+    migrate(db)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+  return db
+}
+
+function migrate(db: DatabaseSync): void {
   // What is deleted is gone from the file at its commit (the terms delete an account and its items at
   // once): secure_delete overwrites it, where node's SQLite would leave it in free space, and a rollback
   // journal, unlike a write-ahead log, keeps no older page in the files after the commit.
@@ -93,11 +104,4 @@ export function openAccountsDatabase(path: string): DatabaseSync {
       if (!links.has(name)) db.exec(`ALTER TABLE login_links ADD COLUMN ${name} ${type}`)
     }
   })
-  // A database from before the names had anchors: AccountStore binds its names to them.
-  transaction(db, () => {
-    if (!columnsOf(db, 'place_titles').has('anchor_lat')) {
-      db.exec('ALTER TABLE place_titles ADD COLUMN anchor_lat REAL; ALTER TABLE place_titles ADD COLUMN anchor_lng REAL')
-    }
-  })
-  return db
 }

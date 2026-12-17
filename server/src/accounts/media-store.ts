@@ -91,6 +91,14 @@ export interface MediaStoreOptions {
   freeBytesOf?: (path: string) => number
 }
 
+/** The directories beside the database at `path` (the items', the takes' without an account and the
+ *  uploads'), made if missing, the database's own directory with them. */
+export function mediaDirectories(path: string): [string, string, string] {
+  const directories: [string, string, string] = [`${path}-media`, `${path}-anonymous`, `${path}-uploads`]
+  for (const directory of directories) mkdirSync(directory, { recursive: true, mode: 0o700 })
+  return directories
+}
+
 export class MediaStore {
   readonly #db: DatabaseSync
   readonly #media: string
@@ -101,17 +109,14 @@ export class MediaStore {
   readonly #anonymousKeptBytesMax: number
   #swept = 0
 
-  /** The items of the accounts' database `db`, whose file is `path`. */
-  constructor(db: DatabaseSync, path: string, { diskFreeMinBytes = DISK_FREE_MIN_BYTES, anonymousKeptBytesMax = ANONYMOUS_KEPT_BYTES_MAX,
-    freeBytesOf = freeBytesOnDisk }: MediaStoreOptions = {}) {
+  /** The items of the accounts' database `db`, their files in `directories` (`mediaDirectories`). */
+  constructor(db: DatabaseSync, directories: [string, string, string], { diskFreeMinBytes = DISK_FREE_MIN_BYTES,
+    anonymousKeptBytesMax = ANONYMOUS_KEPT_BYTES_MAX, freeBytesOf = freeBytesOnDisk }: MediaStoreOptions = {}) {
     this.#db = db
-    this.#media = `${path}-media`
-    this.#anonymous = `${path}-anonymous`
-    this.#uploads = `${path}-uploads`
+    ;[this.#media, this.#anonymous, this.#uploads] = directories
     this.#diskFreeMinBytes = diskFreeMinBytes
     this.#freeBytesOf = freeBytesOf
     this.#anonymousKeptBytesMax = anonymousKeptBytesMax
-    for (const directory of [this.#media, this.#anonymous, this.#uploads]) mkdirSync(directory, { recursive: true, mode: 0o700 })
   }
 
   #transaction<T>(run: () => T): T {
