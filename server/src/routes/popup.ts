@@ -49,11 +49,10 @@ export function parsePopupQuery(
 
 /** Resolves immutable per-layer heatmap archives from the published manifest when its year matches. */
 async function resolveSurroundings(
-  tilesDir: string | undefined,
+  tilesDir: string,
   year: string,
   log: FastifyInstance['log'],
 ): Promise<SurroundingsArchives | undefined> {
-  if (!tilesDir) return undefined
   try {
     const manifest = await readValidatedPmtilesManifest(tilesDir, year)
     if (!manifest) return undefined
@@ -106,7 +105,7 @@ export function acceptsGzip(header: string | undefined): boolean {
 
 export async function popupRoutes(
   app: FastifyInstance,
-  { runner, years, tilesDir }: { runner: PopupRunner; years: readonly string[]; tilesDir?: string },
+  { runner, years, tilesDir }: { runner: PopupRunner; years: readonly string[]; tilesDir: string },
 ): Promise<void> {
   app.get<{ Querystring: { lat?: string; lon?: string; year?: string; address?: string; source?: string; piece?: string } }>('/api/popup', {
     // Skip @fastify/compress (it buffers until its window fills): we gzip per line with
