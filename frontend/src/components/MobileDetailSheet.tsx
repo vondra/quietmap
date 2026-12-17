@@ -2,13 +2,9 @@
 import { useEffect } from 'react'
 import { useViewScroll } from '../hooks/useViewScroll'
 import { useIsDesktop } from '../hooks/useIsDesktop'
-import type { Metric } from '../lib/hm3-decoder'
 import { X } from 'lucide-react'
-import PopupAnswer from './PopupAnswer'
+import PopupAnswer, { type PopupProps } from './PopupAnswer'
 import PopupStay from './PopupStay'
-import type { PopupUpdate, SegmentFan } from '../types/noise'
-import type { Stay } from '../lib/stays'
-import type { DetailPosition } from '../lib/url-state'
 import { useSheetDrag } from '../hooks/useSheetDrag'
 import { sheetHeightRef } from '../lib/sheet-height'
 import { ICON_BUTTON } from './ui/button'
@@ -24,38 +20,23 @@ export function sheetTop(viewportHeight: number): number {
   return viewportHeight * 0.6 + 16 - SHEET_CHROME_PX
 }
 
-interface MobileDetailSheetProps {
-  /** The quantity the popup leads with. */
-  metric: Metric
+// Same contract as DetailCard: the sheet springs open on click (place) with a skeleton and redraws on
+// every streamed update; the place to stay, when its pin opened the popup, is above the answer, in the peek.
+export default function MobileDetailSheet({ expanded, onExpandedChange: setExpanded, place, onClose, stay, stayMessage, ...answer }: PopupProps & {
   expanded: boolean
   onExpandedChange: (expanded: boolean) => void
-  data: PopupUpdate | null
-  // Same contract as DetailCard: the sheet springs open on click (position) with a skeleton and
-  // redraws on every streamed update.
-  position: DetailPosition | null
-  error: string | null
-  onClose: () => void
-  onHighlight: (key: string | null) => void
-  calculationOpen: boolean
-  onCalculationToggle: () => void
-  onFan: (source: string, fan: SegmentFan | null) => void
-  /** The place to stay at the point, when its pin opened the popup: above the answer, in the peek. */
-  stay: Stay | null
-  stayMessage: string | null
-}
-
-export default function MobileDetailSheet({ metric, expanded, onExpandedChange: setExpanded, data, position, error, onClose, onHighlight, calculationOpen, onCalculationToggle, onFan, stay, stayMessage }: MobileDetailSheetProps) {
+}) {
   const desktop = useIsDesktop()
   const scrollRef = useViewScroll('detail', !desktop)
   const sheet = useSheetDrag(onClose)
   // A fresh click opens the sheet in place, a swipe still sliding the last one away cancelled; the
   // streamed updates of one point keep whatever the visitor made of the sheet since.
   const { reset } = sheet
-  useEffect(() => { if (position) reset() }, [position, reset])
+  useEffect(() => { if (place) reset() }, [place, reset])
 
-  // Require an active position for ANY render: a late update after Close must not reopen the
+  // Require an active place for ANY render: a late update after Close must not reopen the
   // sheet with stale data.
-  if (!position) return null
+  if (!place) return null
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-[2000] md:hidden">
@@ -85,9 +66,8 @@ export default function MobileDetailSheet({ metric, expanded, onExpandedChange: 
             a fixed cap; the tap now reaches onClick, so this state is real
             (review 2026-09-10: `auto` let a tall detail grow on Collapse). */}
         <PopupStay stay={stay} message={stayMessage} />
-        <div key={`${position.lat},${position.lng}`} ref={scrollRef} className={`pb-1 overflow-x-clip ${expanded ? 'overflow-y-auto max-h-[calc(40dvh-16px)]' : 'overflow-hidden max-h-24'}`}>
-          {!desktop && <PopupAnswer metric={metric} data={data} error={error} place={position} onHighlight={onHighlight}
-            calculationOpen={calculationOpen} onCalculationToggle={onCalculationToggle} onFan={onFan} />}
+        <div key={`${place.lat},${place.lng}`} ref={scrollRef} className={`pb-1 overflow-x-clip ${expanded ? 'overflow-y-auto max-h-[calc(40dvh-16px)]' : 'overflow-hidden max-h-24'}`}>
+          {!desktop && <PopupAnswer {...answer} place={place} />}
         </div>
       </div>
     </div>

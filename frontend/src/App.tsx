@@ -10,6 +10,7 @@ import DetailCard from './components/DetailCard'
 import LayersPanel from './components/LayersPanel'
 import type { LayerControlsBodyProps } from './components/LayerControlsBody'
 import MobileDetailSheet from './components/MobileDetailSheet'
+import type { PopupProps } from './components/PopupAnswer'
 import BasemapBar from './components/BasemapBar'
 import { useUrlState } from './hooks/useUrlState'
 import { QUIET_THRESHOLD_DEFAULT, sameDetailPosition } from './lib/url-state'
@@ -288,6 +289,8 @@ export default function App() {
       />
     </div>
   )
+  const popup: PopupProps = { metric, data: noiseDetailData, place: detailPosition, error: noiseDetailError, onClose: handleNoiseClose,
+    onHighlight: setHighlighted, calculationOpen, onCalculationToggle: toggleCalculation, onFan: showFan, stay: selectedStay, stayMessage }
   // The layer controls, the same in the desktop's card and the phone's panel.
   const layerControls: LayerControlsBodyProps = {
     heatmapLayers, onHeatmapLayersChange: heatmapLayers => updateUrl({ heatmapLayers }),
@@ -365,19 +368,7 @@ export default function App() {
             {...accountPanel}
             {...layerControls}
           />
-          <DetailCard
-            metric={metric}
-            noiseData={noiseDetailData}
-            position={detailPosition}
-            error={noiseDetailError}
-            onNoiseClose={handleNoiseClose}
-            onHighlight={setHighlighted}
-            calculationOpen={calculationOpen && desktop}
-            onCalculationToggle={toggleCalculation}
-            onFan={showFan}
-            stay={selectedStay}
-            stayMessage={stayMessage}
-          />
+          <DetailCard {...popup} />
         </div>
 
         <div className="pointer-events-auto">
@@ -442,21 +433,7 @@ export default function App() {
       </div>
 
       {/* Mobile: detail sheet */}
-      <MobileDetailSheet
-        metric={metric}
-        data={noiseDetailData}
-        expanded={state.sheetExpanded}
-        onExpandedChange={sheetExpanded => updateUrl({ sheetExpanded })}
-        position={detailPosition}
-        error={noiseDetailError}
-        onClose={handleNoiseClose}
-        onHighlight={setHighlighted}
-        calculationOpen={calculationOpen && !desktop}
-        onCalculationToggle={toggleCalculation}
-        onFan={showFan}
-        stay={selectedStay}
-        stayMessage={stayMessage}
-      />
+      <MobileDetailSheet {...popup} expanded={state.sheetExpanded} onExpandedChange={sheetExpanded => updateUrl({ sheetExpanded })} />
 
     </div>
     </PopupStateContext.Provider>

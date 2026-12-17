@@ -4,8 +4,22 @@
 import { lazy, Suspense } from 'react'
 import DetailSkeleton from './DetailSkeleton'
 import type { NoiseDetailContentProps } from './NoiseDetailContent'
+import type { Stay } from '../lib/stays'
+import type { DetailPosition } from '../lib/url-state'
 
 const NoiseDetailContent = lazy(() => import('./NoiseDetailContent'))
+
+/** The open place's popup as App gives it, the same to the desktop's card and the phone's sheet: the place
+ *  from the click on, its streamed answer once one comes. Each draws the answer on its own side only. */
+export interface PopupProps extends Omit<NoiseDetailContentProps, 'data' | 'place'> {
+  data: NoiseDetailContentProps['data'] | null
+  place: DetailPosition | null
+  error: string | null
+  onClose: () => void
+  /** The place to stay at the point, when its pin opened the popup. */
+  stay: Stay | null
+  stayMessage: string | null
+}
 
 export default function PopupAnswer({ data, error, ...content }: Omit<NoiseDetailContentProps, 'data'> & {
   data: NoiseDetailContentProps['data'] | null
