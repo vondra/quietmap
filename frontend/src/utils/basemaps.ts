@@ -2,32 +2,17 @@
 import { LIGHT, layers, type Flavor } from '@protomaps/basemaps'
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from 'maplibre-gl'
 
-export type BasemapId = 'standard' | 'terrain' | 'satellite'
+export const BASEMAPS = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'terrain', label: 'Terrain' },
+  { id: 'satellite', label: 'Satellite' },
+] as const
+export type BasemapId = typeof BASEMAPS[number]['id']
 export const DEFAULT_BASEMAP: BasemapId = 'standard'
 
 /** The deepest zoom the map and its links open: the standard map labels house numbers from 18, and
  *  Esri's imagery, asked a level deeper than the map's zoom, has its last real tiles at 19. */
 export const MAP_MAX_ZOOM = 18
-
-interface BasemapDef {
-  id: BasemapId
-  label: string
-}
-
-export const BASEMAPS: BasemapDef[] = [
-  {
-    id: 'standard',
-    label: 'Standard',
-  },
-  {
-    id: 'terrain',
-    label: 'Terrain',
-  },
-  {
-    id: 'satellite',
-    label: 'Satellite',
-  },
-]
 
 /** OpenStreetMap's credit: the standard map's tiles, the satellite map's labels and the noise model
  *  all owe it (MapCredits), and MapLibre leaves out a credit another contains, so it shows once on

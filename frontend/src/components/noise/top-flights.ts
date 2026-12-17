@@ -4,11 +4,14 @@
 // dependency-free unit tests.
 import type { Contributor, TopFlight } from '../../types/noise.ts'
 import { aircraftTypeName } from '../../utils/aircraft-types.ts'
+import { METRES_PER_DEGREE } from '../../lib/place-rules.ts'
 
 /** The flight across the streamed updates of one click: one aircraft, one start. */
 export function topFlightKey(flight: TopFlight): string {
   return `${flight.icao}-${flight.start_unix}`
 }
+
+const feature = (geometry: GeoJSON.Geometry): GeoJSON.Feature => ({ type: 'Feature', properties: {}, geometry })
 
 /** Highlighted pieces as the map draws them, lines of [lon, lat]: a flight's track or a contributor's
  *  lines, a point source's dot, and an area's outline (closed rings of [lat, lon]). The altitude
@@ -21,33 +24,18 @@ export function highlightGeoJson(pieces: number[][][], areas: number[][][] = [])
   return {
     type: 'FeatureCollection',
     features: [
-      {
-        type: 'Feature',
-        properties: {},
-        geometry: { type: 'MultiLineString', coordinates: lines.map(piece => piece.map(lonLat)) },
-      },
-      {
-        type: 'Feature',
-        properties: {},
-        geometry: { type: 'MultiPoint', coordinates: points.map(([point]) => lonLat(point)) },
-      },
-      {
-        type: 'Feature',
-        properties: {},
-        geometry: { type: 'MultiPolygon', coordinates: areas.map(ring => [ring.map(lonLat)]) },
-      },
+      feature({ type: 'MultiLineString', coordinates: lines.map(piece => piece.map(lonLat)) }),
+      feature({ type: 'MultiPoint', coordinates: points.map(([point]) => lonLat(point)) }),
+      feature({ type: 'MultiPolygon', coordinates: areas.map(ring => [ring.map(lonLat)]) }),
     ],
   }
 }
-
-/** Metres of a degree of latitude, and of longitude on the equator. */
-const M_PER_DEGREE = 111_320
 
 /** The square of `areaM2` around the middle of `points` ([lat, lon]), as a closed ring. */
 export function cellSquare(points: number[][], areaM2: number): number[][] {
   const lat = points.reduce((sum, [pointLat]) => sum + pointLat, 0) / points.length
   const lon = points.reduce((sum, [, pointLon]) => sum + pointLon, 0) / points.length
-  const half = Math.sqrt(areaM2) / 2 / M_PER_DEGREE
+  const half = Math.sqrt(areaM2) / 2 / METRES_PER_DEGREE
   const [north, east] = [half, half / Math.cos((lat * Math.PI) / 180)]
   return [[lat - north, lon - east], [lat - north, lon + east], [lat + north, lon + east], [lat + north, lon - east], [lat - north, lon - east]]
 }

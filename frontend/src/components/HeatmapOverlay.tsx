@@ -8,7 +8,7 @@ import { useMap } from 'react-map-gl/maplibre'
 import { TILE_PX, type Metric } from '../lib/hm3-decoder'
 import { PREVIEW_DELTA } from '../lib/hm3-compose'
 import { displayedTileZoom } from '../lib/hm3-sample'
-import { lngLatToTileFloat } from '../lib/tile-math'
+import { lngLatToTileFloat, wrapTileX } from '../lib/tile-math'
 import { MIN_ZOOM, WORLD_EXTENT, buildKey, publishes, tileUrl, useTileBuild, type HeatmapSource, type TileBuilds } from '../lib/tile-urls'
 import { loadTileProgressively, fetchAncestor, type HeatTile } from '../lib/progressive-tile-loader'
 import { compositeSig, baseRange, buildComposite, type Composite } from '../lib/tile-composite'
@@ -262,7 +262,7 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
           const ay = Math.floor(fy) + dy
           if (ay < 0 || ay >= span) continue
           for (let dx = -1; dx <= 1; dx++) {
-            const ax = (((Math.floor(fx) + dx) % span) + span) % span
+            const ax = wrapTileX(Math.floor(fx) + dx, pz)
             void fetchAncestor(tileUrl(build, source, pz, ax, ay))
           }
         }
@@ -273,7 +273,7 @@ export default function HeatmapOverlay({ source, metric, quietThreshold, zoomOff
         if (pz + 1 <= build.zoom - PREVIEW_DELTA) {
           const deepSpan = 2 ** (pz + 1)
           const [zx, zy] = lngLatToTileFloat(center.lng, center.lat, pz + 1)
-          const ax = ((Math.floor(zx) % deepSpan) + deepSpan) % deepSpan
+          const ax = wrapTileX(Math.floor(zx), pz + 1)
           const ay = Math.floor(zy)
           if (ay >= 0 && ay < deepSpan) {
             void fetchAncestor(tileUrl(build, source, pz + 1, ax, ay))
@@ -351,8 +351,7 @@ function makeHeatmapTileLayer(
     refinementStrategy: 'no-overlap',
     getTileData: ({ index, signal }) => {
       const { x, y, z } = index
-      const span = 2 ** z
-      const wx = ((x % span) + span) % span // wrap x across the antimeridian
+      const wx = wrapTileX(x, z)
       const url = tileUrl(build, source, z, wx, y)
       // Fallback policy: exact zoom > deck's cached z−1 > z−2 > … > coarse
       // preview > blank. If ANY nearby ancestor is already session-loaded,
@@ -401,8 +400,7 @@ function makeHeatmapTileLayer(
     // tile leaves the cache, so evicted tiles stop fetching and repainting.
     onTileUnload: (tile) => {
       const { x, y, z } = tile.index
-      const span = 2 ** z
-      const key = `${z}/${((x % span) + span) % span}/${y}`
+      const key = `${z}/${wrapTileX(x, z)}/${y}`
       loaded.delete(key)
       inFlight.delete(key) // a pending resolve loses its token → never registers
       const d = tile.data

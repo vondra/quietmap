@@ -2,8 +2,8 @@
 // listed segment by how far below the loudest it is, the selected one's rays by what each delivers
 // against its loudest ray. Pure TypeScript, without React.
 import type { PopupPiece, SegmentFan } from '../../../types/noise'
+import { METRES_PER_DEGREE } from '../../../lib/place-rules.ts'
 
-const EARTH_M_PER_DEGREE = 111_320
 /** The map first frames the listed segments within this of the loudest: those that make the level
  *  (one 20 dB under the loudest adds a hundredth of its energy). */
 const OVERVIEW_BELOW_LOUDEST_DB = 20
@@ -41,8 +41,8 @@ export function rayColors(piece: PopupPiece): (string | null)[] {
 /** East and north metres from `a` to `b`, both [lat, lon]. */
 export function offsetM(a: [number, number], b: [number, number]): [number, number] {
   return [
-    (b[1] - a[1]) * EARTH_M_PER_DEGREE * Math.cos((a[0] * Math.PI) / 180),
-    (b[0] - a[0]) * EARTH_M_PER_DEGREE,
+    (b[1] - a[1]) * METRES_PER_DEGREE * Math.cos((a[0] * Math.PI) / 180),
+    (b[0] - a[0]) * METRES_PER_DEGREE,
   ]
 }
 

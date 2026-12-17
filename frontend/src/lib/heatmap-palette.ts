@@ -88,16 +88,17 @@ export function paletteHex(metric: Metric, level: number): string {
 }
 
 /**
- * Each quantity's pre-computed cell byte → RGBA lookup (`LUT[byte * 4 + c]`), one memory hit per
- * pixel of the 65,536 a tile paints. Under the first stop, silence (254) and no level (255) are
+ * Each quantity's pre-computed cell byte → RGBA lookup, a pixel's four bytes as one word (`LUT[byte]`;
+ * both views share the machine's byte order, so the bytes keep theirs), one memory hit per pixel of the
+ * 65,536 a tile paints. Under the first stop, silence (254) and no level (255) are
  * transparent.
  */
-export const PALETTE_LUTS: Record<Metric, Uint8ClampedArray> = {
+export const PALETTE_LUTS: Record<Metric, Uint32Array> = {
   nden: paletteLut('nden'),
   lden: paletteLut('lden'),
 }
 
-function paletteLut(metric: Metric): Uint8ClampedArray {
+function paletteLut(metric: Metric): Uint32Array {
   const lut = new Uint8ClampedArray(256 * 4)
   for (let byte = 0; byte < 256; byte++) {
     let rgba = TRANSPARENT
@@ -107,7 +108,7 @@ function paletteLut(metric: Metric): Uint8ClampedArray {
     }
     lut.set(rgba, byte * 4)
   }
-  return lut
+  return new Uint32Array(lut.buffer)
 }
 
 /** The quiet zones' green (Tailwind's green-600 #16a34a), washed at 43 % over the map wherever the
