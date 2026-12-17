@@ -12,6 +12,7 @@
 // gives zeros, as a Bluetooth headset's may) ends with nothing, as a paused microphone's does.
 import workletUrl from './recorder-worklet.ts?worker&url'
 import { microphoneAsked, without } from './trial.ts'
+import { notAllowed } from './way-out.ts'
 import { windListener } from './wind.ts'
 import { flacEncoder } from './flac.ts'
 import { RECORDING_SAMPLES_MAX, RECORDING_SECONDS_MAX, pcm16 } from './wav.ts'
@@ -66,7 +67,7 @@ export interface Recorder {
 
 /** What the visitor is told when the microphone did not start, refused as `name`. */
 function problemOf(name: string): string {
-  if (name === 'NotAllowedError') return "The microphone is not allowed for the map: allow it in the browser's settings."
+  if (name === 'NotAllowedError') return notAllowed('microphone')
   if (name === 'NotFoundError') return 'No microphone was found.'
   if (name === 'NotReadableError' || name === 'AbortError') return 'The microphone is busy, perhaps with the camera or another app: try again in a moment.'
   return CANNOT_RECORD

@@ -8,21 +8,11 @@
 // microphone to the way out its refusal shows.
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { ExternalLink, LocateFixed } from 'lucide-react'
-import { HANDED_OVER, realBrowser } from '../lib/real-browser'
-import { MICROPHONE_ID, forgetWord, recordHere, tabKeeps, type Standing } from '../lib/record-here'
+import { MICROPHONE_ID, recordHere, type Standing } from '../lib/record-here'
+import { notAllowed, wayOut } from '../lib/way-out'
 
 /** A row of the search field's card: its icon where its places' rows have theirs, a touch screen's height. */
 const ROW = 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-sm font-medium text-foreground hover:bg-accent'
-const KEPT = 'quietmap.handed-over'
-
-/** The phone's own browser to offer: none on a page it opened already, which the address's mark tells;
- *  the mark is kept for the tab, through a reload, and leaves the address, which may be copied. */
-const wayOut = (() => {
-  const handedOver = new URLSearchParams(window.location.search).has(HANDED_OVER) || tabKeeps.get(KEPT) !== null
-  // Where the tab cannot keep it, the mark stays in the address, for a reload.
-  if (handedOver && tabKeeps.set(KEPT, '1')) forgetWord(HANDED_OVER)
-  return handedOver ? null : realBrowser(navigator.userAgent)
-})()
 
 /** Opens this page, as its address stands at the tap, in the phone's own browser, and names what works
  *  there and not here (`gives`: the owner, 17 December 2026: people in an app's browser do not know what
@@ -34,7 +24,8 @@ export function OpenInRealBrowser({ gives, className = ROW, focused = false }: {
     if (focused) link.current?.focus()
   }, [focused])
   if (!wayOut) return null
-  const address = () => wayOut.opens(window.location.href, recordHere.atThePhonesPlace())
+  const { opens } = wayOut
+  const address = () => opens(window.location.href, recordHere.atThePhonesPlace())
   return (
     <a ref={link} className={className} href={address()} onClick={event => { event.currentTarget.href = address() }}>
       <ExternalLink className="size-4 shrink-0" aria-hidden="true" />
@@ -77,7 +68,7 @@ export default function RecordHere() {
       {wish === 'refused' ? (
         <>
           {/* Under the search field one control: beside the way out, what went wrong is said to a screen reader only. */}
-          <p role="alert" className={wayOut ? 'sr-only' : 'px-3 py-2 text-sm text-destructive'}>The position is not allowed for the map: allow it in the browser's settings.</p>
+          <p role="alert" className={wayOut ? 'sr-only' : 'px-3 py-2 text-sm text-destructive'}>{notAllowed('position')}</p>
           <OpenInRealBrowser gives="for location and recording" />
         </>
       ) : (
