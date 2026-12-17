@@ -117,8 +117,8 @@ fn process_cpu_seconds() -> f64 {
 #[cfg(test)]
 mod pbf_fixture;
 #[cfg(test)]
-mod topology_repeat_tests;
-#[cfg(test)]
 mod topology_test_helpers;
 #[cfg(test)]
-mod topology_tests;
+mod transport_repeat_tests;
+#[cfg(test)]
+mod transport_topology_tests;

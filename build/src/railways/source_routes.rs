@@ -350,5 +350,5 @@ fn fits(route: &Itinerary, stops: &[Stop]) -> bool {
 }
 
 #[cfg(test)]
-#[path = "route_path_tests.rs"]
-mod route_path_tests;
+#[path = "source_routes_tests.rs"]
+mod tests;

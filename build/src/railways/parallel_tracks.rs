@@ -417,5 +417,5 @@ pub(crate) fn allocate_over_parallel_tracks(
 }
 
 #[cfg(test)]
-#[path = "allocation_tests.rs"]
-mod allocation_tests;
+#[path = "parallel_tracks_tests.rs"]
+mod tests;
