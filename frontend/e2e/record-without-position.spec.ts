@@ -7,8 +7,9 @@
 // records as any. How an ask ended is said to a screen reader and the focus goes on to the microphone. A
 // microphone the browser keeps is asked for once a tap, and offers the phone's own browser the same way.
 import { expect, test, type Page } from '@playwright/test'
+import { ERROR_REPORT_URL, type ErrorReport } from '../src/lib/error-report'
 import { signedInMap } from './media-server'
-import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, mapUrl, microphone, pngCenterPixel, popupRequests } from './support'
+import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, canvasCenter, mapUrl, microphone, pngCenterPixel, popupRequests, swipeDown } from './support'
 
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 const askButton = (page: Page) => page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })
@@ -109,11 +110,12 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await expect(microphone(page)).toBeFocused()
   })
 
-  test('a position known only to 500 m opens no place: the map goes there, and the button asks again', async ({ page, context }) => {
+  test('a position known only to 679 m opens no place: the map goes there and draws its circle, whole; a tap in it opens the place, and the circle is gone for good', async ({ page, context }) => {
     await context.grantPermissions(['microphone', 'geolocation'])
-    await context.setGeolocation({ ...STANDING, accuracy: 500 })
+    // What Brave gave a tester on a Pixel.
+    await context.setGeolocation({ ...STANDING, accuracy: 679 })
     await signedInMap(page, { signedIn: false })
-    // The 20 s the phone is given pass on the page's clock, from its first answer.
+    // The 20 s the phone is given pass on the page's clock, from the ask.
     await page.clock.install()
     await page.goto('/?record#lat=40&lng=0&z=4')
     await expect(askButton(page)).toBeVisible()
@@ -122,23 +124,32 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
     await expect(page.getByTestId('where-standing-said')).toHaveText('Your position was not found. Open your place on the map.')
     await expect(page.getByTestId('record-here')).toHaveText('Use my location')
     expect(await popupRequests(page)).toEqual([])
-    // The map shows the circle the phone may stand in; the word stays for another browser.
     await expect.poll(() => Number(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('lat'))).toBeCloseTo(POINT.lat, 1)
     expect(Number(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('z'))).toBeGreaterThan(11)
+    // The word stays for another browser.
     expect(new URL(page.url()).search).toBe('?record')
-    // A sighted visitor sees where to look: the circle is drawn, the map beside the fix tinted the locate
-    // button's blue (the fix stands in the middle of the room under the search field).
+    // A sighted visitor sees where to look. The fix stands in the middle of the room under the search field;
+    // how much bluer than red the map is there tells the circle's light fill (a little) from its edge (much).
     const fix = { x: 390 / 2, y: 120 + (844 - 120) / 2 }
-    await expect.poll(async () => {
-      const [red, , blue] = await pngCenterPixel(page, await page.screenshot({ clip: { x: fix.x + 39, y: fix.y - 1, width: 3, height: 3 } }))
+    const blueOverRed = async (x: number) => {
+      const [red, , blue] = await pngCenterPixel(page, await page.screenshot({ clip: { x: x - 1, y: fix.y - 1, width: 3, height: 3 } }))
       return blue - red
-    }).toBeGreaterThan(0)
+    }
+    await expect.poll(() => blueOverRed(fix.x + 40)).toBeGreaterThan(0)
+    // The ring is whole on the screen, 12 px from its sides, not cut by them.
+    expect(await blueOverRed(12)).toBeGreaterThan(100)
+    expect(await blueOverRed(390 - 12)).toBeGreaterThan(100)
     await page.screenshot(shot('coarse-phone'))
     // A tap in the circle opens the place, with the button that records.
     await page.touchscreen.tap(fix.x + 30, fix.y + 20)
     await expect(microphone(page)).toHaveText('Record')
     await expect(page.getByTestId('record-here')).toHaveCount(0)
     await page.screenshot(shot('coarse-place-opened-phone'))
+    // The place closed again, the circle does not come back: the visitor chose, and the phone may know better since.
+    await swipeDown(page.getByTestId('mobile-detail-sheet').getByRole('button', { name: /^(Collapse|Expand)$/ }))
+    await expect(page.getByTestId('open-place')).toHaveCount(0)
+    await page.waitForTimeout(500)
+    expect(await blueOverRed(fix.x + 40)).toBeLessThanOrEqual(0)
   })
 
   test('a sharp fix after a coarse one opens the place, the visitor having touched nothing: the map\'s own move to the circle ends no wait', async ({ page, context }) => {
@@ -350,12 +361,19 @@ test.describe('an iPhone whose browser keeps the microphone', () => {
     })
     await signedInMap(page, { signedIn: false })
     await page.goto(RECORD_LINK)
+    // The refusal is told to the map's server with what the page saw since the tap, and nothing of the place.
+    const told = page.waitForRequest(sent => new URL(sent.url()).pathname === ERROR_REPORT_URL)
     await microphone(page).tap()
+    const report = (await told).postDataJSON() as ErrorReport
+    expect(report.message).toMatch(/^Microphone NotAllowedError: after \d+ ms; visible; (not )?focused; audio (running|suspended); since the tap: no event; address kept$/)
+    expect(report.page).toBe('/')
     const link = page.getByTestId('place-media').getByRole('link', { name: 'Open in Safari' })
     await expect(link).toBeVisible()
     // The focus goes from the microphone to the way out, and a screen reader is told why.
     await expect(link).toBeFocused()
+    // The reason is on the screen at this first tap, beside the way out, not kept for a screen reader alone.
     await expect(page.getByTestId('place-media').getByRole('alert')).toHaveText(/^The microphone is not allowed for the map/)
+    await expect(page.getByTestId('place-media').locator('.sr-only [role="alert"]')).toHaveCount(0)
     // The place is in the address Safari opens.
     expect(await link.getAttribute('href')).toBe(`x-safari-${page.url().replace('/#', '/?browser=here#')}`)
     expect(page.url()).toContain('&d=')

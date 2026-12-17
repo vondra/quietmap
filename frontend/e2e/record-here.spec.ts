@@ -122,6 +122,8 @@ test.describe('phone', () => {
     // Another address of the same place: a new page, not the reload that goes on watching.
     await page.goto(`/?link=1${new URL(page.url()).hash}`)
     await expect(microphone(page)).toBeVisible()
+    // Nor did this address come to record: the microphone is the place's icon, as for any visitor.
+    await expect(microphone(page)).toHaveText('')
     await page.waitForTimeout(1500)
     expect(await positionWatches(page)).toBe(0)
   })

@@ -202,7 +202,8 @@ test('a page loaded again with the phone\'s place in its address still files a t
   await page.goto('/?record')
   await expect(microphone(page)).toBeVisible()
   await page.reload()
-  await expect(microphone(page)).toBeVisible()
+  // The same page loaded again came to record as before.
+  await expect(microphone(page)).toHaveText('Record')
   await context.setGeolocation(walked(330, 8))
   await told(page)
   await microphone(page).tap()
