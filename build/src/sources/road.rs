@@ -511,6 +511,373 @@ fn way_rows(
     Ok((ways, first_row))
 }
 
+fn square_junctions(
+    dev4: &Dev4,
+    square: Square,
+    table: &crate::dev4::Table,
+) -> Result<Junctions, String> {
+    // The square's traffic signals and the vertices of its roundabouts (CNOSSOS-EU 2.2.5).
+    let mut stops: Vec<((f64, f64), Junction)> = traffic_signals(dev4, square)?
+        .into_iter()
+        .map(|place| (place, Junction::TrafficLights))
+        .collect();
+    for batch in &table.batches {
+        let i32s = |name| col(batch, name).map(|a| a.as_primitive::<Int32Type>());
+        let junction = col(batch, "junction")?.as_primitive::<UInt8Type>();
+        let ends = [
+            (i32s("start_gx")?, i32s("start_gy")?),
+            (i32s("end_gx")?, i32s("end_gy")?),
+        ];
+        for row in (0..batch.num_rows()).filter(|&row| junction.value(row) == ROUNDABOUT_CODE) {
+            for (x, y) in ends {
+                stops.push((
+                    z30_corner_degrees(x.value(row), y.value(row)),
+                    Junction::Roundabout,
+                ));
+            }
+        }
+    }
+    let latitude = stops.first().map_or(0.0, |(place, _)| place.0);
+    Ok(Junctions::new(latitude, stops))
+}
+
+struct RowContext<'a> {
+    tables: &'a SourceTables,
+    bus: Option<&'a BusRoutes>,
+    building_traffic: Option<&'a BuildingTraffic>,
+    copies: &'a std::collections::HashSet<usize>,
+    held: &'a super::count_plausibility::HeldCounts,
+    motorcycles: &'a LocalMotorcycles,
+}
+
+struct RowInputs<'a> {
+    row_index: usize,
+    osm_id: i64,
+    row_ends: [i32; 4],
+    class_code: u8,
+    class_index: usize,
+    speed_limit: u8,
+    speed_taper: u8,
+    surface_index: usize,
+    lanes: u8,
+    oneway: u8,
+    junction: u8,
+    built_up: u8,
+    access: u8,
+    bridge: bool,
+    country: u16,
+    name: &'a str,
+    reference: &'a str,
+}
+
+struct RowTraffic {
+    daily: [f64; 4],
+    scheduled: [f64; 2],
+    wired: [f64; 2],
+    estimated_categories: u8,
+    cross_section: f64,
+    source_id: u16,
+}
+
+fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
+    // A counted row carries its run's count (`count_plausibility`); a row whose count or estimate
+    // is not the road's takes its model, bounded by its lanes' capacity.
+    let carried = ctx.held.of(row.row_index);
+    let prior = carried.flows;
+    let copy = ctx.copies.contains(&row.row_index);
+    let implausible = ctx.held.implausible.contains(&row.row_index);
+    let row_guessed = guessed(carried.source, carried.estimated) || copy || implausible;
+    let estimated_categories = if copy || implausible {
+        ALL_CATEGORIES_ESTIMATED
+    } else {
+        carried.estimated
+    };
+    let guess = if copy {
+        Guess::Copy
+    } else if implausible {
+        Guess::Implausible
+    } else if carried.source == PRIOR_SOURCE_ID {
+        Guess::ClassPrior
+    } else {
+        Guess::Fallback
+    };
+    // A row closed to motor vehicles carries no guessed traffic (way 977414128 had 317 a day):
+    // only what was counted on it and its buses.
+    let closed = row_guessed && crate::traffic::CLOSED_ACCESS.contains(&row.access);
+    let middle_z30 = (
+        ((i64::from(row.row_ends[0]) + i64::from(row.row_ends[2])) / 2) as i32,
+        ((i64::from(row.row_ends[1]) + i64::from(row.row_ends[3])) / 2) as i32,
+    );
+    let highway = (row_guessed && !closed && !copy && matches!(row.class_index, 0..=4 | 9))
+        .then(|| {
+            let (lat, lon) = z30_corner_degrees(middle_z30.0, middle_z30.1);
+            ctx.tables.regional_roads.reference_count(
+                row.country.to_le_bytes(),
+                row.reference,
+                lat,
+                lon,
+            )
+        })
+        .flatten();
+    let modelled = ctx
+        .building_traffic
+        .filter(|_| row_guessed && !closed)
+        .and_then(|traffic| {
+            traffic.total(
+                &ctx.tables.road_models,
+                row.row_index,
+                (
+                    row.class_code,
+                    row.built_up,
+                    row.oneway != 0,
+                    ctx.bus.is_some_and(|bus| bus.serves(row.osm_id)),
+                ),
+                (middle_z30, row.country, guess),
+                (thai_rural_road_ref(row.reference), row.lanes),
+            )
+        });
+    let mut daily = match modelled {
+        Some(total) => modelled_flows(ctx.tables, total, row.class_index, row.built_up),
+        None if copy => [0.0; 4],
+        None if implausible => prior,
+        None => country_flows(
+            ctx.tables,
+            prior,
+            row.class_index,
+            row.built_up,
+            row.country,
+            carried.source,
+            carried.observation_estimated,
+        ),
+    };
+    if let Some(&(_, _, mean, shares, _)) = highway {
+        let total = mean * if row.oneway != 0 { 0.5 } else { 1.0 };
+        daily = shares.map(|share| share * total);
+    }
+    let regional_mix =
+        (copy || implausible || carried.observation_estimated == ALL_CATEGORIES_ESTIMATED)
+            .then(|| {
+                let (lat, lon) = z30_corner_degrees(middle_z30.0, middle_z30.1);
+                ctx.tables.regional_roads.vehicle_shares(
+                    row.country.to_le_bytes(),
+                    lat,
+                    lon,
+                    row.class_index,
+                    row.built_up,
+                )
+            })
+            .flatten();
+    if let Some(shares) = regional_mix {
+        let total: f64 = daily.iter().sum();
+        daily = shares.map(|share| share * total);
+    }
+    if closed {
+        daily = [0.0; 4];
+    }
+    if copy || implausible || ctx.held.capped.contains(&row.row_index) {
+        let most = ctx.held.capacity(row.row_index);
+        let total: f64 = daily.iter().sum();
+        if total > most {
+            daily = daily.map(|flow| flow * most / total);
+        }
+    }
+    if row_guessed && highway.is_none() && regional_mix.is_none() {
+        let share = ctx
+            .motorcycles
+            .share(ctx.tables, row.class_index, row.country)
+            .unwrap_or_else(|| country_share(ctx.tables, row.country, row.class_index));
+        daily = with_motorcycles(daily, share);
+    }
+    let mut scheduled = [0.0; 2];
+    let mut wired = [0.0; 2];
+    if let Some(bus) = ctx.bus.filter(|_| row_guessed && highway.is_none()) {
+        let model = &ctx.tables.bus_model;
+        let service = ctx.building_traffic.map_or(
+            model.service_by_built_up[usize::from(row.built_up.min(2))],
+            |traffic| traffic.bus_service(model, middle_z30),
+        );
+        let lines = bus.daily(model, row.osm_id, service);
+        scheduled = [lines.buses * 2.0 / 3.0, lines.buses / 3.0 + lines.coaches];
+        wired = [lines.trolleybuses * 2.0 / 3.0, lines.trolleybuses / 3.0];
+        daily[1] += scheduled[0];
+        daily[2] += scheduled[1];
+    }
+    let cross_section =
+        ctx.held
+            .cross_section(row.row_index, daily.iter().sum(), copy || implausible);
+    let source_id = if let Some(highway) = highway {
+        highway.4
+    } else if modelled.is_some() {
+        BUILDING_TRAFFIC_SOURCE_ID
+    } else if copy || implausible {
+        PRIOR_SOURCE_ID
+    } else {
+        carried.source
+    };
+    RowTraffic {
+        daily,
+        scheduled,
+        wired,
+        estimated_categories,
+        cross_section,
+        source_id,
+    }
+}
+
+struct RowSpeeds {
+    light: f64,
+    heavy: f64,
+    source: &'static str,
+    posted: Option<u8>,
+}
+
+fn row_speeds(tables: &SourceTables, row: &RowInputs<'_>, fastest_legal: u8) -> RowSpeeds {
+    let sign = signed_speed(row.class_index, row.speed_limit, fastest_legal).unwrap_or(0);
+    let (base_speed, base_source, posted) = match sign {
+        DERESTRICTED_CODE => (DERESTRICTED_SPEED_KMH, "derestricted", None),
+        0 if row.speed_taper > 0 => (f64::from(row.speed_taper), "graded_transition", None),
+        0 => {
+            let (speed, source) = default_speed(tables, row.class_index, row.country, row.built_up);
+            (speed, source, None)
+        }
+        posted => (f64::from(posted), "osm_posted", Some(posted)),
+    };
+    let rural_free_flow = free_flows_below_limit(
+        row.class_index,
+        row.built_up,
+        row.oneway != 0,
+        base_speed,
+        f64::from(legal_speed(tables, row.class_index, row.country, 1)),
+    );
+    let (light, source) = if rural_free_flow {
+        (base_speed * tables.rural_free_flow[0], "rural_free_flow")
+    } else {
+        (base_speed, base_source)
+    };
+    let heavy = heavy_speed(tables, base_speed, rural_free_flow, row.country);
+    RowSpeeds {
+        light,
+        heavy,
+        source,
+        posted,
+    }
+}
+
+fn row_attribute(
+    tables: &SourceTables,
+    temperature: &Temperature,
+    row: &RowInputs<'_>,
+    traffic: &RowTraffic,
+    speeds: &RowSpeeds,
+    slope: f64,
+    stop: Option<(Junction, f64)>,
+) -> Attribute {
+    let (a, b) = (
+        z30_corner_degrees(row.row_ends[0], row.row_ends[1]),
+        z30_corner_degrees(row.row_ends[2], row.row_ends[3]),
+    );
+    let middle = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+    let air_temperature_c = temperature.at(middle.0, middle.1);
+    let road_surface = SURFACES
+        .get(row.surface_index)
+        .unwrap_or(&REFERENCE_SURFACE);
+    let [light_shares, heavy_shares] =
+        [false, true].map(|heavy| period_shares(tables, row.country, row.class_index, heavy));
+    let shares = [
+        light_shares,
+        with_buses(tables, heavy_shares, traffic.daily[1], traffic.scheduled[0]),
+        with_buses(tables, heavy_shares, traffic.daily[2], traffic.scheduled[1]),
+        light_shares,
+    ];
+    let categories = [
+        VehicleCategory::Light,
+        VehicleCategory::Medium,
+        VehicleCategory::Heavy,
+        VehicleCategory::Motorcycle,
+    ];
+    let directions: &[(f64, f64)] = match row.oneway {
+        0 => &[(0.5, 1.0), (0.5, -1.0)],
+        2 => &[(1.0, -1.0)],
+        _ => &[(1.0, 1.0)],
+    };
+    let electric = electric_shares(
+        tables,
+        electric_share(tables, row.country),
+        (traffic.daily, &shares),
+        traffic.wired,
+    );
+    let emission: [[f64; BANDS]; PERIODS] = std::array::from_fn(|period| {
+        let flows: Vec<CategoryFlow> = directions
+            .iter()
+            .flat_map(|&(share, sign)| {
+                (0..4).map(move |c| CategoryFlow {
+                    vehicles_per_hour: share * traffic.daily[c] * shares[c][period]
+                        / PERIOD_HOURS[period],
+                    speed_kmh: match categories[c] {
+                        VehicleCategory::Light | VehicleCategory::Motorcycle => speeds.light,
+                        VehicleCategory::Medium | VehicleCategory::Heavy => speeds.heavy,
+                    },
+                    category: categories[c],
+                    slope_percent: sign * slope,
+                    junction: stop,
+                    electric_share: electric[c][period],
+                })
+            })
+            .collect();
+        line_emission_db(&flows, (road_surface, air_temperature_c))
+    });
+    let lanes_used = if row.lanes == 0 {
+        DEFAULT_LANES
+    } else {
+        row.lanes
+    };
+    let display = serde_json::json!([
+        row.name,
+        row.reference,
+        CLASS_NAMES[row.class_index],
+        (traffic.daily[0] * 10.0).round() / 10.0,
+        (traffic.daily[1] * 10.0).round() / 10.0,
+        (traffic.daily[2] * 10.0).round() / 10.0,
+        (traffic.daily[3] * 10.0).round() / 10.0,
+        traffic.estimated_categories,
+        traffic.cross_section.round(),
+        speeds.posted,
+        speeds.light,
+        speeds.source,
+        SURFACE_NAMES
+            .get(row.surface_index)
+            .copied()
+            .unwrap_or("asphalt"),
+        (car_effect_db(road_surface, speeds.light) * 10.0).round() / 10.0,
+        row.lanes,
+        row.oneway != 0,
+        row.bridge,
+        traffic.source_id,
+        road_period_shares(traffic.daily, &shares),
+    ]);
+    let key = if row.name.is_empty() && row.reference.is_empty() {
+        group_key(&["road-way", &row.osm_id.to_string()])
+    } else {
+        group_key(&[
+            "road",
+            row.reference,
+            row.name,
+            CLASS_NAMES[row.class_index],
+        ])
+    };
+    Attribute {
+        layer: Layer::Road,
+        height_m: ROAD_SOURCE_HEIGHT_M,
+        ground_percent: 0,
+        platform_half_width_m: f64::from(lanes_used) * PLATFORM_HALF_LANE_M + PLATFORM_SHOULDER_M,
+        exclusion_radius_m: 0.0,
+        footprint_id: 0,
+        group_key: key,
+        emission,
+        display: fields(display),
+    }
+}
+
 /// Converts the road rows of one dev4 square, or with `reach` only those reaching into another
 /// square, the guessed traffic replaced by the building traffic under `traffic` when given and
 /// the buses of `bus` added to it, a row on a bridge on its deck from `decks`; returns whether
@@ -539,29 +906,7 @@ pub fn convert(
         require_stamp(&table, key, value)?;
     }
     let heights = SquareHeights::load(dev4, square)?;
-    // The square's traffic signals and the vertices of its roundabouts (CNOSSOS-EU 2.2.5).
-    let mut stops: Vec<((f64, f64), Junction)> = traffic_signals(dev4, square)?
-        .into_iter()
-        .map(|place| (place, Junction::TrafficLights))
-        .collect();
-    for batch in &table.batches {
-        let i32s = |name| col(batch, name).map(|a| a.as_primitive::<Int32Type>());
-        let junction = col(batch, "junction")?.as_primitive::<UInt8Type>();
-        let ends = [
-            (i32s("start_gx")?, i32s("start_gy")?),
-            (i32s("end_gx")?, i32s("end_gy")?),
-        ];
-        for row in (0..batch.num_rows()).filter(|&row| junction.value(row) == ROUNDABOUT_CODE) {
-            for (x, y) in ends {
-                stops.push((
-                    z30_corner_degrees(x.value(row), y.value(row)),
-                    Junction::Roundabout,
-                ));
-            }
-        }
-    }
-    let latitude = stops.first().map_or(0.0, |(place, _)| place.0);
-    let junctions = Junctions::new(latitude, stops);
+    let junctions = square_junctions(dev4, square, &table)?;
     let building_traffic = match traffic {
         Some(dir) => BuildingTraffic::load(dir, square, &table)?,
         None => None,
@@ -582,6 +927,14 @@ pub fn convert(
     let slopes = row_slopes(&chains, &heights, rows);
     let row_stops = row_junctions(&chains, &junctions, rows);
     let fastest_legal = fastest_legal_kmh(&tables.legal_speeds);
+    let ctx = RowContext {
+        tables,
+        bus,
+        building_traffic: building_traffic.as_ref(),
+        copies: &copies,
+        held: &held,
+        motorcycles: &motorcycles,
+    };
     let mut first_row = 0;
     for batch in &table.batches {
         let batch_first_row = first_row;
@@ -599,7 +952,6 @@ pub fn convert(
             u8s("speed_limit")?,
             u8s("surface_type")?,
         );
-        // The graded-transition speed exists only where dev4's taper step ran; elsewhere none.
         let speed_taper = u8s("speed_taper").ok();
         let (lanes, oneway, junction, built_up) = (
             u8s("lanes")?,
@@ -617,24 +969,15 @@ pub fn convert(
             col(batch, "ref")?.as_string::<i32>(),
         );
         let osm_id = col(batch, "osm_id")?.as_primitive::<Int64Type>();
-        let within: Vec<bool> = (0..batch.num_rows())
-            .map(|row| {
-                reach.is_none_or(|reach| {
-                    reach.touches(
-                        z30_to_global(start_x.value(row), start_y.value(row)),
-                        z30_to_global(end_x.value(row), end_y.value(row)),
-                    )
-                })
-            })
-            .collect();
         let country = col(batch, "country_iso")?.as_primitive::<UInt16Type>();
         for row in 0..batch.num_rows() {
-            if !within[row] {
+            let row_ends = [start_x, start_y, end_x, end_y].map(|end| end.value(row));
+            let start = z30_to_global(row_ends[0], row_ends[1]);
+            let end = z30_to_global(row_ends[2], row_ends[3]);
+            if !reach.is_none_or(|reach| reach.touches(start, end)) {
                 continue;
             }
-            // A row on a bridge stands on its deck and climbs with it (CNOSSOS-EU 2.2.4), where
-            // the bare earth's slope would read the valley under it.
-            let row_ends = [start_x, start_y, end_x, end_y].map(|end| end.value(row));
+            let row_index = batch_first_row + row;
             let deck_m = bridge
                 .value(row)
                 .then(|| decks.roads.get(&row_ends).copied())
@@ -651,312 +994,47 @@ pub fn convert(
                         0.0
                     }
                 }
-                None => slopes[batch_first_row + row],
+                None => slopes[row_index],
             };
-            let class_index = usize::from(class.value(row)).min(CLASS_NAMES.len() - 1);
-            // A counted row carries its run's count (`road_counts`); a row whose count or estimate is
-            // not the road's takes its model, bounded by its lanes' capacity.
-            let carried = held.of(batch_first_row + row);
-            let prior = carried.flows;
-            let copy = copies.contains(&(batch_first_row + row));
-            let implausible = held.implausible.contains(&(batch_first_row + row));
-            let row_guessed = guessed(carried.source, carried.estimated) || copy || implausible;
-            // Which categories are estimates: all of a copy's, none of its count its own.
-            let estimated_categories = if copy || implausible {
-                ALL_CATEGORIES_ESTIMATED
-            } else {
-                carried.estimated
+            let class_code = class.value(row);
+            let inputs = RowInputs {
+                row_index,
+                osm_id: osm_id.value(row),
+                row_ends,
+                class_code,
+                class_index: usize::from(class_code).min(CLASS_NAMES.len() - 1),
+                speed_limit: speed_limit.value(row),
+                speed_taper: speed_taper.map_or(0, |taper| taper.value(row)),
+                surface_index: usize::from(surface.value(row)),
+                lanes: lanes.value(row),
+                oneway: oneway.value(row),
+                junction: junction.value(row),
+                built_up: built_up.value(row),
+                access: access.value(row),
+                bridge: bridge.value(row),
+                country: country.value(row),
+                name: names.value(row),
+                reference: refs.value(row),
             };
-            let guess = if copy {
-                Guess::Copy
-            } else if implausible {
-                Guess::Implausible
-            } else if carried.source == PRIOR_SOURCE_ID {
-                Guess::ClassPrior
-            } else {
-                Guess::Fallback
-            };
-            // A row closed to motor vehicles carries no guessed traffic (way 977414128 had 317 a
-            // day): only what was counted on it and its buses.
-            let closed = row_guessed && crate::traffic::CLOSED_ACCESS.contains(&access.value(row));
-            let middle_z30 = (
-                ((i64::from(start_x.value(row)) + i64::from(end_x.value(row))) / 2) as i32,
-                ((i64::from(start_y.value(row)) + i64::from(end_y.value(row))) / 2) as i32,
-            );
-            // A Thai national highway's rows (motorway to tertiary and unclassified; links and
-            // streets carrying its number are not the highway, nor a way carrying its count beside
-            // it) take the department's traffic of the highway in the row's province: its
-            // vehicle-km there over these rows' length.
-            let highway = (row_guessed && !closed && !copy && matches!(class_index, 0..=4 | 9))
-                .then(|| {
-                    let (lat, lon) = z30_corner_degrees(middle_z30.0, middle_z30.1);
-                    tables.regional_roads.reference_count(
-                        country.value(row).to_le_bytes(),
-                        refs.value(row),
-                        lat,
-                        lon,
-                    )
-                })
-                .flatten();
-            let modelled = building_traffic
-                .as_ref()
-                .filter(|_| row_guessed && !closed)
-                .and_then(|traffic| {
-                    traffic.total(
-                        &tables.road_models,
-                        batch_first_row + row,
-                        (
-                            class.value(row),
-                            built_up.value(row),
-                            oneway.value(row) != 0,
-                            bus.is_some_and(|bus| bus.serves(osm_id.value(row))),
-                        ),
-                        (middle_z30, country.value(row), guess),
-                        (thai_rural_road_ref(refs.value(row)), lanes.value(row)),
-                    )
-                });
-            let mut daily = match modelled {
-                Some(total) => modelled_flows(tables, total, class_index, built_up.value(row)),
-                // A copy has no count of its own: where no model gives it one it carries none, its
-                // main road beside it carrying the count.
-                None if copy => [0.0; 4],
-                None if implausible => prior,
-                None => country_flows(
-                    tables,
-                    prior,
-                    class_index,
-                    built_up.value(row),
-                    country.value(row),
-                    carried.source,
-                    carried.observation_estimated,
-                ),
-            };
-            // The department's mean is the traffic across both directions and its shares count
-            // every category, motorcycles and buses among them; a one-way carriageway carries half.
-            if let Some(&(_, _, mean, shares, _)) = highway {
-                let total = mean * if oneway.value(row) != 0 { 0.5 } else { 1.0 };
-                daily = shares.map(|share| share * total);
-            }
-            // A US road whose vehicle types nobody counted (HPMS's national layer counts the total
-            // only) carries its state's mix on its road group in its area (VM-4).
-            let regional_mix =
-                (copy || implausible || carried.observation_estimated == ALL_CATEGORIES_ESTIMATED)
-                    .then(|| {
-                        let (lat, lon) = z30_corner_degrees(middle_z30.0, middle_z30.1);
-                        tables.regional_roads.vehicle_shares(
-                            country.value(row).to_le_bytes(),
-                            lat,
-                            lon,
-                            class_index,
-                            built_up.value(row),
-                        )
-                    })
-                    .flatten();
-            if let Some(shares) = regional_mix {
-                let total: f64 = daily.iter().sum();
-                daily = shares.map(|share| share * total);
-            }
-            if closed {
-                daily = [0.0; 4];
-            }
-            // A copy's or a rejected row's replacement is bounded as a count is, and an estimate over
-            // its lanes cut to them: no lane carries more than the busiest counted lanes (an HOV
-            // lane's model read 31,905 on one lane).
-            if copy || implausible || held.capped.contains(&(batch_first_row + row)) {
-                let most = held.capacity(batch_first_row + row);
-                let total: f64 = daily.iter().sum();
-                if total > most {
-                    daily = daily.map(|flow| flow * most / total);
-                }
-            }
-            // Guessed traffic takes the motorcycles of the square's counted roads, else of the
-            // country's fleet (dev4 put 2 % on Vietnam's and 15 % on Thailand's class priors).
-            if row_guessed && highway.is_none() && regional_mix.is_none() {
-                let share = motorcycles
-                    .share(tables, class_index, country.value(row))
-                    .unwrap_or_else(|| country_share(tables, country.value(row), class_index));
-                daily = with_motorcycles(daily, share);
-            }
-            // Buses on an uncounted row: two-axle city buses medium, a third articulated heavy, the
-            // trolleybuses among them alike.
-            let mut scheduled = [0.0; 2];
-            let mut wired = [0.0; 2];
-            if let Some(bus) = bus.filter(|_| row_guessed && highway.is_none()) {
-                let model = &tables.bus_model;
-                let service = building_traffic.as_ref().map_or(
-                    model.service_by_built_up[usize::from(built_up.value(row).min(2))],
-                    |traffic| traffic.bus_service(model, middle_z30),
-                );
-                let lines = bus.daily(model, osm_id.value(row), service);
-                scheduled = [lines.buses * 2.0 / 3.0, lines.buses / 3.0 + lines.coaches];
-                wired = [lines.trolleybuses * 2.0 / 3.0, lines.trolleybuses / 3.0];
-                daily[1] += scheduled[0];
-                daily[2] += scheduled[1];
-            }
-            let cross_section = held.cross_section(
-                batch_first_row + row,
-                daily.iter().sum(),
-                copy || implausible,
-            );
-            if tunnel.value(row) || daily.iter().sum::<f64>() <= 0.0 {
+            let row_traffic = row_daily_traffic(&ctx, &inputs);
+            if tunnel.value(row) || row_traffic.daily.iter().sum::<f64>() <= 0.0 || start == end {
                 continue;
             }
-            let start = z30_to_global(start_x.value(row), start_y.value(row));
-            let end = z30_to_global(end_x.value(row), end_y.value(row));
-            if start == end {
-                continue;
-            }
-            let taper = speed_taper.map_or(0, |taper| taper.value(row));
-            // A posted value no main road is signed at is a typo, no sign.
-            let sign =
-                signed_speed(class_index, speed_limit.value(row), fastest_legal).unwrap_or(0);
-            let (base_speed, base_source, posted) = match sign {
-                DERESTRICTED_CODE => (DERESTRICTED_SPEED_KMH, "derestricted", None),
-                0 if taper > 0 => (f64::from(taper), "graded_transition", None),
-                0 => {
-                    let (speed, source) =
-                        default_speed(tables, class_index, country.value(row), built_up.value(row));
-                    (speed, source, None)
-                }
-                posted => (f64::from(posted), "osm_posted", Some(posted)),
-            };
-            // CNOSSOS-EU drives roundabouts at their legal speed and corrects the braking and
-            // pulling away (2.2.5), where dev4 capped them at 30 km/h (-4.1 dB at 50). The law
-            // wants the mean speed: on a rural single carriageway at a national limit free-flowing
-            // cars drive below it.
-            let rural_free_flow = free_flows_below_limit(
-                class_index,
-                built_up.value(row),
-                oneway.value(row) != 0,
-                base_speed,
-                f64::from(legal_speed(tables, class_index, country.value(row), 1)),
-            );
-            let (speed, speed_source) = if rural_free_flow {
-                (base_speed * tables.rural_free_flow[0], "rural_free_flow")
-            } else {
-                (base_speed, base_source)
-            };
-            let (a, b) = (
-                z30_corner_degrees(start_x.value(row), start_y.value(row)),
-                z30_corner_degrees(end_x.value(row), end_y.value(row)),
-            );
-            let middle = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
-            let stop = if junction.value(row) == ROUNDABOUT_CODE {
+            let speeds = row_speeds(tables, &inputs, fastest_legal);
+            let stop = if inputs.junction == ROUNDABOUT_CODE {
                 Some((Junction::Roundabout, 0.0))
             } else {
-                row_stops[batch_first_row + row]
+                row_stops[row_index]
             };
-            // CNOSSOS-EU 2.2.2: rolling noise at the place's yearly mean air temperature.
-            let air_temperature_c = temperature.at(middle.0, middle.1);
-            let surface_index = usize::from(surface.value(row));
-            let road_surface = SURFACES.get(surface_index).unwrap_or(&REFERENCE_SURFACE);
-            // Each category's day, evening and night shares of its daily flow, by country and road
-            // group: light vehicles and motorcycles, medium and heavy vehicles (lorries run more of
-            // their day at night).
-            let [light_shares, heavy_shares] = [false, true]
-                .map(|heavy| period_shares(tables, country.value(row), class_index, heavy));
-            let shares = [
-                light_shares,
-                with_buses(tables, heavy_shares, daily[1], scheduled[0]),
-                with_buses(tables, heavy_shares, daily[2], scheduled[1]),
-                light_shares,
-            ];
-            let categories = [
-                VehicleCategory::Light,
-                VehicleCategory::Medium,
-                VehicleCategory::Heavy,
-                VehicleCategory::Motorcycle,
-            ];
-            // 2.2.4: a two-way flow is half uphill, half downhill; a one-way flow runs along the
-            // way (1 tagged, 3 roundabout, 4 motorway) or against it (2, oneway=-1).
-            let directions: &[(f64, f64)] = match oneway.value(row) {
-                0 => &[(0.5, 1.0), (0.5, -1.0)],
-                2 => &[(1.0, -1.0)],
-                _ => &[(1.0, 1.0)],
-            };
-            let electric = electric_shares(
+            let attribute = row_attribute(
                 tables,
-                electric_share(tables, country.value(row)),
-                (daily, &shares),
-                wired,
+                temperature,
+                &inputs,
+                &row_traffic,
+                &speeds,
+                slope,
+                stop,
             );
-            let heavy_speed = heavy_speed(tables, base_speed, rural_free_flow, country.value(row));
-            let emission: [[f64; BANDS]; PERIODS] = std::array::from_fn(|period| {
-                let flows: Vec<CategoryFlow> = directions
-                    .iter()
-                    .flat_map(|&(share, sign)| {
-                        (0..4).map(move |c| CategoryFlow {
-                            vehicles_per_hour: share * daily[c] * shares[c][period]
-                                / PERIOD_HOURS[period],
-                            speed_kmh: match categories[c] {
-                                VehicleCategory::Light | VehicleCategory::Motorcycle => speed,
-                                VehicleCategory::Medium | VehicleCategory::Heavy => heavy_speed,
-                            },
-                            category: categories[c],
-                            slope_percent: sign * slope,
-                            junction: stop,
-                            electric_share: electric[c][period],
-                        })
-                    })
-                    .collect();
-                line_emission_db(&flows, (road_surface, air_temperature_c))
-            });
-            let lanes_used = if lanes.value(row) == 0 {
-                DEFAULT_LANES
-            } else {
-                lanes.value(row)
-            };
-            let (name, reference) = (names.value(row), refs.value(row));
-            let display = serde_json::json!([
-                name,
-                reference,
-                CLASS_NAMES[class_index],
-                (daily[0] * 10.0).round() / 10.0,
-                (daily[1] * 10.0).round() / 10.0,
-                (daily[2] * 10.0).round() / 10.0,
-                (daily[3] * 10.0).round() / 10.0,
-                estimated_categories,
-                cross_section.round(),
-                posted,
-                speed,
-                speed_source,
-                SURFACE_NAMES
-                    .get(surface_index)
-                    .copied()
-                    .unwrap_or("asphalt"),
-                (car_effect_db(road_surface, speed) * 10.0).round() / 10.0,
-                lanes.value(row),
-                oneway.value(row) != 0,
-                bridge.value(row),
-                if let Some(highway) = highway {
-                    highway.4
-                } else if modelled.is_some() {
-                    BUILDING_TRAFFIC_SOURCE_ID
-                } else if copy || implausible {
-                    // Its buses alone, or its estimate bounded: no dataset counted what it carries.
-                    PRIOR_SOURCE_ID
-                } else {
-                    carried.source
-                },
-                road_period_shares(daily, &shares),
-            ]);
-            let key = if name.is_empty() && reference.is_empty() {
-                group_key(&["road-way", &osm_id.value(row).to_string()])
-            } else {
-                group_key(&["road", reference, name, CLASS_NAMES[class_index]])
-            };
-            let attribute = Attribute {
-                layer: Layer::Road,
-                height_m: ROAD_SOURCE_HEIGHT_M,
-                ground_percent: 0,
-                platform_half_width_m: f64::from(lanes_used) * PLATFORM_HALF_LANE_M
-                    + PLATFORM_SHOULDER_M,
-                exclusion_radius_m: 0.0,
-                footprint_id: 0,
-                group_key: key,
-                emission,
-                display: fields(display),
-            };
             for part in split_at_tile_edges(start, end) {
                 out.push(Converted {
                     tile: part.tile,

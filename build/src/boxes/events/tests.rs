@@ -2,8 +2,10 @@
 
 use super::*;
 use crate::boxes::read::FLAG_DEPARTURE;
+use physics::doc29::segment::{closest_points, receiver_lmax_db};
 use physics::weather::{COLUMNS, ROWS, WeatherNode, encode as encode_weather};
-use tiles::aircraft_events::AircraftEvents;
+use tiles::aircraft_events::{AircraftEvents, BANDS};
+use tiles::geo::{LocalFrame, Mercator, TileId};
 
 /// A block row's window holds every cell within the reach of a segment, whatever its course:
 /// across the row, along it, short, long, beside it, a point.
