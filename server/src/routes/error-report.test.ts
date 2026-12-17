@@ -3,26 +3,12 @@
 // a body that is not JSON, larger than its bound, or with a field that is not text within its bound is
 // refused and leaves no line; a client sends ten reports an hour, all clients a thousand a day.
 import assert from 'node:assert/strict'
-import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { ERROR_REPORT_FIELD_MAX, ERROR_REPORT_URL } from '../../../frontend/src/lib/error-report.ts'
-import { buildApp, type AppConfig } from '../app.ts'
+import { buildApp } from '../app.ts'
+import { testAppConfig } from '../test-fixtures/app-config.ts'
 import { ERROR_REPORT_BYTES_MAX, ERROR_REPORTS_A_DAY } from './error-report.ts'
 
-const CONFIG: AppConfig = {
-  popupBin: '/nonexistent/qm-popup',
-  rasterBin: '/nonexistent/qm-raster',
-  preparedDir: '/nonexistent',
-  years: ['2026'],
-  popupConcurrency: 1,
-  tilesDir: tmpdir(),
-  basemapDir: null,
-  noIndex: false,
-  photonUrl: 'http://127.0.0.1:9',
-  valhallaUrl: 'http://127.0.0.1:9',
-  stay22: null,
-  accounts: null,
-}
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.7 Mobile/15E148 Safari/604.1'
 const REPORT = {
   message: 'TypeError: Importing a module script failed.',
@@ -34,7 +20,7 @@ const REPORT = {
  *  text) from `client`, an address the rate limit counts. */
 async function server(t: test.TestContext) {
   const lines: Record<string, unknown>[] = []
-  const app = await buildApp(CONFIG, { logger: { stream: { write: (line: string) => void lines.push(JSON.parse(line)) } } })
+  const app = await buildApp(testAppConfig({ stay22: null }), { logger: { stream: { write: (line: string) => void lines.push(JSON.parse(line)) } } })
   t.after(() => app.close())
   const report = (body: unknown, { client = '203.0.113.40', headers = {} }: { client?: string, headers?: Record<string, string> } = {}) =>
     app.inject({

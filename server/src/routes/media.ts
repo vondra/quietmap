@@ -1,4 +1,4 @@
-// A signed-in visitor's recordings and photos of places (../accounts/store.ts keeps them,
+// A signed-in visitor's recordings and photos of places (../accounts/media-store.ts keeps them,
 // ../media/check.ts reads what an upload is): uploaded under an id the page chose, so that a retry
 // after a lost answer keeps one copy; listed within 30 m of a point; read and deleted by their
 // account alone. An upload is refused before its body is read when the sign-in's checks fail

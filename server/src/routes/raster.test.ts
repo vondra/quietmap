@@ -8,25 +8,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildApp } from '../app.ts'
+import { testAppConfig } from '../test-fixtures/app-config.ts'
 import { parseRasterTile, RASTER_CONCURRENCY } from './raster.ts'
 
 const FAKE_RASTER = join(import.meta.dirname, '..', 'test-fixtures', 'fake-qm-raster.ts')
 
 async function app(t: test.TestContext) {
-  const built = await buildApp({
-    popupBin: '/nonexistent/qm-popup',
-    rasterBin: FAKE_RASTER,
-    preparedDir: '/prepared-release',
-    years: ['2026', '2025'],
-    popupConcurrency: 1,
-    tilesDir: '/nonexistent/tiles',
-    basemapDir: null,
-    noIndex: false,
-    photonUrl: 'http://127.0.0.1:9',
-    valhallaUrl: 'http://127.0.0.1:9',
-    stay22: { aid: 'test-aid', apiKey: 'test-key' },
-    accounts: null,
-  })
+  const built = await buildApp(testAppConfig({ rasterBin: FAKE_RASTER, preparedDir: '/prepared-release', years: ['2026', '2025'] }))
   t.after(() => built.close())
   return built
 }

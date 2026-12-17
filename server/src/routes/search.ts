@@ -1,6 +1,7 @@
 // GET /api/search resolves coordinates directly and names through Photon. /api/reverse names a point.
 import type { FastifyInstance } from 'fastify'
 import { EXPENSIVE_ROUTE_RATE_LIMIT } from '../rate-limit.ts'
+import { HOUR_MS } from '../time.ts'
 import { coordinateSuggestions, type SearchResult } from '../../../frontend/src/lib/coordinates.ts'
 
 interface PhotonFeature {
@@ -101,8 +102,6 @@ function formatPhotonResult(p: PhotonFeature['properties']): { display_name: str
   }
 }
 
-const CACHE_TTL = 60 * 60 * 1000
-
 /** Expiry sweep + hard cap shared by both response caches: once over the cap,
  *  sweep expired entries, then drop oldest down to ~80% of the cap. */
 function capCache<V extends { expires: number }>(map: Map<string, V>, cap: number): void {
@@ -193,7 +192,7 @@ export async function searchRoutes(app: FastifyInstance, { photonUrl }: { photon
         if (results.length === SHOWN) break
       }
 
-      cache.set(cacheKey, { data: results, expires: Date.now() + CACHE_TTL })
+      cache.set(cacheKey, { data: results, expires: Date.now() + HOUR_MS })
       capCache(cache, 1000)
 
       return reply.send(results)
@@ -229,7 +228,7 @@ export async function searchRoutes(app: FastifyInstance, { photonUrl }: { photon
 
       const data = await res.json() as { features: PhotonFeature[] }
       const place = data.features.length ? formatReversePlace(data.features[0].properties) : null
-      reverseCache.set(cacheKey, { place, expires: Date.now() + CACHE_TTL })
+      reverseCache.set(cacheKey, { place, expires: Date.now() + HOUR_MS })
       capCache(reverseCache, 2000)
       return reply.send({ place })
     } catch {

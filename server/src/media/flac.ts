@@ -18,7 +18,7 @@ const FRAMES_A_TURN = 16
 
 /** The frames of the map's FLAC `file` of `stream`'s samples and rate, each one's samples in turn, in
  *  one array used again for the next; then what is wrong with the file, or null. */
-export function* flacFrames(file: Buffer, { samples: total, sampleRate }: { samples: number, sampleRate: number }): Generator<Int16Array, string | null, void> {
+function* flacFrames(file: Buffer, { samples: total, sampleRate }: { samples: number, sampleRate: number }): Generator<Int16Array, string | null, void> {
   const frame = new Int16Array(FLAC_FRAME_SAMPLES)
   let at = FLAC_HEADER_BYTES
   // The bits read ahead: the lowest `heldBits` of `held`.
