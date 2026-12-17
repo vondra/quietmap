@@ -23,16 +23,18 @@ test('an iPhone opens the page in Safari, from an app whose browser gives Safari
   }
 })
 
-test('an Android app\'s browser opens the page in Chrome, its place kept before the intent\'s own fragment', () => {
-  const browser = realBrowser(WEBVIEW_ANDROID)
-  assert.equal(browser?.name, 'Chrome')
-  assert.equal(
-    browser?.opens('https://quietmap.org/?record#lat=47.6&d=47.6,-122.3', true),
-    'intent://quietmap.org/?record&browser=here#lat=47.6&d=47.6,-122.3#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fquietmap.org%2F%3Frecord%26browser%3Dhere%23lat%3D47.6%26d%3D47.6%2C-122.3;end',
-  )
+test('an Android phone opens the page in Chrome, from an app whose browser gives Chrome\'s name too, its place kept before the intent\'s own fragment', () => {
+  // Telegram's browser on a Pixel gave Chrome's own name, without the WebView's mark (2026-12-17).
+  for (const userAgent of [WEBVIEW_ANDROID, CHROME_ANDROID, 'Mozilla/5.0 (Linux; Android 17; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.92 Mobile Safari/537.36']) {
+    const browser = realBrowser(userAgent)
+    assert.equal(browser?.name, 'Chrome')
+    assert.equal(
+      browser?.opens('https://quietmap.org/?record#lat=47.6&d=47.6,-122.3', true),
+      'intent://quietmap.org/?record&browser=here#lat=47.6&d=47.6,-122.3#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fquietmap.org%2F%3Frecord%26browser%3Dhere%23lat%3D47.6%26d%3D47.6%2C-122.3;end',
+    )
+  }
 })
 
-test('a phone\'s or a desktop\'s Chrome is the browser itself', () => {
-  assert.equal(realBrowser(CHROME_ANDROID), null)
+test('a desktop\'s browser is the browser itself', () => {
   assert.equal(realBrowser(CHROME_DESKTOP), null)
 })
