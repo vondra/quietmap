@@ -89,8 +89,8 @@ export function paletteHex(metric: Metric, level: number): string {
 
 /**
  * Each quantity's pre-computed cell byte → RGBA lookup, a pixel's four bytes as one word (`LUT[byte]`;
- * both views share the machine's byte order, so the bytes keep theirs), one memory hit per pixel of the
- * 65,536 a tile paints. Under the first stop, silence (254) and no level (255) are
+ * both views share the machine's byte order, so the bytes keep theirs), one memory hit per pixel a tile
+ * paints. Under the first stop, silence (254) and no level (255) are
  * transparent.
  */
 export const PALETTE_LUTS: Record<Metric, Uint32Array> = {

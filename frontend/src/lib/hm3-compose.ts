@@ -7,7 +7,7 @@ import { PALETTE_LUTS } from './heatmap-palette.ts'
 
 /** Palette-map one grid of `metric` to a row-major `width × height` RGBA `ImageData`. */
 export function composeToImageData(cells: Uint8Array, metric: Metric, width: number, height: number): ImageData {
-  // A pixel's four bytes copied as one word: a third of the time.
+  // A pixel's four bytes copied as one word.
   const lut = PALETTE_LUTS[metric]
   const pixels = new Uint32Array(width * height)
   for (let i = 0; i < cells.length; i++) pixels[i] = lut[cells[i]]

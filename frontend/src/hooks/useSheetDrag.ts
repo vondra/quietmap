@@ -7,7 +7,8 @@ import { resolveSheetTouchEnd } from '../lib/sheet-drag'
 const DISMISS_SLIDE_MS = 300
 
 /** `shown`, what the sheet shows: when it changes (a new place, the sheet closed or hidden by another way),
- *  the sheet is back in place and a slide out under way ends without closing anything. */
+ *  the sheet is back in place, a finger on its handle no longer drags it, and a slide out under way ends
+ *  without closing anything. */
 export function useSheetDrag(onDismissed: () => void, shown: unknown) {
   const [dismissing, setDismissing] = useState(false)
   const [dragOffset, setDragOffset] = useState(0)
@@ -17,8 +18,12 @@ export function useSheetDrag(onDismissed: () => void, shown: unknown) {
   useEffect(() => {
     setDismissing(false)
     setDragOffset(0)
-    if (dismissTimer.current !== null) clearTimeout(dismissTimer.current)
-    dismissTimer.current = null
+    drag.current.isDragging = false
+    // Also as the sheet goes: a slide under way closes nothing after it.
+    return () => {
+      if (dismissTimer.current !== null) clearTimeout(dismissTimer.current)
+      dismissTimer.current = null
+    }
   }, [shown])
 
   const dismiss = useCallback(() => {

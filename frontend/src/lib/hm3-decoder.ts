@@ -96,7 +96,7 @@ export function decodeHM3(buf: ArrayBuffer): DecodedHM3Tile {
   if (bytes[5] > 6) throw new Error(`unknown HM3 layer ${bytes[5]}`)
   const cells = bytes.subarray(HEADER_BYTES)
   // Row by row, so that the edges (nothing above the first row, nothing left of a row's first cell,
-  // where Paeth predicts the one neighbour there is) need no test per cell: a third faster.
+  // where Paeth predicts the one neighbour there is) need no test per cell.
   for (let at = 1; at < TILE_PX; at++) cells[at] += cells[at - 1]
   for (let row = TILE_PX; row < cells.length; row += TILE_PX) {
     cells[row] += cells[row - TILE_PX]
