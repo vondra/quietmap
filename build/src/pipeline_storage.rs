@@ -196,18 +196,8 @@ impl Run {
             return Ok(());
         }
         // Atomic raster files, native progress and aircraft days belong to this immutable run.
-        if root.exists()
-            && !matches!(
-                name,
-                "prepare-rasters"
-                    | "traffic"
-                    | "aircraft-segments"
-                    | "aircraft-shuffle"
-                    | "aircraft-boxes"
-                    | "aircraft-events"
-                    | "aircraft-tracks"
-            )
-        {
+        let resumable = crate::pipeline_plan::step(name).is_some_and(|step| step.resumable);
+        if root.exists() && !resumable {
             for entry in fs::read_dir(&root)? {
                 let entry = entry?;
                 if entry.file_name() != "build.log" {
@@ -261,11 +251,8 @@ impl Run {
         self.verify_inputs()?;
         let mut files = Vec::new();
         owned_inventory(output, name, &mut files)?;
-        for family in if name == "osm" {
-            &["railway-ways", "train-routes"][..]
-        } else {
-            &[]
-        } {
+        for family in crate::pipeline_plan::step(name).map_or(&[][..], |step| step.sibling_families)
+        {
             let sibling =
                 crate::osm::year_sibling_path(output, family).map_err(anyhow::Error::msg)?;
             if sibling.exists() {

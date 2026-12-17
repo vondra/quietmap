@@ -3,7 +3,7 @@ use crate::{
     cli::{Arguments, parse_squares},
     dev4::Square,
     pipeline_files::{link, publish, write_json},
-    pipeline_plan::{context, steps},
+    pipeline_plan::{Publish, Step, context, steps},
     pipeline_storage::Run,
     year::{Kind, Manifest},
 };
@@ -11,7 +11,7 @@ use anyhow::{Result, ensure};
 use serde_json::json;
 use std::{collections::BTreeSet, fs, path::Path};
 
-fn bind(run: &Run, manifest: &Manifest, kind: Kind, path: &Path) -> Result<()> {
+fn bind(run: &Run, manifest: &Manifest, kind: Kind, step: &Step, path: &Path) -> Result<()> {
     let inputs: Vec<_> = manifest
         .inputs
         .iter()
@@ -23,13 +23,11 @@ fn bind(run: &Run, manifest: &Manifest, kind: Kind, path: &Path) -> Result<()> {
     );
     let alias = run.inputs.join(&manifest.year).join(&inputs[0].id);
     link(path, &alias)?;
-    if kind == Kind::OsmGeography {
-        for family in ["railway-ways", "train-routes"] {
-            link(
-                &crate::osm::year_sibling_path(path, family).map_err(anyhow::Error::msg)?,
-                &crate::osm::year_sibling_path(&alias, family).map_err(anyhow::Error::msg)?,
-            )?;
-        }
+    for family in step.sibling_families {
+        link(
+            &crate::osm::year_sibling_path(path, family).map_err(anyhow::Error::msg)?,
+            &crate::osm::year_sibling_path(&alias, family).map_err(anyhow::Error::msg)?,
+        )?;
     }
     Ok(())
 }
@@ -146,16 +144,7 @@ pub(crate) fn build(options: &Arguments) -> Result<()> {
                     format!("@{}", run.root.join(format!("squares-{radius}")).display()),
                 ));
             }
-            if matches!(
-                step.name,
-                "osm"
-                    | "rail-movements"
-                    | "aircraft-segments"
-                    | "bus"
-                    | "worship"
-                    | "venues"
-                    | "lodgings"
-            ) {
+            if step.scratch {
                 extra.push((
                     "scratch",
                     run.stage_root(step.name)
@@ -164,16 +153,15 @@ pub(crate) fn build(options: &Arguments) -> Result<()> {
                         .to_string(),
                 ));
             }
-            if step.name == "aircraft-shuffle" {
-                extra.push(("halo", "yes".into()));
+            for &(key, value) in step.extra_args {
+                extra.push((key, value.into()));
             }
-            if step.name == "aircraft-boxes" {
-                extra.push(("kind", "aircraft,aircraft-far".into()));
-            }
-            if matches!(step.name, "aircraft-boxes" | "aircraft-events") {
-                if let Some(value) = options.optional("memory-gb") {
-                    extra.push(("memory-gb", value.into()));
+            for &key in step.forward_options {
+                if let Some(value) = options.optional(key) {
+                    extra.push((key, value.into()));
                 }
+            }
+            if step.progress {
                 extra.push((
                     "progress",
                     run.stage_root(step.name)
@@ -182,29 +170,17 @@ pub(crate) fn build(options: &Arguments) -> Result<()> {
                         .to_string(),
                 ));
             }
-            if step.name == "aircraft-segments" {
-                for key in ["threads", "boxes"] {
-                    if let Some(value) = options.optional(key) {
-                        extra.push((key, value.into()));
-                    }
-                }
-            }
-            if step.name == "prepared" {
-                composed(&run, &contexts[1], &output)?;
+            if step.composed {
+                composed(&run, &contexts[step.radius.unwrap_or(1)], &output)?;
             } else {
-                run.execute(
-                    step.name,
-                    &output,
-                    &extra,
-                    if step.name == "road-observations" {
-                        options.optional("road-library-path")
-                    } else {
-                        None
-                    },
-                )?;
+                let library = step
+                    .road_library_path
+                    .then(|| options.optional("road-library-path"))
+                    .flatten();
+                run.execute(step.name, &output, &extra, library)?;
             }
             if let Some(kind) = step.binding {
-                bind(&run, &manifest, kind, &output)?;
+                bind(&run, &manifest, kind, step, &output)?;
                 if crate::source_tables::MODEL_KINDS.contains(&kind)
                     || crate::year::PREPARATION_TABLE_KINDS.contains(&kind)
                 {
@@ -227,15 +203,11 @@ pub(crate) fn build(options: &Arguments) -> Result<()> {
                     }
                 }
             }
-            match step.name {
-                "weather" => publish(&output, &run.out.join("weather"))?,
-                "source-outlines" => publish(&output, &run.out.join("source-outlines.sqlite"))?,
-                "aircraft-tracks" => publish(
-                    &output.join("aircraft-tracks"),
-                    &run.out.join("aircraft-tracks"),
-                )?,
-                "airport-traffic" if output.join("rolls").exists() => {
-                    publish(&output.join("rolls"), &run.out)?
+            match step.publish {
+                Some(Publish::Output(target)) => publish(&output, &run.out.join(target))?,
+                Some(Publish::Subdir(from, to)) => publish(&output.join(from), &run.out.join(to))?,
+                Some(Publish::OptionalSubdir(from)) if output.join(from).exists() => {
+                    publish(&output.join(from), &run.out)?
                 }
                 _ => (),
             }
