@@ -8,7 +8,10 @@ import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { popupUpdate } from './answers'
 import { signedInMap, wavOf } from './media-server'
-import { FIXTURE_DB, PHONE, POINT, canvasCenter, installHermeticMap, mapUrl, openPoint, pngCenterPixel, popupRequests, sendPopupLine } from './support'
+import {
+  FIXTURE_DB, PHONE, POINT, canvasCenter, endPopup, expectFiled, installHermeticMap, mapUrl, openPoint, pngCenterPixel, popupRequests, recording, sendPopupLine,
+  startRecording, stop,
+} from './support'
 
 /** The detailed calculation's part, which a map updated since the page opened no longer has. */
 const REMOVED_PART = '**/assets/CalculationDetails-*.js'
@@ -166,6 +169,20 @@ test('desktop: losing WebGL context or the optional RTL script does not break th
 
 test.describe('phone', () => {
   test.use({ ...PHONE, permissions: ['microphone'], colorScheme: 'dark' })
+
+  test('the details\' code failing to load takes the details only: the place, and its take running, stay; the take is filed', async ({ page }) => {
+    const { anonymous } = await signedInMap(page, { signedIn: false })
+    await page.route('**/assets/NoiseDetailContent-*.js', route => route.abort('failed'))
+    await page.goto(`${mapUrl(POINT)}&d=${POINT.lat},${POINT.lng}`)
+    await expect.poll(() => popupRequests(page)).toHaveLength(1)
+    await startRecording(page)
+    await sendPopupLine(page, popupUpdate(1, false, POINT.lat, POINT.lng, FIXTURE_DB))
+    await endPopup(page)
+    await expect(page.getByText('The details could not be loaded.')).toBeVisible()
+    await expect(recording(page)).toBeVisible()
+    await stop(page)
+    await expectFiled(anonymous, { lat: expect.closeTo(POINT.lat, 5), lng: expect.closeTo(POINT.lng, 5) })
+  })
 
   test('a take running when the page fails is kept in the browser before a Reload tapped at once goes; then sent and listed', async ({ page }) => {
     const { sent, reach } = await signedInMap(page, { reachable: false })
