@@ -25,11 +25,10 @@ export function useSheetDrag(onDismissed: () => void, shown: unknown) {
     // Once: a second close as the sheet slides would outlive what it closes.
     if (dismissTimer.current !== null) return
     setDismissing(true)
-    setDragOffset(0)
+    // What the sheet shows then changes, which puts it back in place (the effect above).
     dismissTimer.current = setTimeout(() => {
       dismissTimer.current = null
       onDismissed()
-      setDismissing(false)
     }, DISMISS_SLIDE_MS)
   }, [onDismissed])
 

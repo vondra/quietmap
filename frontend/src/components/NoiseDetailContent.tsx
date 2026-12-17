@@ -27,10 +27,10 @@ export interface NoiseDetailContentProps {
    * `source:<id>`) on the map; null shows none. */
   onHighlight: (key: string | null) => void
   /** Whether the detailed calculation is open under the list, and how to open or close it. */
-  calculationOpen?: boolean
-  onCalculationToggle?: () => void
+  calculationOpen: boolean
+  onCalculationToggle: () => void
   /** Draws an opened row's segments and rays on the map; null takes that row's away. */
-  onFan?: (source: string, fan: SegmentFan | null) => void
+  onFan: (source: string, fan: SegmentFan | null) => void
 }
 
 const NDEN_TOOLTIP = 'How loud the place sounds over the whole day: every moment by its loudness\n'
@@ -45,7 +45,7 @@ const LDEN_SHARE_TOOLTIP = LDEN_TOOLTIP + '\nEach row: its share of the sound en
 const SURROUNDINGS_TOOLTIP = 'Outdoor noise within 200 m of the point or building boundary,\n'
   + 'buildings masked out, weighted linearly toward the nearest rings.'
 
-export default function NoiseDetailContent({ metric, data, place, onHighlight, calculationOpen = false, onCalculationToggle, onFan }: NoiseDetailContentProps) {
+export default function NoiseDetailContent({ metric, data, place, onHighlight, calculationOpen, onCalculationToggle, onFan }: NoiseDetailContentProps) {
   const revealCalculation = useRef(false)
   const [centerLat, centerLng] = data.center
   const answered = data.total_lden != null && !data.partial
@@ -94,9 +94,7 @@ export default function NoiseDetailContent({ metric, data, place, onHighlight, c
     ? folded.reduce((sum, e) => sum + (percentOf(e) ?? 0), percents[entries.length])
     : undefined
   // An opened row's segments are the same place computed again: only once it is answered.
-  const click = answered && onFan
-    ? { at: place, receiver: data.center, onFan }
-    : undefined
+  const click = answered ? { at: place, receiver: data.center, onFan } : undefined
   const listRow = (e: ListEntry) => e.contributor
     ? (
       <ContributorRow
@@ -189,14 +187,14 @@ export default function NoiseDetailContent({ metric, data, place, onHighlight, c
             : 'No modelled noise source reaches this point.'}
         </div>
       )}
-      {data.total_lden != null && answered && onCalculationToggle && (
+      {data.total_lden != null && answered && (
         <>
           <button
             type="button"
             data-testid="calculation-toggle"
             aria-expanded={calculationOpen}
             className="mt-2 flex w-full items-center justify-between rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted/40"
-            onClick={() => { revealCalculation.current = !calculationOpen; onCalculationToggle?.() }}
+            onClick={() => { revealCalculation.current = !calculationOpen; onCalculationToggle() }}
           >
             <span>Detailed calculation</span>
             <Chevron open={calculationOpen} />
