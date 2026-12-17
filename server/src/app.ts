@@ -2,7 +2,6 @@
 // layers, the places to stay, the optional sign-in with a signed-in visitor's recordings and photos,
 // and what fails in visitors' browsers, behind per-client rate limits on the expensive routes. The
 // static frontend is added by server.ts (web.ts).
-import { STATUS_CODES } from 'node:http'
 import Fastify from 'fastify'
 import type { FastifyError, FastifyInstance, FastifyServerOptions } from 'fastify'
 import compress from '@fastify/compress'
@@ -50,18 +49,17 @@ export async function buildApp(
 
   // disableRequestLogging also silences the default error handler, which would
   // make 5xx stack traces invisible. Log server errors here; client errors (4xx)
-  // stay out. A server error's message names files and internal state, so the visitor
-  // gets its status's name alone. Like the default handler, the status is set BEFORE send:
+  // stay out. Like the default handler, the status is set BEFORE send:
   // @fastify/rate-limit throws its 429 payload as a plain object, and
   // reply.send() of a non-Error keeps the current status (200) unless it is set here first.
-  // The status and headers are read as Fastify's default handler reads them: `status` before
-  // `statusCode`, and the error's own headers (a Retry-After) kept.
-  app.setErrorHandler((error: FastifyError & { status?: number, headers?: Record<string, string> }, request, reply) => {
-    const statusCode = [error.status, error.statusCode].find(code => code !== undefined && code >= 400) ?? 500
-    if (error.headers) reply.headers(error.headers)
-    if (statusCode < 500) return reply.status(statusCode).send(error)
-    request.log.error({ err: error }, error.message)
-    return reply.status(statusCode).send({ error: STATUS_CODES[statusCode] ?? 'Server Error' })
+  // Fastify then answers the error, with its own status and headers; a server error's message
+  // and code name files and internal state, so it is answered as one without them.
+  app.setErrorHandler((error: FastifyError | null, request, reply) => {
+    const statusCode = error?.statusCode ?? 500
+    if (statusCode < 500) return void reply.status(statusCode).send(error)
+    request.log.error({ err: error }, error?.message)
+    const { status, headers } = (error ?? {}) as { status?: number, headers?: Record<string, string> }
+    reply.status(statusCode).send(Object.assign(new Error(''), { status, headers }))
   })
 
   if (config.noIndex) {
