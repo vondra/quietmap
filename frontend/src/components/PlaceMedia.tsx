@@ -32,7 +32,6 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 /** An upload on its way, waiting to be sent again by itself, or refused, waiting for the visitor. */
 const stateOf = (upload: Pending) => upload.sending ? 'saving' : upload.resendAt === null ? 'refused' : 'waiting'
 
-/** The microphone, and signed in the camera, in the open place's row, on a touch screen only. */
 /** The microphone. A browser starts one only in a tap: this is the one, and the take starts at once.
  *  `worded`, for the visitor who came to record, it is the card's wide button with its word. */
 function Microphone({ media, worded = false }: { media: MediaKeeper, worded?: boolean }) {
@@ -46,6 +45,7 @@ function Microphone({ media, worded = false }: { media: MediaKeeper, worded?: bo
   )
 }
 
+/** The microphone, and signed in the camera, in the open place's row, on a touch screen only. */
 export function MediaButtons({ media }: { media: MediaKeeper }) {
   const shown = useSyncExternalStore(media.subscribe, media.shown)
   const camera = useRef<HTMLInputElement>(null)
@@ -159,7 +159,6 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
     void audio.play().catch(() => {})
   }
   const shownKind = (upload ?? item) && opened?.kind
-  const problem = shown.problem && <p role="alert" className="text-destructive">{shown.problem}</p>
   return (
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
       {cameToRecord && !recording && <Microphone media={media} worded />}
@@ -186,8 +185,9 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
         </div>
       )}
       {recording && <WhileRecording windy={recording.windy} signedIn={Boolean(shown.account)} />}
-      {/* Where the browser kept the microphone and the phone has its own to offer, the way there says it all. */}
-      {shown.microphoneKept ? <OpenInRealBrowser gives="to record" focused className={`${CHIP} self-start font-medium text-foreground`}>{problem}</OpenInRealBrowser> : problem}
+      {shown.problem && <p role="alert" className="text-destructive">{shown.problem}</p>}
+      {/* Where the browser kept the microphone, the way to the phone's own, if it has one to offer. */}
+      {shown.microphoneKept && <OpenInRealBrowser gives="to record" focused className={`${CHIP} self-start font-medium text-foreground`} />}
       {(pending.length > 0 || items.length > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {pending.map(each => (
