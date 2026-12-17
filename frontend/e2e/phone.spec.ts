@@ -443,6 +443,24 @@ test('a sheet swiped away twice as it slides closes once: a place tapped meanwhi
   await expect(sheet).toBeVisible()
 })
 
+test('a tap on the place\'s sheet as it slides away changes nothing of it: the place closes, the sheet\'s size untouched', async ({ page }) => {
+  await installHermeticMap(page, POINT)
+  await page.clock.install()
+  await page.goto(mapUrl(POINT))
+  const { x, y } = await canvasCenter(page)
+  await page.touchscreen.tap(x, y)
+  const sheet = page.getByTestId('mobile-detail-sheet')
+  await expect(sheet).toBeVisible()
+  await page.clock.pauseAt(Date.now() + 1000)
+  const handle = sheet.getByRole('button', { name: /^(Collapse|Expand)$/ })
+  await swipeDown(handle)
+  await handle.dispatchEvent('click')
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('sheet')).toBeNull()
+  await page.clock.runFor(1000)
+  await expect(sheet).toBeHidden()
+  expect(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('d')).toBeNull()
+})
+
 test('the layers panel closed by its handle as the account opens leaves the account open', async ({ page }) => {
   await installHermeticMap(page, POINT)
   await page.route('**/api/me', route => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"Not signed in"}' }))

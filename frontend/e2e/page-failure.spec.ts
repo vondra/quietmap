@@ -9,7 +9,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { popupUpdate } from './answers'
 import { signedInMap, wavOf } from './media-server'
 import {
-  FIXTURE_DB, PHONE, POINT, canvasCenter, endPopup, expectFiled, installHermeticMap, mapUrl, openPoint, pngCenterPixel, popupRequests, recording, sendPopupLine,
+  FIXTURE_DB, PHONE, POINT, canvasCenter, endPopup, expectFiled, installHermeticMap, mapUrl, microphone, openPoint, pngCenterPixel, popupRequests, recording, sendPopupLine,
   startRecording, stop,
 } from './support'
 
@@ -30,13 +30,12 @@ async function errorReports(page: Page) {
  *  the detailed calculation's part is found gone. */
 async function failWhileRecording(page: Page) {
   await page.route(REMOVED_PART, route => route.fulfill({ status: 404 }))
-  const row = await openPoint(page)
+  await openPoint(page)
   await expect.poll(() => popupRequests(page)).toHaveLength(1)
   const [tapped] = await popupRequests(page)
   await sendPopupLine(page, popupUpdate(1, false, tapped.lat, tapped.lng, FIXTURE_DB))
-  const media = page.getByTestId('place-media')
-  await row.getByRole('button', { name: 'Record the sound here' }).tap()
-  await expect(media.getByTestId('recording-time')).toHaveText('0:01')
+  await microphone(page).tap()
+  await expect(recording(page)).toHaveText('0:01')
   await page.getByTestId('mobile-detail-sheet').getByTestId('calculation-toggle').tap()
 }
 
@@ -170,18 +169,32 @@ test('desktop: losing WebGL context or the optional RTL script does not break th
 test.describe('phone', () => {
   test.use({ ...PHONE, permissions: ['microphone'], colorScheme: 'dark' })
 
-  test('the details\' code failing to load takes the details only: the place, and its take running, stay; the take is filed', async ({ page }) => {
+  test('the details\' code failing to load takes the details only: the take running stays and is filed, and the next place has them', async ({ page }) => {
     const { anonymous } = await signedInMap(page, { signedIn: false })
-    await page.route('**/assets/NoiseDetailContent-*.js', route => route.abort('failed'))
+    // The details' code cannot come, as for a moment offline; then it can.
+    let offline = true
+    await page.route('**/assets/NoiseDetailContent-*.js', route => offline ? route.abort('failed') : route.continue())
     await page.goto(`${mapUrl(POINT)}&d=${POINT.lat},${POINT.lng}`)
     await expect.poll(() => popupRequests(page)).toHaveLength(1)
     await startRecording(page)
     await sendPopupLine(page, popupUpdate(1, false, POINT.lat, POINT.lng, FIXTURE_DB))
     await endPopup(page)
-    await expect(page.getByText('The details could not be loaded.')).toBeVisible()
+    const sheet = page.getByTestId('mobile-detail-sheet')
+    await expect(sheet.getByText('The details could not be loaded.')).toBeVisible()
     await expect(recording(page)).toBeVisible()
     await stop(page)
     await expectFiled(anonymous, { lat: expect.closeTo(POINT.lat, 5), lng: expect.closeTo(POINT.lng, 5) })
+    // Back online, the next place opens in the page loaded again (a browser asks no more for a module it failed
+    // to fetch), which gets the details.
+    offline = false
+    const next = { lat: POINT.lat + 0.001, lng: POINT.lng }
+    const loadedAgain = page.waitForEvent('load')
+    await page.evaluate(hash => { location.hash = hash }, `${mapUrl(POINT).slice(1)}&d=${next.lat},${next.lng}`)
+    await loadedAgain
+    await expect.poll(async () => (await popupRequests(page)).at(-1)?.lat).toBeCloseTo(next.lat, 6)
+    await sendPopupLine(page, popupUpdate(1, false, next.lat, next.lng, FIXTURE_DB))
+    await endPopup(page)
+    await expect(sheet.getByRole('button', { name: /^Fixture street/ })).toBeVisible()
   })
 
   test('a take running when the page fails is kept in the browser before a Reload tapped at once goes; then sent and listed', async ({ page }) => {

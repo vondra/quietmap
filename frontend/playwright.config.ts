@@ -7,7 +7,7 @@ import { defineConfig } from '@playwright/test'
 const systemChrome = process.env.PLAYWRIGHT_CHROME
   ?? (existsSync('/usr/bin/google-chrome') ? '/usr/bin/google-chrome' : undefined)
 // Two checkouts on one machine test side by side when each names its own preview port.
-const previewPort = Number(process.env.E2E_PORT ?? 4173)
+const previewPort = Number(process.env.E2E_PORT || 4173)
 
 export default defineConfig({
   testDir: './e2e',

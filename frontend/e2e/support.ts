@@ -103,7 +103,7 @@ export const positionOnDemand = (page: Page) => page.addInitScript(() => {
   let asked = 0
   navigator.geolocation.watchPosition = found => { watches.set(++asked, found); return asked }
   navigator.geolocation.clearWatch = watch => void watches.delete(watch)
-  Object.assign(window, { positionTold: (latitude: number, longitude: number) => watches.forEach(found => found({ coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() } as GeolocationPosition)) })
+  Object.assign(window, { positionTold: (latitude: number, longitude: number) => [...watches.values()].forEach(found => found({ coords: { latitude, longitude, accuracy: 8 }, timestamp: Date.now() } as GeolocationPosition)) })
 })
 export const positionTold = (page: Page, lat = POINT.lat, lng = POINT.lng) =>
   page.evaluate(([lat, lng]) => (window as unknown as { positionTold: (...fix: number[]) => void }).positionTold(lat, lng), [lat, lng])
