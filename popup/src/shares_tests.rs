@@ -52,7 +52,7 @@ fn shares_add_up_to_the_loudness() {
         [0.0; PERIODS],
         [0.0; PERIODS],
     ];
-    let shares = loudness_shares(&lines, &[2, 3], &steady, &curves);
+    let shares = loudness_shares(&lines, &[2, 3], &steady, &curves, Resolution::CLICK.bin_db);
     let summed: f64 = shares.iter().sum();
     let whole = nden(&lines, [energy(45.0) + energy(40.0); PERIODS], &curves);
     assert!((summed / whole - 1.0).abs() < 0.005, "{summed} {whole}");
@@ -64,11 +64,17 @@ fn shares_add_up_to_the_loudness() {
 fn equal_sources_share_equally_and_one_alone_takes_all() {
     let curves = road_curves();
     let steady = [[energy(50.0); PERIODS], [energy(50.0); PERIODS]];
-    let shares = loudness_shares(&[], &[], &steady, &curves);
+    let shares = loudness_shares(&[], &[], &steady, &curves, Resolution::CLICK.bin_db);
     assert!((shares[0] / shares[1] - 1.0).abs() < 1e-12, "{shares:?}");
     let weather = weather_of(55.0);
     let alone = [passes(&weather, 55.0, 0.05)];
-    let shares = loudness_shares(&alone, &[0], &[[0.0; PERIODS]], &curves);
+    let shares = loudness_shares(
+        &alone,
+        &[0],
+        &[[0.0; PERIODS]],
+        &curves,
+        Resolution::CLICK.bin_db,
+    );
     let whole = nden(&alone, [0.0; PERIODS], &curves);
     assert!(
         (shares[0] / whole - 1.0).abs() < 1e-9,
@@ -89,6 +95,7 @@ fn a_rare_loud_pass_takes_less_than_its_energy() {
         &[0],
         &[[0.0; PERIODS], [energy(55.0); PERIODS]],
         &curves,
+        Resolution::CLICK.bin_db,
     );
     let train_part = shares[0] / (shares[0] + shares[1]);
     assert!(train_part > 0.0 && train_part < 0.3, "{train_part}");
@@ -108,7 +115,13 @@ fn shares_split_exactly_the_moments_of_the_distributions() {
         passes(&far, 50.0, 0.3),
         Line::of(&bells.group(), &Passes::read(bells.layer, &fields)).expect("an event line"),
     ];
-    let shares = loudness_shares(&lines, &[0, 1, 2], &[[0.0; PERIODS]; 3], &curves);
+    let shares = loudness_shares(
+        &lines,
+        &[0, 1, 2],
+        &[[0.0; PERIODS]; 3],
+        &curves,
+        Resolution::CLICK.bin_db,
+    );
     let summed: f64 = shares.iter().sum();
     let whole = nden(&lines, [0.0; PERIODS], &curves);
     assert!((summed / whole - 1.0).abs() < 1e-4, "{summed} {whole}");
@@ -143,7 +156,13 @@ fn every_line_and_every_steady_part_has_one_row() {
     let flight_lines = Line::flight_passes(&flights);
     let passes = |c: &Group| traffic(c).map(|fields| Passes::read(c.layer, &fields));
     let (lines, remainder) = click_lines(&selections, &flight_lines, &passes).unwrap();
-    let shares = row_shares(&selections, &[&road, &site], (&lines, remainder), &curves);
+    let shares = row_shares(
+        &selections,
+        &[&road, &site],
+        (&lines, remainder),
+        &curves,
+        Resolution::CLICK.bin_db,
+    );
     let total: f64 = shares.listed.iter().sum::<f64>() + shares.aircraft + shares.rest;
     assert!((total - 1.0).abs() < 1e-12, "{shares:?}");
     assert!(shares.listed.iter().all(|&share| share > 0.0), "{shares:?}");

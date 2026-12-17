@@ -1,5 +1,6 @@
 //! Streamed shares preserve the precision needed by the click list's cutoff.
 
+use super::rows::shot_bands_db;
 use super::*;
 use crate::percentiles::tests::contributor;
 use crate::rows::Row;

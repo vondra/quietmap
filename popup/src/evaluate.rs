@@ -116,12 +116,19 @@ pub fn received_energy(
         .map(|received| period_sums(&received.bands))
 }
 
-/// Adds `weight` times what one ray with its `terms` delivers of `emission` to `received`.
+/// Each period's weight in Lden: its share of the day times its penalty.
+fn lden_weights() -> [f64; PERIODS] {
+    std::array::from_fn(|period| PERIOD_HOURS[period] / 24.0 * energy(PERIOD_PENALTY_DB[period]))
+}
+
+/// Adds `weight` times what one ray with its `terms` delivers of `emission` to `received`, its
+/// edges weighted by `lden_weights` ([`lden_weights`]).
 fn add_ray(
     received: &mut Received,
     emission: &[[f64; BANDS]; PERIODS],
     terms: &RayTerms,
     weight: f64,
+    lden_weights: &[f64; PERIODS],
 ) {
     let air = terms.air_db.map(|db| energy(-db));
     let after = |attenuation_db: &[f64; BANDS]| -> [f64; BANDS] {
@@ -134,7 +141,7 @@ fn add_ray(
     let path = &mut received.path;
     let edge = &mut received.edges[terms.calm_edge as usize];
     for (period, powers) in emission.iter().enumerate() {
-        let lden = PERIOD_HOURS[period] / 24.0 * energy(PERIOD_PENALTY_DB[period]);
+        let lden = lden_weights[period];
         for (band, power) in powers.iter().enumerate() {
             let power = weight * power;
             edge[0] += lden * power * air[band];
@@ -284,8 +291,15 @@ pub fn received_bands(
             source.height_m,
         ),
     };
+    let lden_weights = lden_weights();
     source_rays(receiver, candidate, source, scratch, &mut |ray| {
-        add_ray(&mut received, &source.energy, &ray.terms, ray.weight)
+        add_ray(
+            &mut received,
+            &source.energy,
+            &ray.terms,
+            ray.weight,
+            &lden_weights,
+        )
     })?;
     Ok(received)
 }
@@ -315,12 +329,8 @@ fn ray(
             .crossings(point, receiver.position, &mut scratch.crossings)?;
         without_own_walls(receiver, &mut scratch.crossings);
     }
-    let p = std::array::from_fn(|period| {
-        receiver
-            .weather
-            .favourable
-            .at(period, receiver.azimuth(point))
-    });
+    let azimuth = receiver.azimuth(point);
+    let p = std::array::from_fn(|period| receiver.weather.favourable.at(period, azimuth));
     Ok(ray_terms(
         &scratch.profile,
         &scratch.crossings,

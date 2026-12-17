@@ -27,7 +27,7 @@ use crate::aircraft::boxes::AIRCRAFT_REACH_M;
 use crate::answer::{RECEIVER_HEIGHT_M, rings_needed};
 use crate::building::{BuildingClick, Facade};
 use crate::candidates::GROUND_REACH_M;
-use crate::obstacles::{Footprint, Scene, exterior_anchor_and_seed};
+use crate::obstacles::{Footprint, Scene};
 use crate::scene::Ground;
 use physics::weather::PlaceWeather;
 use tiles::geo::{LocalFrame, Mercator, TileId};
@@ -70,20 +70,17 @@ impl Place {
         self.building.is_none()
     }
 
-    /// Reproducible sampling seed for `ring` (click-based outdoors, exterior-based indoors).
-    pub fn ring_seed(&self, lat: f64, lon: f64, ring: u32) -> u64 {
+    /// Reproducible sampling seed for `ring`: the click's outdoors, the exterior's indoors.
+    pub fn ring_seed(&self, ring: u32) -> u64 {
         let base = match &self.building {
-            Some(b) => b.exterior_seed,
-            None => lat.to_bits() ^ lon.to_bits().rotate_left(32),
+            Some(building) => building.exterior_seed,
+            None => self.anchor_lat.to_bits() ^ self.anchor_lon.to_bits().rotate_left(32),
         };
         base ^ u64::from(ring)
     }
 
-    /// Minimum horizontal distance (m) from `tile` to the receiver bounding box.
+    /// Minimum horizontal distance (m) from `tile` to the receivers' bounding box.
     pub fn tile_gap_m(&self, tile: TileId) -> f64 {
-        if self.is_outdoor() {
-            return self.frame.tile_gap_m(tile, self.receivers[0].position);
-        }
         let nw = self.frame.to_metres(Mercator {
             x: f64::from(tile.x),
             y: f64::from(tile.y),
@@ -102,16 +99,9 @@ impl Place {
         gap(0).hypot(gap(1))
     }
 
-    /// Rings needed around `self.centre` so every receiver reaches `reach_m`.
+    /// Rings needed around `self.centre` so every receiver reaches `reach_m`: those of the
+    /// receivers' bounding box's farthest corner.
     pub fn rings_needed(&self, reach_m: f64) -> u32 {
-        if self.is_outdoor() {
-            return rings_needed(
-                &self.frame,
-                self.centre,
-                self.receivers[0].position,
-                reach_m,
-            );
-        }
         let corners = [
             [self.rx_low[0], self.rx_low[1]],
             [self.rx_low[0], self.rx_high[1]],
@@ -230,7 +220,6 @@ impl Place {
                         position: r.position,
                         outward_bearing_deg: r.outward_bearing_deg,
                         index,
-                        altitude_m,
                         reflection_db,
                     }),
                 })
@@ -253,14 +242,6 @@ impl Place {
             }),
         })
     }
-}
-
-/// Computes the canonical exterior anchor and seed, returning `None` if the footprint has no rings.
-pub(crate) fn building_anchor(
-    frame: &LocalFrame,
-    footprint: &Footprint,
-) -> Option<(Mercator, u64)> {
-    exterior_anchor_and_seed(frame, footprint)
 }
 
 /// Maximum number of rings a place may need for ground or aircraft around `centre`.

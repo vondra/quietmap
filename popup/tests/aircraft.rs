@@ -136,32 +136,20 @@ fn aircraft_day_energy(release: &Release) -> (f64, usize) {
 fn aircraft_answer(release: &Release) -> (f64, usize, f64, usize) {
     let (lat, lon) = TILE.centre().to_degrees();
     let mut last = None;
-    answer(
-        release,
-        lat,
-        lon,
-        &Options {
-            exact: false,
-            source: Vec::new(),
-            piece: None,
-            surroundings: None,
-            address: false,
-        },
-        &mut |update| {
-            let layer = update
-                .layers
-                .iter()
-                .find(|layer| layer.layer == Layer::Aircraft)
-                .unwrap();
-            last = Some((
-                layer.energy[0],
-                layer.evaluated,
-                layer.nden_sone.unwrap_or(f64::NAN),
-                update.statistics.reads,
-            ));
-            Ok(())
-        },
-    )
+    answer(release, lat, lon, &Options::default(), &mut |update| {
+        let layer = update
+            .layers
+            .iter()
+            .find(|layer| layer.layer == Layer::Aircraft)
+            .unwrap();
+        last = Some((
+            layer.energy[0],
+            layer.evaluated,
+            layer.nden_sone.unwrap_or(f64::NAN),
+            update.statistics.reads,
+        ));
+        Ok(())
+    })
     .unwrap();
     last.unwrap()
 }
@@ -358,32 +346,20 @@ fn every_flight_ring_uses_the_complete_terrain_horizon() {
     let release = Release::open(&root, "2026").unwrap();
     let (lat, lon) = receiver_position.to_degrees();
     let mut updates = 0;
-    answer(
-        &release,
-        lat,
-        lon,
-        &Options {
-            exact: false,
-            source: Vec::new(),
-            piece: None,
-            surroundings: None,
-            address: false,
-        },
-        &mut |update| {
-            let heard = update
-                .layers
-                .iter()
-                .find(|layer| layer.layer == Layer::Aircraft)
-                .unwrap();
-            assert!((10.0 * (heard.energy[0] / expected).log10()).abs() < 1e-6);
-            assert_eq!(
-                update.statistics.reads, 3,
-                "weather, aircraft, terrain, each read once"
-            );
-            updates += 1;
-            Ok(())
-        },
-    )
+    answer(&release, lat, lon, &Options::default(), &mut |update| {
+        let heard = update
+            .layers
+            .iter()
+            .find(|layer| layer.layer == Layer::Aircraft)
+            .unwrap();
+        assert!((10.0 * (heard.energy[0] / expected).log10()).abs() < 1e-6);
+        assert_eq!(
+            update.statistics.reads, 3,
+            "weather, aircraft, terrain, each read once"
+        );
+        updates += 1;
+        Ok(())
+    })
     .unwrap();
     assert!(updates > 1);
     std::fs::remove_dir_all(root).unwrap();

@@ -345,7 +345,7 @@ fn tile_flight_pieces_many_matches_single_receiver_at_reach_ceiling_and_nan() {
             assert_eq!(b3(*ap), b3(pass));
         }
     }
-    // NaN weight and NaN receiver position match parent `tile_flight_pieces`; out-of-range mask
+    // NaN weight and NaN receiver position match a single receiver's pieces; out-of-range mask
     // bits do not panic.
     let mut nan_w = Vec::new();
     bx::tile_flight_pieces_many(

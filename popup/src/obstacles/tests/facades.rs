@@ -1,7 +1,7 @@
 //! Façade receivers of CNOSSOS 2.8 case 1 (dev4 `facade_receivers_tests.rs`): spacing, offsets,
 //! party walls and courtyards. Positions are compared within one int16 step, the storage quantum.
 
-use super::super::facades::facade_receiver_positions;
+use super::super::facades::facade_walls;
 use super::*;
 
 /// The stored footprint around `inside`, and the receivers before and after the party-wall test.
@@ -12,7 +12,7 @@ fn receivers(stock: &Stock, inside: [f64; 2]) -> (Vec<FacadeReceiver>, Vec<Facad
             .unwrap()
             .expect("inside a building");
         let resolution_m = scene.lattice.metres_per_step[0].max(scene.lattice.metres_per_step[1]);
-        let all = facade_receiver_positions(&footprint, resolution_m);
+        let all = facade_walls(&footprint, resolution_m).0;
         (all, scene.facade_receivers(&footprint).unwrap())
     })
 }

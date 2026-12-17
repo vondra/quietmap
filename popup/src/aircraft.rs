@@ -17,7 +17,7 @@ use boxes::{
 use flights::FlightTotals;
 use physics::bands::PERIODS;
 use physics::doc29::screening::ReceiverHorizons;
-use rayon::prelude::*;
+use std::collections::BinaryHeap;
 use tiles::aircraft::Aircraft;
 use tiles::geo::{LocalFrame, TileId};
 
@@ -31,21 +31,6 @@ pub const FINE_BOXES_WITHIN_M: f64 = 3_000.0;
 /// Whether `tile` is read with its fine boxes for a click at the origin of `frame`.
 pub fn reads_fine_boxes(frame: &LocalFrame, tile: TileId) -> bool {
     frame.tile_gap_m(tile, [0.0, 0.0]) <= FINE_BOXES_WITHIN_M
-}
-
-/// Whether `tile` can hold the start of a roll within the rolls' reach of a receiver at `position`
-/// (click metres), a metre for the start's rounding to tile steps.
-pub fn holds_rolls_in_reach(frame: &LocalFrame, tile: TileId, position: [f64; 2]) -> bool {
-    frame.tile_gap_m(tile, position) <= rolls::ROLL_REACH_M + 1.0
-}
-
-/// Whether `tile` can hold a box within the aircraft reach of a receiver at `position` (click
-/// metres). The builder cuts every flight segment at the z12 tile edges before it cuts it into
-/// box pieces (build/src/boxes/place.rs `cut_into_pieces`), so a box's centroid, its pieces'
-/// weighted middle, lies in its own tile: a tile further away than the reach holds none in it
-/// (a metre for the centroid's rounding to tile steps).
-pub fn holds_boxes_in_reach(frame: &LocalFrame, tile: TileId, position: [f64; 2]) -> bool {
-    frame.tile_gap_m(tile, position) <= boxes::AIRCRAFT_REACH_M + 1.0
 }
 
 /// The classes of the flights' passes: [`PASS_CLASS_DB`] wide from [`PASS_LOWEST_DB`] (dB). The
@@ -233,7 +218,7 @@ pub fn ring_aircraft_building(
 /// The kept pieces of every box whose bound on their LAmax is above the list's entry level into
 /// `flights`, loudest bound first.
 pub(crate) fn read_loudest(
-    mut bounds: Vec<(f64, usize, usize)>,
+    bounds: Vec<(f64, usize, usize)>,
     tiles: &[(TileId, Aircraft<'_>)],
     at: (
         &LocalFrame,
@@ -242,9 +227,35 @@ pub(crate) fn read_loudest(
     ),
     flights: &mut FlightTotals,
 ) {
-    bounds.par_sort_unstable_by(loudest_first);
-    read_loudest_in_order(bounds.into_iter(), tiles, at, flights);
+    // Heaped in linear time and popped in order: the search reads a few chunks of the loudest of
+    // what may be half a million boxes (paint/src/loudest.rs).
+    let mut heap: BinaryHeap<LoudestFirst> = bounds.into_iter().map(LoudestFirst).collect();
+    let ordered = std::iter::from_fn(|| heap.pop().map(|LoudestFirst(bound)| bound));
+    read_loudest_in_order(ordered, tiles, at, flights);
 }
+
+/// A box's bound in a max-heap: the first in [`loudest_first`] order on top.
+struct LoudestFirst((f64, usize, usize));
+
+impl Ord for LoudestFirst {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        loudest_first(&other.0, &self.0)
+    }
+}
+
+impl PartialOrd for LoudestFirst {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for LoudestFirst {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for LoudestFirst {}
 
 /// The order the loudest flights' search reads boxes in: by their bound, loudest first, then by
 /// tile and index.
@@ -284,20 +295,17 @@ mod tests {
     use super::*;
     use tiles::geo::Mercator;
 
-    /// Around Prague a z12 tile is 6.28 km wide; from the centre of the click's tile the third tile
-    /// east begins 15.7 km away, within the 16 km reach, the fifth 28.3 km away: no box of it can
-    /// be heard, unless the receiver stands 13 km nearer it (the rule follows the receiver).
+    /// Around Prague a z12 tile is 6.28 km wide: from the centre of the click's tile the second
+    /// tile east begins 9.4 km away, beyond the 3 km of the fine boxes.
     #[test]
-    fn a_tile_beyond_the_reach_holds_no_box_in_reach() {
+    fn a_tile_beyond_three_kilometres_reads_its_far_boxes() {
         let centre = TileId::containing(Mercator::from_degrees(50.08, 14.42));
         let frame = LocalFrame::at(centre.centre());
         let east = |tiles: u32| TileId {
             x: centre.x + tiles,
             ..centre
         };
-        assert!(holds_boxes_in_reach(&frame, east(3), [0.0, 0.0]));
-        assert!(!holds_boxes_in_reach(&frame, east(5), [0.0, 0.0]));
-        assert!(holds_boxes_in_reach(&frame, east(5), [13_000.0, 0.0]));
+        assert!(reads_fine_boxes(&frame, east(0)));
         assert!(!reads_fine_boxes(&frame, east(2)));
     }
 }

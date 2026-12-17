@@ -16,7 +16,6 @@ pub struct Facade {
     pub outward_bearing_deg: f64,
     /// Canonical index among the building's exposed receivers.
     pub index: usize,
-    pub altitude_m: f64,
     pub reflection_db: f64,
 }
 
@@ -74,13 +73,10 @@ pub(crate) fn loudest_and_quietest(
 }
 
 /// Whether `source` at `point` (click metres) is the receiving home `footprint`'s own statistical
-/// outdoor plant and should leave that home's own façade level.
-///
-/// Ownership is resolved against the currently loaded exteriors of `footprint.id` via
-/// [`Scene::footprint_owns_point`]: a single-part home matches by id alone (so concave or courtyard
-/// centroids drop), while a multi-part record assigns each point to its containing part (solid
-/// interior, then courtyard ring, else nearest exterior for slightly shifted centroids).
-pub fn is_own_home_plant(
+/// outdoor plant and should leave that home's own façade level: a home plant of its id that the
+/// footprint owns among its id's loaded exteriors `parts` ([`Scene::footprint_owns_point_among`]).
+pub(crate) fn is_own_home_plant(
+    parts: &[Footprint],
     footprint: &Footprint,
     source: &SourceAttribute,
     point: [f64; 2],
@@ -88,7 +84,7 @@ pub fn is_own_home_plant(
 ) -> bool {
     source.home_plant
         && source.footprint_id == footprint.id
-        && obstacles.footprint_owns_point(footprint, point)
+        && obstacles.footprint_owns_point_among(parts, footprint, point)
 }
 
 #[cfg(test)]

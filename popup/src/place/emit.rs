@@ -32,7 +32,7 @@ impl<'a> PlaceRun<'a> {
         };
 
         let mut listed_flights = self.aircraft.flights.loudest();
-        let (mut out, surroundings_out) = if !last_ring {
+        let (out, surroundings_out) = if !last_ring {
             (partial_place(&self.layers, &self.place), None)
         } else {
             let mut fin = finalize_place(
@@ -46,7 +46,7 @@ impl<'a> PlaceRun<'a> {
                 &self.attributes,
                 &self.cache,
                 self.options.exact,
-                self.place.ring_seed(self.lat, self.lon, ring),
+                self.place.ring_seed(ring),
             )?;
             let run_surroundings = || {
                 compute_surroundings(
@@ -82,9 +82,11 @@ impl<'a> PlaceRun<'a> {
                 );
                 lines_res?;
                 let (track_files, track_bytes) = tracks_res?;
-                self.stats.reads += track_files;
-                self.stats.bytes += track_bytes;
-                self.stats.read_seconds += track_started.elapsed().as_secs_f64();
+                (self.stats).add(
+                    track_files,
+                    track_bytes,
+                    track_started.elapsed().as_secs_f64(),
+                );
                 surroundings
             } else {
                 run_surroundings()
@@ -114,19 +116,16 @@ impl<'a> PlaceRun<'a> {
             building: (self.place.building.as_ref()).map(|b| (b.click, &b.footprint)),
             facade_exposure: out.facade_exposure,
             surroundings: surroundings_out,
-            layers: std::mem::take(&mut out.layers),
-            rows: std::mem::take(&mut out.rows),
+            layers: out.layers,
+            rows: out.rows,
             flights: listed_flights,
             pieces,
             arrival,
+            // The fine terrain a ray read on demand counts from the ground's own count.
             statistics: Statistics {
-                rings_read: ring,
                 reads: self.stats.reads + fine_tiles as usize,
                 bytes: self.stats.bytes + fine_bytes,
-                read_seconds: self.stats.read_seconds,
-                candidate_seconds: self.stats.candidate_seconds,
-                evaluate_seconds: self.stats.evaluate_seconds,
-                elapsed_seconds: self.stats.started.elapsed().as_secs_f64(),
+                ..self.stats.statistics(ring)
             },
             display_record: &display_record,
         };

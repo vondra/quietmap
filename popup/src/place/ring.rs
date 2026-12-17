@@ -10,19 +10,17 @@ use crate::aircraft::{FlightPasses, RingTile, reads_fine_boxes};
 use crate::answer::Options;
 use crate::candidates::GROUND_REACH_M;
 use crate::obstacles::Scene;
+use crate::obstacles::exterior_anchor_and_seed;
+use crate::place::Place;
 use crate::place::select::PlaceLayer;
 use crate::place::setup::{ResolvedRing1, compute_surroundings};
-use crate::place::{Place, building_anchor};
 use crate::release::{Release, RingFiles};
 use crate::scene::Ground;
-use crate::selection::LayerSelection;
 use crate::update::{Update, empty_answer};
 use physics::bands::PERIODS;
 use rayon::prelude::*;
-use std::time::Instant;
 use tiles::Kind;
 use tiles::geo::{Mercator, TileId};
-use tiles::sources::Layer;
 
 /// Accumulated aircraft state across rings for every receiver of `place`.
 pub(crate) struct AircraftState {
@@ -113,16 +111,6 @@ impl AircraftState {
     }
 }
 
-/// Counters updated across rings and emitted inside `Update::statistics`.
-pub(crate) struct RunStats {
-    pub reads: usize,
-    pub bytes: u64,
-    pub read_seconds: f64,
-    pub candidate_seconds: f64,
-    pub evaluate_seconds: f64,
-    pub started: Instant,
-}
-
 /// Reads ring `ring > 1` tiles needed for ground and aircraft reaches.
 pub(crate) fn read_outer_ring(
     release: &Release,
@@ -146,6 +134,10 @@ pub(crate) fn read_outer_ring(
         kinds.extend([Kind::Aircraft, Kind::AircraftFar, Kind::AircraftRolls]);
     }
     let fine = |tile: TileId| reads_fine_boxes(&place.frame, tile);
+    // A metre for a source's, a box centroid's or a roll start's rounding to tile steps. The
+    // builder cuts every flight segment at the z12 tile edges before it cuts it into box pieces
+    // (build/src/boxes/place.rs `cut_into_pieces`), so a box's centroid, its pieces' weighted
+    // middle, lies in its own tile: a tile further away than the reach holds none in it.
     let files = RingFiles::read(release, tiles, kinds, |tile, kind| match kind {
         Kind::Sources => place.tile_gap_m(tile) <= GROUND_REACH_M + 1.0,
         Kind::Aircraft => fine(tile),
@@ -167,7 +159,6 @@ pub(crate) fn build_place(
     options: &Options,
     ground: &Ground,
     obstacles: &mut Scene<'_>,
-    io: (usize, u64, f64, Instant),
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<Option<Place>, String> {
     if let Some((anchor, exterior_seed, footprint_id)) = setup.anchor_info {
@@ -177,7 +168,7 @@ pub(crate) fn build_place(
             .building_parts(footprint_id)
             .into_vec()
             .into_iter())
-        .find(|part| building_anchor(&setup.frame, part) == Some((anchor, exterior_seed)))
+        .find(|part| exterior_anchor_and_seed(&setup.frame, part) == Some((anchor, exterior_seed)))
         .ok_or("building disappeared after exterior re-anchoring")?;
         let building_place = Place::building(
             anchor,
@@ -197,17 +188,13 @@ pub(crate) fn build_place(
                 Some(&building.footprint),
                 options.surroundings.as_ref(),
             );
-            let empty_selections: Vec<LayerSelection> =
-                Layer::ALL.iter().map(|&l| LayerSelection::new(l)).collect();
             empty_answer(
                 lat,
                 lon,
-                setup.frame,
                 ground,
                 (building.click, &building.footprint),
-                &empty_selections,
                 surroundings,
-                io,
+                setup.stats.statistics(1),
                 emit,
             )?;
             return Ok(None);

@@ -118,7 +118,6 @@ pub fn answer(
         click_origin,
         setup,
         options,
-        started,
         &outer_rings,
         emit,
     )?

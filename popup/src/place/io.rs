@@ -35,8 +35,7 @@ pub(crate) fn ring1_matches_anchor(
     if click_centre != anchor_centre {
         return false;
     }
-    let tiles = [anchor_centre.ring(0), anchor_centre.ring(1)].concat();
-    tiles
+    ring1_tiles(anchor_centre)
         .into_iter()
         .all(|tile| reads_fine_boxes(click_frame, tile) == reads_fine_boxes(anchor_frame, tile))
 }
@@ -66,87 +65,60 @@ pub(crate) fn parse_ring1_obstacles<'a>(
     Ok(scene)
 }
 
+/// The tiles of ring 1 around `centre`: it and its eight neighbours.
+pub(crate) fn ring1_tiles(centre: TileId) -> Vec<TileId> {
+    [centre.ring(0), centre.ring(1)].concat()
+}
+
+/// Every kind ring 1 reads.
+pub(crate) const RING1_KINDS: [Kind; 6] = [
+    Kind::Terrain,
+    Kind::Obstacles,
+    Kind::Sources,
+    Kind::Aircraft,
+    Kind::AircraftFar,
+    Kind::AircraftRolls,
+];
+
+/// Whether ring 1 around a click at the origin of `frame` reads `kind` of `tile`: the fine
+/// aircraft boxes near the click, the far ones beyond, everything else.
+pub(crate) fn ring1_wants(frame: &LocalFrame, tile: TileId, kind: Kind) -> bool {
+    match kind {
+        Kind::Aircraft => reads_fine_boxes(frame, tile),
+        Kind::AircraftFar => !reads_fine_boxes(frame, tile),
+        _ => true,
+    }
+}
+
 /// Builds ring 1 around `anchor_centre`, reusing already-read files from `click_ring1` whose kind
-/// was requested identically in both frames.
+/// was requested identically in both frames; its counts are of the files it reads itself.
 pub(crate) fn anchor_ring1(
     release: &Release,
     click_frame: &LocalFrame,
     click_ring1: &RingFiles,
     anchor_frame: &LocalFrame,
     anchor_centre: TileId,
-) -> Result<(RingFiles, usize, u64, f64), String> {
-    let tiles = [anchor_centre.ring(0), anchor_centre.ring(1)].concat();
-    let kinds = vec![
-        Kind::Terrain,
-        Kind::Obstacles,
-        Kind::Sources,
-        Kind::Aircraft,
-        Kind::AircraftFar,
-        Kind::AircraftRolls,
-    ];
-    let want_anchor = |tile: TileId, kind: Kind| match kind {
-        Kind::Aircraft => reads_fine_boxes(anchor_frame, tile),
-        Kind::AircraftFar => !reads_fine_boxes(anchor_frame, tile),
-        _ => true,
-    };
+) -> Result<RingFiles, String> {
+    let want_anchor = |tile: TileId, kind: Kind| ring1_wants(anchor_frame, tile, kind);
     let had_in_click = |tile: TileId, kind: Kind| -> Option<Option<&[u8]>> {
         let idx = click_ring1.tiles.iter().position(|&t| t == tile)?;
-        let click_wanted = match kind {
-            Kind::Aircraft => reads_fine_boxes(click_frame, tile),
-            Kind::AircraftFar => !reads_fine_boxes(click_frame, tile),
-            _ => true,
-        };
-        click_wanted.then(|| click_ring1.file(idx, kind))
+        ring1_wants(click_frame, tile, kind).then(|| click_ring1.file(idx, kind))
     };
-    let mut missing = Vec::new();
-    for &tile in &tiles {
-        for &kind in &kinds {
-            if want_anchor(tile, kind) && had_in_click(tile, kind).is_none() {
-                missing.push((tile, kind));
+    let tiles = ring1_tiles(anchor_centre);
+    let mut ring = RingFiles::read(release, tiles, RING1_KINDS.to_vec(), |tile, kind| {
+        want_anchor(tile, kind) && had_in_click(tile, kind).is_none()
+    })?;
+    for (tile_index, &tile) in ring.tiles.iter().enumerate() {
+        for (kind_index, &kind) in ring.kinds.iter().enumerate() {
+            if want_anchor(tile, kind)
+                && let Some(existing) = had_in_click(tile, kind)
+            {
+                ring.files[tile_index * ring.kinds.len() + kind_index] =
+                    existing.map(<[u8]>::to_vec);
             }
         }
     }
-    let started = std::time::Instant::now();
-    let fetched = if missing.is_empty() {
-        Vec::new()
-    } else {
-        tiles::square::read_tiles(&release.year_root, &missing)?
-    };
-    let extra_seconds = started.elapsed().as_secs_f64();
-    let mut fetched_iter = fetched.into_iter();
-    let (mut extra_reads, mut extra_bytes) = (0usize, 0u64);
-    let mut files = Vec::with_capacity(tiles.len() * kinds.len());
-    for &tile in &tiles {
-        for &kind in &kinds {
-            if !want_anchor(tile, kind) {
-                files.push(None);
-            } else if let Some(existing) = had_in_click(tile, kind) {
-                files.push(existing.map(|b| b.to_vec()));
-            } else {
-                let bytes = fetched_iter.next().expect("one read per missing tile");
-                if let Some(b) = &bytes {
-                    extra_reads += 1;
-                    extra_bytes += b.len() as u64;
-                }
-                files.push(bytes);
-            }
-        }
-    }
-    let total_bytes = files.iter().flatten().map(|f| f.len() as u64).sum();
-    let total_count = files.iter().filter(|f| f.is_some()).count();
-    Ok((
-        RingFiles {
-            tiles,
-            kinds,
-            files,
-            bytes: total_bytes,
-            tile_count: total_count,
-            read_seconds: extra_seconds,
-        },
-        extra_reads,
-        extra_bytes,
-        extra_seconds,
-    ))
+    Ok(ring)
 }
 
 /// Parses one ring's tiles in parallel into `ground`, `obstacles` (when `parse_obstacles` is true),

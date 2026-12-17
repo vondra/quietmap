@@ -16,7 +16,7 @@ use crate::place::select::PlaceLayer;
 use crate::place::wall_pilot::pilot_wall_selections;
 use crate::place::walls::{PilotRays, PilotWallOutput, PreparedRetained};
 use crate::selection::{LayerSelection, total_energy};
-use crate::shares::{row_shares, row_shares_at_bin_db};
+use crate::shares::row_shares;
 use crate::update::{Contributor, all_contributors, listed};
 use physics::bands::PERIODS;
 use rayon::prelude::*;
@@ -100,12 +100,11 @@ pub(crate) fn finish_wall(
     let sounds = layer_sounds(&selections);
     let place_curves = curves(&sounds, &flight_sound);
     let own_layer_curves = layer_curves(&sounds, &flight_sound);
-    let mut groups: Vec<Group> = selections
+    let groups: Vec<Group> = selections
         .iter()
         .flat_map(|s| s.contributors.values())
         .map(Contributor::group)
         .collect();
-    groups.sort_unstable_by_key(|g| g.key);
     let place = place_loudness(
         &groups,
         &sounds,
@@ -118,7 +117,13 @@ pub(crate) fn finish_wall(
         .filter(|c| listed(c))
         .collect();
     heard.sort_unstable_by_key(|c| c.group_key);
-    let shares = row_shares(&selections, &heard, (&lines, steady), &place_curves);
+    let shares = row_shares(
+        &selections,
+        &heard,
+        (&lines, steady),
+        &place_curves,
+        Resolution::CLICK.bin_db,
+    );
     let mut group_shares = BTreeMap::new();
     for (c, s) in heard.iter().zip(shares.listed) {
         group_shares.insert(c.group_key, s);
@@ -261,13 +266,12 @@ pub(crate) fn build_wall_pilots(
                         },
                     })
                     .collect();
-                let mut groups: Vec<Group> = state
+                let groups: Vec<Group> = state
                     .selections
                     .iter()
                     .flat_map(|s| s.contributors.values())
                     .map(Contributor::group)
                     .collect();
-                groups.sort_unstable_by_key(|g| g.key);
                 let pl = place_loudness(
                     &groups,
                     &sounds,
@@ -286,7 +290,7 @@ pub(crate) fn build_wall_pilots(
                     .filter(|c| listed(c))
                     .collect();
                 heard.sort_unstable_by_key(|c| c.group_key);
-                let shares = row_shares_at_bin_db(
+                let shares = row_shares(
                     &state.selections,
                     &heard,
                     (&lines, steady),

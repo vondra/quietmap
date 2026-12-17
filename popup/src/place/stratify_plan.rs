@@ -25,7 +25,6 @@ const ROUND_TWO_PICKS_PER_STRATUM: usize = 4;
 const WATCHED_TOP_ROWS: usize = 6;
 
 /// One perimeter quarter's sampling plan for a round.
-#[derive(Clone, Debug)]
 pub(crate) struct StratumPlan {
     /// All receiver indices belonging to this quarter (in canonical perimeter order).
     #[cfg(test)]

@@ -25,8 +25,8 @@ pub struct LayerAnswer {
     pub omitted_bound: [f64; PERIODS],
     pub evaluated: usize,
     pub candidates: usize,
-    /// The aircraft layer's own Nden, its flights and its ground operations alone (the final
-    /// update's): shown when its row opens.
+    /// The layer's own Nden, its sources alone (the final update's; the aircraft layer's: its
+    /// flights and its airports' ground operations): shown when its row opens.
     pub nden_sone: Option<f64>,
     /// The aircraft row's share of the click's loudness (the final update's): what ranks it, one
     /// row, in the visitor's list.
@@ -94,7 +94,7 @@ pub struct Statistics {
 /// One streamed update.
 pub struct Update<'u> {
     pub partial: bool,
-    /// The levels exceeded 10, 50 and 90 % of the time (the final update's; none for a building
+    /// The levels exceeded 5, 10, 50 and 90 % of the time (the final update's; none for a building
     /// without a façade).
     pub percentiles: Option<crate::percentiles::Percentiles>,
     /// How loud the click sounds, Nden (the final update's).
@@ -134,23 +134,6 @@ pub struct Update<'u> {
     pub statistics: Statistics,
     /// The display record of a contributor: its display fields by name.
     pub display_record: &'u dyn Fn(DisplayRef, Layer) -> Result<serde_json::Value, String>,
-}
-
-pub fn layer_answers(selections: &[LayerSelection]) -> Vec<LayerAnswer> {
-    selections
-        .iter()
-        .map(|selection| LayerAnswer {
-            layer: selection.layer,
-            energy: selection.answer_energy(),
-            omitted_bound: selection.uncertainty(),
-            evaluated: selection.evaluated,
-            candidates: selection.covered + selection.pending.len(),
-            nden_sone: None,
-            share: None,
-            unlisted: None,
-            unlisted_sources: 0,
-        })
-        .collect()
 }
 
 /// Whether the visitor's list may name a ground contributor: above 0 dB Lden (the popup's display
@@ -213,16 +196,13 @@ pub fn all_contributors(selections: &[LayerSelection]) -> impl Iterator<Item = &
 }
 
 /// The one and final update of a building without an exposed façade: no levels.
-#[allow(clippy::too_many_arguments)]
-pub fn empty_answer(
+pub(crate) fn empty_answer(
     lat: f64,
     lon: f64,
-    frame: LocalFrame,
     ground: &Ground,
     building: (BuildingClick, &Footprint),
-    selections: &[LayerSelection],
     surroundings: Option<crate::surroundings::Surroundings>,
-    (reads, bytes, read_seconds, started): (usize, u64, f64, std::time::Instant),
+    statistics: Statistics,
     emit: &mut dyn FnMut(&Update) -> Result<(), String>,
 ) -> Result<(), String> {
     let no_display = |_: DisplayRef, _: Layer| -> Result<serde_json::Value, String> {
@@ -237,27 +217,31 @@ pub fn empty_answer(
         aircraft_events: None,
         lat,
         lon,
-        frame,
+        frame: ground.frame,
         receiver_altitude_m: ground.at([0.0, 0.0])?.height_m + RECEIVER_HEIGHT_M,
         reflection_db: 0.0,
         weather: None,
         building: Some(building),
         facade_exposure: None,
         surroundings,
-        layers: layer_answers(selections),
+        layers: (Layer::ALL.iter())
+            .map(|&layer| LayerAnswer {
+                layer,
+                energy: [0.0; PERIODS],
+                omitted_bound: [0.0; PERIODS],
+                evaluated: 0,
+                candidates: 0,
+                nden_sone: None,
+                share: None,
+                unlisted: None,
+                unlisted_sources: 0,
+            })
+            .collect(),
         rows: Vec::new(),
         flights: Vec::new(),
         pieces: Vec::new(),
         arrival: None,
-        statistics: Statistics {
-            rings_read: 1,
-            reads,
-            bytes,
-            read_seconds,
-            candidate_seconds: 0.0,
-            evaluate_seconds: 0.0,
-            elapsed_seconds: started.elapsed().as_secs_f64(),
-        },
+        statistics,
         display_record: &no_display,
     })
 }

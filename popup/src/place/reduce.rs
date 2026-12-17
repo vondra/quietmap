@@ -33,7 +33,7 @@ use tiles::sources::Layer;
 /// one 8-thread wave; larger buildings use nested `8 -> 16` stratified walls with an all-wall pilot.
 const CENSUS_LIMIT: usize = PERIMETER_STRATA * ROUND_ONE_PICKS_PER_STRATUM;
 
-/// Finalised outputs returned to `answer::answer` for the update line.
+/// Finalised outputs returned to `PlaceRun::emit_update` for the update line.
 pub(crate) struct FinalPlace {
     pub percentiles: Option<Percentiles>,
     pub loudness: Option<Loudness>,
