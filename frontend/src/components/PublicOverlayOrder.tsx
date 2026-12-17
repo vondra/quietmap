@@ -3,9 +3,9 @@ import { useEffect } from 'react'
 import { useMap } from 'react-map-gl/maplibre'
 import { overlayAnchorId } from '../utils/overlay-anchor'
 
-// Area shading below labels (the reachable area, the circle the phone may stand in); stay pins below the
+// Area shading below labels (the reachable area); stay pins below the
 // selected point, source highlight and rays.
-const SHADING = ['isochron', 'where-standing']
+const SHADING = ['isochron']
 const ABOVE = ['stays', 'clicked-point', 'flight-track', 'segment-fan']
 
 export default function PublicOverlayOrder() {
