@@ -59,13 +59,16 @@ function queryBecomes(change: (query: URLSearchParams) => void) {
 export const forgetWord = (word: string) => queryBecomes(query => query.delete(word))
 
 const named = parseHash().detailPosition
+/** Whether this page is one loaded again: what the tab keeps of the page before is then this page's too. */
+const loadedAgain = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'
 /** Whether the visitor came to record: by /?record, or handed over from an app's browser, on a touch
- *  screen; kept for the tab, through a reload. The place then shows its microphone as a button with its
- *  word, not an icon to guess (PlaceMedia; a tester on a Pixel, 2026-12-17). */
+ *  screen; so this page, and the same page loaded again, not the next address followed in the tab. The
+ *  place then shows its microphone as a button with its word, not an icon to guess (PlaceMedia; a tester
+ *  on a Pixel, 2026-12-17). */
 const CAME_TO_RECORD = 'quietmap.came-to-record'
 export const cameToRecord = window.matchMedia('(pointer: coarse)').matches
-  && (['record', HANDED_OVER].some(word => new URLSearchParams(window.location.search).has(word)) || tabKeeps.get(CAME_TO_RECORD) !== null)
-if (cameToRecord) tabKeeps.set(CAME_TO_RECORD, '1')
+  && (['record', HANDED_OVER].some(word => new URLSearchParams(window.location.search).has(word)) || (loadedAgain && tabKeeps.get(CAME_TO_RECORD) !== null))
+tabKeeps.set(CAME_TO_RECORD, cameToRecord ? '1' : null)
 /** Read as the page starts: on a touch screen, where a visitor stands at the place and the microphone
  *  is; a place the address names is the one it opens. The word leaves the address once a place is open,
  *  which a reload or a copied link then opens; until then it stays, for the page opened in another browser. */
@@ -97,7 +100,7 @@ function stands(change: Partial<Standing>, again = false) {
 const KEPT = 'quietmap.place-by-phone'
 const keptAs = (place: Position) => `${place.lat},${place.lng}`
 let startsAtThePhonesPlace = named !== null && (new URLSearchParams(window.location.search).get(HANDED_OVER) === AT_THE_PHONES_PLACE
-  || (tabKeeps.get(KEPT) === keptAs(named) && (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type === 'reload'))
+  || (loadedAgain && tabKeeps.get(KEPT) === keptAs(named)))
 let placeByPhone: Position | null = null
 function byPhone(place: Position | null) {
   placeByPhone = place
