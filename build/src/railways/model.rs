@@ -179,7 +179,7 @@ impl RailModel {
     }
 
     pub fn period_shares(&self, country: [u8; 2], rail_type: u8) -> PeriodShares {
-        if rail_type != 0 {
+        if rail_type != crate::codes::RailType::Rail as u8 {
             return PeriodShares {
                 pax: self.urban_periods,
                 frt: self.urban_periods,
@@ -203,9 +203,10 @@ impl RailModel {
         country: [u8; 2],
         mode: u8,
     ) -> (f64, f64) {
-        let [mut passenger, mut freight] = if rail_type == 0 {
-            let mut prior = self.usage_priors[usize::from(usage.min(3))];
-            if usage == 0 {
+        use crate::codes::{RailTrafficMode, RailType, RailUsage};
+        let [mut passenger, mut freight] = if rail_type == RailType::Rail as u8 {
+            let mut prior = self.usage_priors[usize::from(usage.min(RailUsage::Other as u8))];
+            if usage == RailUsage::Main as u8 {
                 let iso = std::str::from_utf8(&country).unwrap_or("");
                 if let Some(value) = self.mainline_freight.get(iso) {
                     prior[1] = *value;
@@ -213,12 +214,12 @@ impl RailModel {
             }
             prior
         } else {
-            self.type_priors[usize::from(rail_type.min(6))]
+            self.type_priors[usize::from(rail_type.min(RailType::Horn as u8))]
         };
-        if mode == 1 {
+        if mode == RailTrafficMode::Passenger as u8 {
             freight = 0.0;
         }
-        if mode == 2 {
+        if mode == RailTrafficMode::Freight as u8 {
             passenger = 0.0;
         }
         (passenger, freight)

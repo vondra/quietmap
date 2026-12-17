@@ -131,30 +131,35 @@ pub(crate) fn building_load(
     let gfa = gross_floor_m2(storeys, area_m2);
     let dwellings =
         |per_dwelling: f64, cap: f64| ((gfa / per_dwelling).floor().max(1.0).min(cap), 0.0);
-    if building_type == 0 && area_m2.is_some_and(|area| area < SHED_UP_TO_M2) {
+    use crate::codes::BuildingType;
+    let kind = BuildingType::from_code(building_type);
+    if kind == BuildingType::Residential && area_m2.is_some_and(|area| area < SHED_UP_TO_M2) {
         return (0.0, 0.0);
     }
-    if building_type == 0 && footprint <= HOUSE_UP_TO_M2 && storeys <= HOUSE_UP_TO_STOREYS {
+    if kind == BuildingType::Residential
+        && footprint <= HOUSE_UP_TO_M2
+        && storeys <= HOUSE_UP_TO_STOREYS
+    {
         return dwellings(150.0, 2.0);
     }
     let trips = |size: f64, per_100: f64, floor: f64, cap: f64| {
         (0.0, (size / 100.0 * per_100).clamp(floor, cap))
     };
-    match building_type {
-        1 => trips(gfa, 12.0, 5.0, 3_000.0),
-        2 => trips(gfa, 1.6, 4.0, 1_500.0),
-        3 => trips(gfa, 0.46, 4.0, 368.0),
-        4 => trips(gfa, 33.5, 20.0, 1_104.0),
-        5 => (0.0, 7.36),
-        6 => trips(gfa, tables.hotel_trip_rate, 8.0, f64::INFINITY),
-        7 => (0.0, 3.68),
-        8 => trips(gfa, 1.84, 2.0, 184.0),
-        9 => trips(gfa, 1.23, 2.0, 368.0),
-        10 => (0.0, 0.0),
-        11 => dwellings(120.0, 4.0),
-        12 => trips(footprint, 30.0, 20.0, 20_000.0),
-        13 => trips(footprint, 30.0, 15.0, 2_000.0),
-        _ => dwellings(80.0, 200.0),
+    match kind {
+        BuildingType::Commercial => trips(gfa, 12.0, 5.0, 3_000.0),
+        BuildingType::Warehouse => trips(gfa, 1.6, 4.0, 1_500.0),
+        BuildingType::School => trips(gfa, 0.46, 4.0, 368.0),
+        BuildingType::Hospital => trips(gfa, 33.5, 20.0, 1_104.0),
+        BuildingType::Worship => (0.0, 7.36),
+        BuildingType::Hotel => trips(gfa, tables.hotel_trip_rate, 8.0, f64::INFINITY),
+        BuildingType::ParkingStructure => (0.0, 3.68),
+        BuildingType::Farm => trips(gfa, 1.84, 2.0, 184.0),
+        BuildingType::Public => trips(gfa, 1.23, 2.0, 368.0),
+        BuildingType::Silent => (0.0, 0.0),
+        BuildingType::House => dwellings(120.0, 4.0),
+        BuildingType::FoodRetail => trips(footprint, 30.0, 20.0, 20_000.0),
+        BuildingType::Hospitality => trips(footprint, 30.0, 15.0, 2_000.0),
+        BuildingType::Residential => dwellings(80.0, 200.0),
     }
 }
 

@@ -15,6 +15,7 @@ mod barriers;
 mod boxes;
 mod cli;
 mod climate;
+mod codes;
 mod commands;
 mod commands_aircraft;
 mod commands_aircraft_check;

@@ -28,12 +28,10 @@ pub struct Edge {
 
 impl Edge {
     pub fn family(&self) -> u8 {
-        if self.rail_type == 0 {
-            1
-        } else if self.rail_type == 3 {
-            2
-        } else {
-            0
+        match crate::codes::RailType::from_code(self.rail_type) {
+            crate::codes::RailType::Rail => 1,
+            crate::codes::RailType::NarrowGauge => 2,
+            _ => 0,
         }
     }
     /// The running track a stretch of `span` (a fraction of the edge) keeps: none on a link the

@@ -178,7 +178,9 @@ pub fn class_prior(
     country: [u8; 2],
     traffic_mode: u8,
 ) -> RowTraffic {
-    if service != 0 || rail_type == 5 {
+    if service != crate::codes::RailService::None as u8
+        || rail_type == crate::codes::RailType::Preserved as u8
+    {
         return RowTraffic::default();
     }
     let (passenger, freight) = model.default_traffic(rail_type, usage, country, traffic_mode);

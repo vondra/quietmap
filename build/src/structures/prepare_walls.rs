@@ -163,7 +163,7 @@ pub fn append_walls(
                 geometry::lonlat_to_grid(b.0, b.1),
                 wall.height_m
                     .ok_or_else(|| anyhow::anyhow!("wall has no height"))?,
-                9,
+                crate::codes::HeightSource::OfficialWall as u8,
                 None,
                 &mut ordinal,
             )?;

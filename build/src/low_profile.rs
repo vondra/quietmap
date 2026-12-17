@@ -92,7 +92,9 @@ impl LowProfileLookup {
 /// cell average) know nothing about the individual building; every other source measured or
 /// mapped it.
 pub fn height_is_per_building(height_source: u8) -> bool {
-    !matches!(height_source, 2 | 4)
+    use crate::codes::HeightSource;
+    height_source != HeightSource::AreaDefault as u8
+        && height_source != HeightSource::FallbackDefault as u8
 }
 
 /// dev4 `ring_area_m2`: the Web Mercator shoelace of the z30 corners times cos^2 of their mean

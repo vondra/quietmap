@@ -75,8 +75,7 @@ const SURFACES: [RoadSurface; 5] = [
         ..REFERENCE_SURFACE
     },
 ];
-/// dev4's `traffic_estimated` bits of a row whose four categories all come from a prior.
-const ALL_CATEGORIES_ESTIMATED: u8 = 15;
+use crate::codes::ALL_CATEGORIES_ESTIMATED;
 /// The medium and heavy shares (%) of local streets, as dev4's service tree splits them.
 const LOCAL_SHARES: [f64; 2] = [1.0, 2.0];
 

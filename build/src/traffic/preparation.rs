@@ -208,13 +208,25 @@ pub(crate) fn apply(roads: &mut [Road], structures: &Path, model: &DemandModel) 
                 nodes.len() - 1
             })
         });
-        let local = [5, 6, 7, 9].contains(&road.class);
-        let allowed =
-            local && !road.tunnel && ![2, 4].contains(&road.access) && road.source_id == 0;
+        use crate::codes::{RoadAccess, RoadClass};
+        let local = [
+            RoadClass::Residential as u8,
+            RoadClass::LivingStreet as u8,
+            RoadClass::Service as u8,
+            RoadClass::Unclassified as u8,
+        ]
+        .contains(&road.class);
+        let allowed = local
+            && !road.tunnel
+            && ![RoadAccess::No as u8, RoadAccess::MotorVehicleNo as u8].contains(&road.access)
+            && road.source_id == 0;
         for node in pair {
             if allowed {
                 nodes[node].edges.push(index);
-            } else if road.class < 5 || road.class >= 10 || local {
+            } else if road.class < RoadClass::Residential as u8
+                || road.class >= RoadClass::MotorwayLink as u8
+                || local
+            {
                 nodes[node].exit = true;
             }
         }
@@ -251,11 +263,12 @@ pub(crate) fn apply(roads: &mut [Road], structures: &Path, model: &DemandModel) 
     }
     for index in selected {
         let road = &mut roads[index];
-        if road.class == 7 && !has_buildings {
+        use crate::codes::{ALL_CATEGORIES_ESTIMATED, CountBasis, RoadClass};
+        if road.class == RoadClass::Service as u8 && !has_buildings {
             continue;
         }
         let street = &streets[&street_keys[index]];
-        let trips = if road.class == 7 {
+        let trips = if road.class == RoadClass::Service as u8 {
             let Some([minimum, maximum]) = model.service_trip_bounds else {
                 continue;
             };
@@ -266,7 +279,7 @@ pub(crate) fn apply(roads: &mut [Road], structures: &Path, model: &DemandModel) 
                 continue;
             };
             let background = if road.built_up == 2 {
-                if road.class == 9 {
+                if road.class == RoadClass::Unclassified as u8 {
                     parameters.unclassified_urban
                 } else {
                     parameters.residential_urban
@@ -291,10 +304,10 @@ pub(crate) fn apply(roads: &mut [Road], structures: &Path, model: &DemandModel) 
         let heavy = (total * model.heavy_share).round();
         let moto = (total * model.fleet(road.country.0)[0]).round();
         road.counts = [total - medium - heavy - moto, medium, heavy, moto];
-        road.source_id = 11;
-        road.observation_source_id = 11;
-        road.basis = 3;
-        road.estimated = 15;
+        road.source_id = tiles::sources::SERVICE_TREE_SOURCE_ID;
+        road.observation_source_id = tiles::sources::SERVICE_TREE_SOURCE_ID;
+        road.basis = CountBasis::Allocated as u8;
+        road.estimated = ALL_CATEGORIES_ESTIMATED;
     }
     Ok(())
 }

@@ -111,26 +111,27 @@ impl HeightModel {
         overture: Option<f64>,
         area_m2: f64,
     ) -> (f64, u8) {
+        use crate::codes::HeightSource;
         if let Some(value) = measured {
             (
                 value.clamp(self.measured_bounds_m[0], self.measured_bounds_m[1]),
-                3,
+                HeightSource::Measured as u8,
             )
         } else if let Some(value) = mapped.filter(|h| *h > 0.0 && *h <= BUILDING_HEIGHT_MAX_M) {
-            (value, 0)
+            (value, HeightSource::Mapped as u8)
         } else if floors > 0 {
-            (self.floors_height(floors), 1)
+            (self.floors_height(floors), HeightSource::Floors as u8)
         } else if let Some(value) =
             overture.filter(|h| (self.overture_minimum_m..=BUILDING_HEIGHT_MAX_M).contains(h))
         {
-            (value, 5)
+            (value, HeightSource::Overture as u8)
         } else {
             let bin = self
                 .area_upper_m2
                 .iter()
                 .position(|upper| area_m2 < *upper)
                 .unwrap_or(self.area_upper_m2.len());
-            (self.area_height_m[bin], 2)
+            (self.area_height_m[bin], HeightSource::AreaDefault as u8)
         }
     }
 
@@ -146,9 +147,10 @@ impl HeightModel {
     }
 
     pub fn wall_height(&self, mapped: f32, has_height: bool, country: u16) -> (f64, u8) {
+        use crate::codes::HeightSource;
         // A wall's tag obeys the same bound; outside it the country's wall height stands in.
         if has_height && (0.0..=BUILDING_HEIGHT_MAX_M).contains(&f64::from(mapped)) {
-            return (f64::from(mapped), 0);
+            return (f64::from(mapped), HeightSource::Mapped as u8);
         }
         let bytes = country.to_le_bytes();
         let iso = std::str::from_utf8(&bytes).unwrap_or("");
@@ -157,7 +159,7 @@ impl HeightModel {
                 .get(iso)
                 .copied()
                 .unwrap_or(self.wall_default_m),
-            8,
+            HeightSource::WallDefault as u8,
         )
     }
 }

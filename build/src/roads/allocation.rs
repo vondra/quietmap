@@ -4,6 +4,7 @@ use super::{
     input::Road,
     model::{Model, TrafficDefault},
 };
+use crate::codes::{ALL_CATEGORIES_ESTIMATED, CountBasis, RoadAccess, RoadClass};
 
 pub(super) const MAX_CARRIAGEWAY_SEPARATION_M: f64 = 50.0;
 const MIN_PARALLEL_COSINE: f64 = 0.9659258262890683; // cos(15 degrees)
@@ -116,7 +117,7 @@ struct Carriageway {
 
 fn carriageway(road: &Road, members: &[&Road], model: &Model) -> Carriageway {
     let total = |counts: [f64; 4]| counts.iter().sum::<f64>();
-    if road.basis == 3 {
+    if road.basis == CountBasis::Allocated as u8 {
         return Carriageway {
             counts: road.counts,
             estimated: road.estimated,
@@ -124,10 +125,12 @@ fn carriageway(road: &Road, members: &[&Road], model: &Model) -> Carriageway {
         };
     }
     let measured = road.count_origin_measured && road.counts.iter().any(|v| *v > 0.0);
-    if road.tunnel || (matches!(road.access, 2 | 4) && !measured) {
+    let closed_access =
+        road.access == RoadAccess::No as u8 || road.access == RoadAccess::MotorVehicleNo as u8;
+    if road.tunnel || (closed_access && !measured) {
         return Carriageway {
             counts: [0.0; 4],
-            estimated: 15,
+            estimated: ALL_CATEGORIES_ESTIMATED,
             whole: Some(0.0),
         };
     }
@@ -143,7 +146,7 @@ fn carriageway(road: &Road, members: &[&Road], model: &Model) -> Carriageway {
                 let counts = scale(prior, access);
                 Carriageway {
                     counts,
-                    estimated: 15,
+                    estimated: ALL_CATEGORIES_ESTIMATED,
                     whole: (!one_way || lone).then(|| total(counts)),
                 }
             }
@@ -162,13 +165,13 @@ fn carriageway(road: &Road, members: &[&Road], model: &Model) -> Carriageway {
                 let counts = scale(prior, lane_factor * share * access);
                 Carriageway {
                     counts,
-                    estimated: 15,
+                    estimated: ALL_CATEGORIES_ESTIMATED,
                     whole: lone.then(|| total(counts)),
                 }
             }
         };
     }
-    if road.basis == 1 {
+    if road.basis == CountBasis::Directional as u8 {
         return Carriageway {
             counts: road.counts,
             estimated: road.estimated,
@@ -176,16 +179,21 @@ fn carriageway(road: &Road, members: &[&Road], model: &Model) -> Carriageway {
         };
     }
     let count = members.len();
-    let estimated = if road.basis == 0 || count > 1 || (one_way && road.basis != 4) {
-        15
+    let estimated = if road.basis == CountBasis::Unknown as u8
+        || count > 1
+        || (one_way && road.basis != CountBasis::StreetCrossSection as u8)
+    {
+        ALL_CATEGORIES_ESTIMATED
     } else {
         road.estimated
     };
     // Retain the measured legacy rule: a lone local one-way street can carry its entire count.
     let lone_direction_of_a_two_way_total = one_way
-        && road.basis != 4
+        && road.basis != CountBasis::StreetCrossSection as u8
         && (!road.count_origin_measured
-            || (road.basis == 2 && road.class <= 2 && !road.corridor.is_empty()));
+            || (road.basis == CountBasis::BothDirections as u8
+                && road.class <= RoadClass::Primary as u8
+                && !road.corridor.is_empty()));
     let share = if count > 1 {
         1.0 / count as f64
     } else if lone_direction_of_a_two_way_total {
@@ -235,7 +243,7 @@ pub fn intervals<'a>(
 ) -> Vec<(f64, f64, [f64; 4], u8, f64)> {
     let mut cuts = vec![0.0, 1.0];
     let axis = (road.end.0 - road.start.0, road.end.1 - road.start.1);
-    if road.basis != 3 {
+    if road.basis != CountBasis::Allocated as u8 {
         let mut laterals = vec![(0.0, 0.0)];
         for candidate in candidates {
             if !compatible_alternative(road, candidate) {

@@ -6,12 +6,13 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
+#[repr(u8)]
 pub enum CountBasis {
-    Unknown,
-    Directional,
-    BothDirections,
-    Allocated,
-    StreetCrossSection,
+    Unknown = 0,
+    Directional = 1,
+    BothDirections = 2,
+    Allocated = 3,
+    StreetCrossSection = 4,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]

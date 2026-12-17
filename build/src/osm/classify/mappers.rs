@@ -3,6 +3,7 @@
 //! `width`/`maxspeed` parsers. Pure functions of their inputs — no extract state.
 
 use super::Tags;
+use crate::codes::{RailService, RailTrafficMode, RailType, RailUsage, RoadAccess, RoadClass};
 use crate::osm::ids;
 
 /// Map the open-air feature to its emission class (the ids in [`ids`]). An open
@@ -102,22 +103,23 @@ pub fn opening_hours_fraction(oh: Option<&str>) -> u8 {
 /// tertiary links stay merged with the mainline — their defaults are already
 /// close to urban street flow, so a 20 % discount would under-estimate them.
 pub fn road_class(highway: &str) -> u8 {
-    match highway {
-        "motorway" => 0,
-        "trunk" => 1,
-        "primary" => 2,
-        "secondary" | "secondary_link" => 3,
-        "tertiary" | "tertiary_link" => 4,
-        "residential" => 5,
-        "living_street" => 6,
-        "service" => 7,
-        "track" => 8,
-        "unclassified" => 9,
-        "motorway_link" => 10,
-        "trunk_link" => 11,
-        "primary_link" => 12,
-        _ => 5, // defensive fallback (extractor filter shouldn't let others through)
-    }
+    let class = match highway {
+        "motorway" => RoadClass::Motorway,
+        "trunk" => RoadClass::Trunk,
+        "primary" => RoadClass::Primary,
+        "secondary" | "secondary_link" => RoadClass::Secondary,
+        "tertiary" | "tertiary_link" => RoadClass::Tertiary,
+        "residential" => RoadClass::Residential,
+        "living_street" => RoadClass::LivingStreet,
+        "service" => RoadClass::Service,
+        "track" => RoadClass::Track,
+        "unclassified" => RoadClass::Unclassified,
+        "motorway_link" => RoadClass::MotorwayLink,
+        "trunk_link" => RoadClass::TrunkLink,
+        "primary_link" => RoadClass::PrimaryLink,
+        _ => RoadClass::Residential, // defensive fallback
+    };
+    class as u8
 }
 
 /// Map surface tag to surface_type enum.
@@ -134,16 +136,17 @@ pub fn surface_type(surface: Option<&str>) -> u8 {
 
 /// Map railway tag to rail_type enum.
 pub fn rail_type(railway: &str) -> u8 {
-    match railway {
-        "rail" => 0,
-        "tram" => 1,
+    let kind = match railway {
+        "rail" => RailType::Rail,
+        "tram" => RailType::Tram,
         // Metro shares the light-rail emission family; GTFS metro routes stamp it too.
-        "light_rail" | "subway" => 2,
-        "narrow_gauge" => 3,
-        "funicular" => 4,
-        "preserved" => 5,
-        _ => 0,
-    }
+        "light_rail" | "subway" => RailType::LightRail,
+        "narrow_gauge" => RailType::NarrowGauge,
+        "funicular" => RailType::Funicular,
+        "preserved" => RailType::Preserved,
+        _ => RailType::Rail,
+    };
+    kind as u8
 }
 
 /// Whether a way is a railway that carries trains. Subway is included for its above-ground
@@ -186,13 +189,14 @@ pub fn railway_is_underground(
 /// Map usage tag to rail usage enum. 0=main, 1=branch, 2=industrial, 3=untagged or other.
 /// An untagged line is not evidence of a main line: it takes the moderate default.
 pub fn rail_usage_type(usage: Option<&str>) -> u8 {
-    match usage {
-        Some("main") => 0,
-        Some("branch") => 1,
-        Some("industrial") => 2,
-        Some("tourism") => 4,
-        _ => 3,
-    }
+    let kind = match usage {
+        Some("main") => RailUsage::Main,
+        Some("branch") => RailUsage::Branch,
+        Some("industrial") => RailUsage::Industrial,
+        Some("tourism") => RailUsage::Tourism,
+        _ => RailUsage::Other,
+    };
+    kind as u8
 }
 
 /// Map barrier material tag to enum.
@@ -252,29 +256,31 @@ pub fn oneway_direction(highway: &str, oneway: Option<&str>, junction: Option<&s
 /// OSM's standard is that motor-vehicle-specific tags override generic access.
 pub fn access_type(access: Option<&str>, motor_vehicle: Option<&str>, vehicle: Option<&str>) -> u8 {
     let resolved = motor_vehicle.or(vehicle).or(access);
-    match resolved {
-        Some("no") => 2,
-        Some("private") => 1,
-        Some("destination") => 3,
-        Some("permissive") => 5,
-        Some("customers") => 6,
-        Some("agricultural") => 7,
-        Some("forestry") => 8,
-        _ => 0,
-    }
+    let kind = match resolved {
+        Some("no") => RoadAccess::No,
+        Some("private") => RoadAccess::Private,
+        Some("destination") => RoadAccess::Destination,
+        Some("permissive") => RoadAccess::Permissive,
+        Some("customers") => RoadAccess::Customers,
+        Some("agricultural") => RoadAccess::Agricultural,
+        Some("forestry") => RoadAccess::Forestry,
+        _ => RoadAccess::Yes,
+    };
+    kind as u8
 }
 
 /// Map railway service tag to enum.
 /// 0=none (normal track), 1=yard, 2=siding, 3=spur, 4=crossover.
 /// Pipeline uses this to reduce or zero traffic on service tracks.
 pub fn rail_service_type(service: Option<&str>) -> u8 {
-    match service {
-        Some("yard") => 1,
-        Some("siding") => 2,
-        Some("spur") => 3,
-        Some("crossover") => 4,
-        _ => 0,
-    }
+    let kind = match service {
+        Some("yard") => RailService::Yard,
+        Some("siding") => RailService::Siding,
+        Some("spur") => RailService::Spur,
+        Some("crossover") => RailService::Crossover,
+        _ => RailService::None,
+    };
+    kind as u8
 }
 
 /// Map `railway:traffic_mode` to enum: 0=unknown, 1=passenger, 2=freight, 3=mixed.
@@ -285,12 +291,13 @@ pub fn rail_service_type(service: Option<&str>) -> u8 {
 /// stands alone. The finalizer gives passenger-only lines no freight prior and
 /// freight-only lines no passenger prior; measured evidence still wins over the tag.
 pub fn rail_traffic_mode(traffic_mode: Option<&str>) -> u8 {
-    match traffic_mode {
-        Some("passenger") => 1,
-        Some("freight") => 2,
-        Some("mixed") => 3,
-        _ => 0,
-    }
+    let kind = match traffic_mode {
+        Some("passenger") => RailTrafficMode::Passenger,
+        Some("freight") => RailTrafficMode::Freight,
+        Some("mixed") => RailTrafficMode::Mixed,
+        _ => RailTrafficMode::Unknown,
+    };
+    kind as u8
 }
 
 /// Unified aeroway class used by both airport lines and airport areas.
