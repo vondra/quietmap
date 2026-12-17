@@ -75,11 +75,17 @@ fn collect_candidates<'a>(
     least_scales: [f64; 2],
 ) -> Vec<Candidate<'a>> {
     let lowest_band = EVENT_BANDS_DB[0];
+    // The square's box widened by the reach (Mercator units): a segment beyond it reaches none of
+    // its cells, before its emission and reach are worked out.
     let margin = [
         EVENTS_REACH_M / least_scales[0],
         EVENTS_REACH_M / least_scales[1],
     ];
     let side = (CELLS / CELLS_PER_SIDE) as f64;
+    // The same box in degrees, a millionth of a degree wider: a segment whose ends both lie
+    // beyond one of its sides is beyond the box, found without projecting its ends (the ends'
+    // latitudes clamped as the projection clamps them; east and west split at the antipode, as
+    // `wrap_x` splits, ends near it left to the projection).
     let degrees_per_unit = 360.0 / f64::from(TILES_PER_AXIS);
     let west_deg = receivers.west * degrees_per_unit - 180.0;
     let (west_margin_deg, east_margin_deg) = (
@@ -122,9 +128,12 @@ fn collect_candidates<'a>(
                 return None;
             }
             let (_, emission) = emission_of(segment)?;
+            // The receivers' square's atmosphere, as the popup's flight list reads its place's.
             let emission = emission.in_atmosphere(place);
             let lowest_m = segment.start[2].min(segment.end[2]);
             let above_m = (lowest_m - receivers.highest_m).max(0.0);
+            // Its most anywhere: below the lowest band (a cruise high above) every cell's bound
+            // is too, and its reach is not sought.
             let bound_db = emission.lamax_db(above_m.max(1.0))
                 + INSTALLATION_CORRECTION_MAX_DB
                 + IMPEDANCE_MARGIN_DB;
@@ -165,6 +174,7 @@ fn evaluate_block(
     let provider = usize::from(secondary);
     let [start_position, end_position] = candidate.ends;
     let block = block_row * BLOCKS + block_column;
+    // The block's centre and half diagonal, in its middle row's metres.
     let middle_row = block_row * BLOCK + BLOCK / 2;
     let scales = receivers.scales[middle_row];
     let centre = Mercator {
@@ -197,6 +207,7 @@ fn evaluate_block(
         return;
     }
     let mut changed = false;
+    // Per row of the block, the columns whose cells can lie within the reach.
     let windows: [std::ops::Range<usize>; BLOCK] = std::array::from_fn(|row_in_block| {
         let row = block_row * BLOCK + row_in_block;
         let first = receivers.positions[row * CELLS + block_column * BLOCK];
@@ -230,6 +241,7 @@ fn evaluate_block(
         if horizontal_m > candidate.reach_m {
             continue;
         }
+        // The nearest the segment comes bounds what it can reach here.
         let nearest_m = horizontal_m.hypot((candidate.lowest_m - altitude_m).max(0.0));
         let bound =
             emission.lamax_db(nearest_m) + INSTALLATION_CORRECTION_MAX_DB + IMPEDANCE_MARGIN_DB;
@@ -265,6 +277,7 @@ pub(super) fn flight_moments(
     let least_scales = receivers.least_scales();
     let candidates = collect_candidates(segments, receivers, place, least_scales);
     let mut blocks: HashMap<u32, BlockMoments> = HashMap::new();
+    // The blocks within the reach of the segment's box.
     let blocks_of = |from: f64, to: f64, margin: f64| {
         let cells = CELLS_PER_SIDE as f64;
         let low = ((from.min(to) - margin) * cells / BLOCK as f64).floor();
@@ -333,6 +346,9 @@ pub(super) fn columns_within(
     let (dx, dy) = (end[0] - start[0], end[1] - start[1]);
     let length = dx.hypot(dy);
     if length > 0.0 {
+        // A point (start.x + x, 0) as seen from the start: (x, y) with y = -start.y. Within the
+        // reach of the segment's line: |x uy - y ux| <= reach; between the perpendiculars at its
+        // ends: 0 <= x ux + y uy <= length.
         let (ux, uy, y) = (dx / length, dy / length, -start[1]);
         let interval = |scale: f64, low: f64, high: f64| {
             if scale != 0.0 {

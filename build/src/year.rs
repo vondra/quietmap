@@ -304,7 +304,8 @@ impl Manifest {
     }
 }
 
-/// The roles of a day in an aircraft sampling window (the P/B + S/I estimator).
+/// The roles of a day in an aircraft sampling window: its primary flights count (a baseline day),
+/// its flights only the secondary provider saw count (an increment day).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DayRoles {
     pub baseline: bool,
@@ -312,7 +313,9 @@ pub struct DayRoles {
 }
 
 impl DayRoles {
-    /// `(primary, secondary)` weights for a day given the window's `(baseline, increment)` counts.
+    /// `(primary, secondary)` weights of a segment on such a day, given the window's `(baseline,
+    /// increment)` counts: one average day of the window's baseline and increment days (the P/B +
+    /// S/I estimator).
     pub fn weights(self, (baseline, increment): (usize, usize)) -> (f64, f64) {
         let share = |active: bool, count: usize| {
             if active {

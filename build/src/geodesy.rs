@@ -4,8 +4,10 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use tiles::geo::{GlobalSteps, MAX_LATITUDE_DEG, WGS84_A_M};
 
 pub const WEB_MERCATOR_RADIUS_M: f64 = WGS84_A_M;
+/// Full equatorial circumference, metres: 2·π·R.
 pub const EARTH_CIRCUMFERENCE_M: f64 = 40_075_016.685_578_49;
-/// Side of one z30 cell in Web Mercator metres: circumference / 2^30.
+/// The side of a dev4 z30 cell in Web Mercator metres: the circumference over 2^30. The largest
+/// global coordinate, 2^30, stays below i32::MAX, so z30 is the finest grid a global int32 holds.
 pub const Z30_QUANTUM_M: f64 = 0.037_322_767_717_044_72;
 
 // Named metres-per-degree variants retained for byte-identical outputs across modules.
@@ -35,31 +37,36 @@ pub fn lat_lon_to_mercator_m(lat_deg: f64, lon_deg: f64) -> [f64; 2] {
     ]
 }
 
-/// Nearest global int16 step to the centre of a z30 cell (y growing north; 8 cells per step).
+/// The nearest global int16 step to the centre of a dev4 z30 cell. dev4's z30 grid counts 2^30
+/// cells from the south-west corner with y growing north; one step is exactly 8 cells.
 pub fn z30_to_global(gx: i32, gy: i32) -> GlobalSteps {
     let x = (2 * i64::from(gx) + 9).div_euclid(16);
     let y = ((1i64 << 31) - 2 * i64::from(gy) + 7).div_euclid(16);
     GlobalSteps { x, y }
 }
 
-/// Web Mercator metres (EPSG:3857) of a z30 cell's south-west corner.
+/// Web Mercator metres (EPSG:3857) of a dev4 z30 cell's south-west corner (dev4's
+/// `grid_to_meters`).
 pub fn z30_corner_mercator_m(gx: i32, gy: i32) -> [f64; 2] {
     [gx, gy].map(|g| (i64::from(g) - (1 << 29)) as f64 * Z30_QUANTUM_M)
 }
 
-/// `(latitude, longitude)` in degrees of a z30 cell's south-west corner.
+/// `(latitude, longitude)` in degrees of a dev4 z30 cell's south-west corner, as dev4 decodes
+/// centroids (`grid_cell_lonlat`).
 pub fn z30_corner_degrees(gx: i32, gy: i32) -> (f64, f64) {
     let [x, y] = z30_corner_mercator_m(gx, gy);
     mercator_to_lat_lon_deg(x, y)
 }
 
-/// The z30 cell holding `(lat, lon)` degrees, latitude clamped to the Mercator limit.
+/// The dev4 z30 cell holding `(lat, lon)` degrees (dev4's `lonlat_to_grid`), latitude clamped to
+/// the Mercator limit.
 pub fn degrees_to_z30(lat: f64, lon: f64) -> (i32, i32) {
     let [x, y] = lat_lon_to_mercator_m(lat.clamp(-MAX_LATITUDE_DEG, MAX_LATITUDE_DEG), lon);
     let cell = |m: f64| ((m / Z30_QUANTUM_M).floor() as i64 + (1 << 29)) as i32;
     (cell(x), cell(y))
 }
 
+/// Fold a longitude into the one canonical interval used by stored points.
 pub fn normalize_longitude(lon_deg: f64) -> f64 {
     if (-180.0..180.0).contains(&lon_deg) {
         lon_deg
@@ -73,6 +80,7 @@ pub fn wrapped_longitude_delta(from_deg: f64, to_deg: f64) -> f64 {
 pub fn wrapped_longitude_midpoint(a_deg: f64, b_deg: f64) -> f64 {
     interpolate_longitude_short_arc(a_deg, b_deg, 0.5)
 }
+/// Canonical longitude at fraction `t` along the short source–receiver arc.
 pub fn interpolate_longitude_short_arc(from_deg: f64, to_deg: f64, t: f64) -> f64 {
     normalize_longitude(from_deg + t * wrapped_longitude_delta(from_deg, to_deg))
 }
@@ -119,7 +127,9 @@ pub fn great_circle_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
     2.0 * 6_371_008.8 * h.sqrt().min(1.0).asin()
 }
 
-/// Cumulative [`flat_dist`] metres along `[lat, lon]` points, starting at `first_m`.
+/// Cumulative [`flat_dist`] metres along `[lat, lon]` points, starting at `first_m`. Left-to-right
+/// additions only, so a reader continuing from a stored interior value reproduces the whole-way
+/// prefix sums bit for bit.
 pub fn cumulative_flat_metres(first_m: f64, points: &[[f64; 2]]) -> Vec<f64> {
     let mut metres = Vec::with_capacity(points.len());
     if points.is_empty() {
@@ -145,7 +155,8 @@ pub fn point_to_segment_2d(point: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
     (point[0] - a[0] - t * dx).hypot(point[1] - a[1] - t * dy)
 }
 
-/// Local-metre projection onto a segment on the shortest longitude arc: `(dist_m, lat, lon, t)`.
+/// Local-metre projection onto a segment on the shortest longitude arc, a degenerate segment
+/// included: `(dist_m, lat, lon, t)`.
 pub fn point_to_segment(
     point_lat: f64,
     point_lon: f64,

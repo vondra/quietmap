@@ -109,7 +109,9 @@ fn run_boxes(options: &Arguments, inputs: &year::YearInputs, out: &Path) -> Resu
         .map(|&square| {
             let bytes = boxes::shuffle::square_bytes(shuffled, square);
             // A box takes about 900 bytes. A square's fine boxes stayed under 1,414 times its day
-            // files' bytes to the power 0.4 at 7,323 squares of the Americas (2026-10-16).
+            // files' bytes to the power 0.4 at 7,323 squares of the Americas (the most, 8.5 million
+            // in 20.9 GB, 2.2 times under), its far boxes under 0.3 times its fine (2026-10-16);
+            // each kind to build counts.
             let fine = 1_414.0 * (bytes as f64).powf(0.4);
             let boxes: f64 = to_build(square)
                 .iter()
@@ -170,7 +172,8 @@ fn run_events(options: &Arguments, inputs: &year::YearInputs, out: &Path) -> Res
                 .iter()
                 .map(|input| bytes.get(input).copied().unwrap_or(0))
                 .sum();
-            // Two days of inputs decoded (152 B/segment) plus per-flight copies and counts.
+            // Two days of the inputs decoded (152 bytes a segment of 80 in the day files) and each
+            // flight's segments copied once more, and the square's counts.
             boxes::run::Job {
                 square,
                 work,

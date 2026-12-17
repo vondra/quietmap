@@ -146,6 +146,7 @@ pub fn build_square(
         days.iter().filter(|(_, roles)| roles.baseline).count(),
         days.iter().filter(|(_, roles)| roles.increment).count(),
     );
+    // A day's segments of the squares within reach, read at once.
     let read_day = |day: &str| -> Result<Vec<FlightSegment>, String> {
         let read: Vec<Vec<FlightSegment>> = inputs
             .par_iter()
@@ -154,6 +155,7 @@ pub fn build_square(
         Ok(read.concat())
     };
     let mut counts = vec![EventCounts::default(); CELLS * CELLS];
+    // The next day is read while this one is counted.
     let mut next = days.first().map(|(day, _)| read_day(day));
     for (index, (_, roles)) in days.iter().enumerate() {
         let segments = next.take().expect("the day read ahead")?;

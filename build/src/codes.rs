@@ -3,7 +3,8 @@
 pub use crate::roads::observation::CountBasis;
 pub use physics::emission::rail::RailType;
 
-/// Bitmask marking all four road vehicle categories as estimated (light/medium/heavy/moto).
+/// dev4's `traffic_estimated` bits of a row whose four categories (light, medium, heavy,
+/// motorcycle) all come from a prior.
 pub const ALL_CATEGORIES_ESTIMATED: u8 = 15;
 
 /// Persisted `usage` code on railway rows.

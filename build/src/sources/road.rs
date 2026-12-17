@@ -587,6 +587,7 @@ fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
     let copy = ctx.copies.contains(&row.row_index);
     let implausible = ctx.held.implausible.contains(&row.row_index);
     let row_guessed = guessed(carried.source, carried.estimated) || copy || implausible;
+    // Which categories are estimates: all of a copy's, none of its count its own.
     let estimated_categories = if copy || implausible {
         ALL_CATEGORIES_ESTIMATED
     } else {
@@ -603,11 +604,17 @@ fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
     };
     // A row closed to motor vehicles carries no guessed traffic (way 977414128 had 317 a day):
     // only what was counted on it and its buses.
+    // A row closed to motor vehicles carries no guessed traffic (way 977414128 had 317 a
+    // day): only what was counted on it and its buses.
     let closed = row_guessed && crate::traffic::CLOSED_ACCESS.contains(&row.access);
     let middle_z30 = (
         ((i64::from(row.row_ends[0]) + i64::from(row.row_ends[2])) / 2) as i32,
         ((i64::from(row.row_ends[1]) + i64::from(row.row_ends[3])) / 2) as i32,
     );
+    // A Thai national highway's rows (motorway to tertiary and unclassified; links and
+    // streets carrying its number are not the highway, nor a way carrying its count beside
+    // it) take the department's traffic of the highway in the row's province: its
+    // vehicle-km there over these rows' length.
     let highway = (row_guessed && !closed && !copy && matches!(row.class_index, 0..=4 | 9))
         .then(|| {
             let (lat, lon) = z30_corner_degrees(middle_z30.0, middle_z30.1);
@@ -638,6 +645,8 @@ fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
         });
     let mut daily = match modelled {
         Some(total) => modelled_flows(ctx.tables, total, row.class_index, row.built_up),
+        // A copy has no count of its own: where no model gives it one it carries none, its
+        // main road beside it carrying the count.
         None if copy => [0.0; 4],
         None if implausible => prior,
         None => country_flows(
@@ -650,10 +659,14 @@ fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
             carried.observation_estimated,
         ),
     };
+    // The department's mean is the traffic across both directions and its shares count
+    // every category, motorcycles and buses among them; a one-way carriageway carries half.
     if let Some(&(_, _, mean, shares, _)) = highway {
         let total = mean * if row.oneway != 0 { 0.5 } else { 1.0 };
         daily = shares.map(|share| share * total);
     }
+    // A US road whose vehicle types nobody counted (HPMS's national layer counts the total
+    // only) carries its state's mix on its road group in its area (VM-4).
     let regional_mix =
         (copy || implausible || carried.observation_estimated == ALL_CATEGORIES_ESTIMATED)
             .then(|| {
@@ -674,6 +687,9 @@ fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
     if closed {
         daily = [0.0; 4];
     }
+    // A copy's or a rejected row's replacement is bounded as a count is, and an estimate over
+    // its lanes cut to them: no lane carries more than the busiest counted lanes (an HOV
+    // lane's model read 31,905 on one lane).
     if copy || implausible || ctx.held.capped.contains(&row.row_index) {
         let most = ctx.held.capacity(row.row_index);
         let total: f64 = daily.iter().sum();
@@ -681,6 +697,8 @@ fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
             daily = daily.map(|flow| flow * most / total);
         }
     }
+    // Guessed traffic takes the motorcycles of the square's counted roads, else of the
+    // country's fleet (dev4 put 2 % on Vietnam's and 15 % on Thailand's class priors).
     if row_guessed && highway.is_none() && regional_mix.is_none() {
         let share = ctx
             .motorcycles
@@ -688,6 +706,8 @@ fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
             .unwrap_or_else(|| country_share(ctx.tables, row.country, row.class_index));
         daily = with_motorcycles(daily, share);
     }
+    // Buses on an uncounted row: two-axle city buses medium, a third articulated heavy, the
+    // trolleybuses among them alike.
     let mut scheduled = [0.0; 2];
     let mut wired = [0.0; 2];
     if let Some(bus) = ctx.bus.filter(|_| row_guessed && highway.is_none()) {
@@ -710,6 +730,7 @@ fn row_daily_traffic(ctx: &RowContext<'_>, row: &RowInputs<'_>) -> RowTraffic {
     } else if modelled.is_some() {
         BUILDING_TRAFFIC_SOURCE_ID
     } else if copy || implausible {
+        // Its buses alone, or its estimate bounded: no dataset counted what it carries.
         PRIOR_SOURCE_ID
     } else {
         carried.source
@@ -732,6 +753,7 @@ struct RowSpeeds {
 }
 
 fn row_speeds(tables: &SourceTables, row: &RowInputs<'_>, fastest_legal: u8) -> RowSpeeds {
+    // A posted value no main road is signed at is a typo, no sign.
     let sign = signed_speed(row.class_index, row.speed_limit, fastest_legal).unwrap_or(0);
     let (base_speed, base_source, posted) = match sign {
         DERESTRICTED_CODE => (DERESTRICTED_SPEED_KMH, "derestricted", None),
@@ -742,6 +764,10 @@ fn row_speeds(tables: &SourceTables, row: &RowInputs<'_>, fastest_legal: u8) -> 
         }
         posted => (f64::from(posted), "osm_posted", Some(posted)),
     };
+    // CNOSSOS-EU drives roundabouts at their legal speed and corrects the braking and
+    // pulling away (2.2.5), where dev4 capped them at 30 km/h (-4.1 dB at 50). The law
+    // wants the mean speed: on a rural single carriageway at a national limit free-flowing
+    // cars drive below it.
     let rural_free_flow = free_flows_below_limit(
         row.class_index,
         row.built_up,
@@ -777,10 +803,14 @@ fn row_attribute(
         z30_corner_degrees(row.row_ends[2], row.row_ends[3]),
     );
     let middle = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+    // CNOSSOS-EU 2.2.2: rolling noise at the place's yearly mean air temperature.
     let air_temperature_c = temperature.at(middle.0, middle.1);
     let road_surface = SURFACES
         .get(row.surface_index)
         .unwrap_or(&REFERENCE_SURFACE);
+    // Each category's day, evening and night shares of its daily flow, by country and road
+    // group: light vehicles and motorcycles, medium and heavy vehicles (lorries run more of
+    // their day at night).
     let [light_shares, heavy_shares] =
         [false, true].map(|heavy| period_shares(tables, row.country, row.class_index, heavy));
     let shares = [
@@ -795,6 +825,8 @@ fn row_attribute(
         VehicleCategory::Heavy,
         VehicleCategory::Motorcycle,
     ];
+    // 2.2.4: a two-way flow is half uphill, half downhill; a one-way flow runs along the
+    // way (1 tagged, 3 roundabout, 4 motorway) or against it (2, oneway=-1).
     let directions: &[(f64, f64)] = match row.oneway {
         0 => &[(0.5, 1.0), (0.5, -1.0)],
         2 => &[(1.0, -1.0)],
@@ -952,6 +984,7 @@ pub fn convert(
             u8s("speed_limit")?,
             u8s("surface_type")?,
         );
+        // The graded-transition speed exists only where dev4's taper step ran; elsewhere none.
         let speed_taper = u8s("speed_taper").ok();
         let (lanes, oneway, junction, built_up) = (
             u8s("lanes")?,
@@ -978,6 +1011,8 @@ pub fn convert(
                 continue;
             }
             let row_index = batch_first_row + row;
+            // A row on a bridge stands on its deck and climbs with it (CNOSSOS-EU 2.2.4), where
+            // the bare earth's slope would read the valley under it.
             let deck_m = bridge
                 .value(row)
                 .then(|| decks.roads.get(&row_ends).copied())

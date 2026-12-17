@@ -66,7 +66,7 @@ pub fn read_table(path: &Path, columns: Option<&[&str]>) -> Result<Option<Table>
     Ok(Some(Table { metadata, batches }))
 }
 
-/// Require a schema metadata stamp on a read table.
+/// Require a schema stamp, so a converter never reads a table of another contract.
 pub fn require_stamp(table: &Table, key: &str, value: &str) -> Result<(), String> {
     require_value(table.metadata.get(key).map(String::as_str), key, value)
 }
