@@ -206,7 +206,7 @@ fn apply_way(
                         .take(count)
                     {
                         let (clat, clon) = centroid(ring);
-                        let square = crate::osm::geometry::square_of(clat, clon);
+                        let square = crate::geometry::square_of(clat, clon);
                         let safe_ring = ring_for_spill(ring, &mut stats.antimeridian_rings_omitted);
                         let safe_holes: Vec<&[[f64; 2]]> = if keep_holes && safe_ring.is_some() {
                             holes
@@ -243,7 +243,7 @@ fn apply_way(
                         hole_tags.insert("qm:horticulture_hole".to_string(), "1".to_string());
                         for hole in &inner_rings {
                             let (clat, clon) = centroid(hole);
-                            let square = crate::osm::geometry::square_of(clat, clon);
+                            let square = crate::geometry::square_of(clat, clon);
                             let safe_ring =
                                 ring_for_spill(hole, &mut stats.antimeridian_rings_omitted);
                             for sq in squares_of_ring(safe_ring, square) {
@@ -287,7 +287,7 @@ fn apply_way(
         }
     } else if !coords.is_empty() {
         let (clat, clon) = centroid(&coords);
-        let square = crate::osm::geometry::square_of(clat, clon);
+        let square = crate::geometry::square_of(clat, clon);
         let ring = if ftype == FeatureType::Leisure && coords.len() == 2 {
             Some(coords.as_slice())
         } else {

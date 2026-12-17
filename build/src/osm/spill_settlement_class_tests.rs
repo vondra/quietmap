@@ -340,7 +340,7 @@ fn road_ref_falls_back_to_old_ref_only_when_empty() {
 #[test]
 fn disk_full_stops_every_spill_row_writer() {
     let dir = std::env::temp_dir().join(format!("osm-spill-full-{}", std::process::id()));
-    let square = crate::osm::geometry::square_of(50.0, 14.0);
+    let square = crate::geometry::square_of(50.0, 14.0);
     for feature in [FeatureType::Road, FeatureType::Building, FeatureType::Poi] {
         let mut spiller = Spiller::new(&dir, 1, Default::default(), &[]).unwrap();
         // Zero capacity makes the actual ENOSPC visible during the row write.

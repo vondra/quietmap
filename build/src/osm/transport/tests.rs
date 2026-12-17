@@ -67,7 +67,7 @@ fn railway_spill_row(
     let geometry = ([50.0, 14.0], [50.001, 14.001], piece.length_m);
     write_segment_row_prefix(
         &mut line,
-        crate::osm::geometry::square_of(50.0, 14.0),
+        crate::geometry::square_of(50.0, 14.0),
         100,
         segment,
         &geometry,

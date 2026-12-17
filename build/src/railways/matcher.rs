@@ -99,8 +99,8 @@ fn expand_halo(squares: &HashSet<[u16; 2]>) -> HashSet<[u16; 2]> {
 }
 
 fn bounds_squares(bounds: [f64; 4]) -> [u16; 4] {
-    let nw = crate::osm::geometry::square_of(bounds[2], bounds[1]);
-    let se = crate::osm::geometry::square_of(bounds[0], bounds[3]);
+    let nw = crate::geometry::square_of(bounds[2], bounds[1]);
+    let se = crate::geometry::square_of(bounds[0], bounds[3]);
     [nw.x, se.x, nw.y, se.y]
 }
 
@@ -182,7 +182,7 @@ pub fn read(
                     ));
                 }
                 if crossing.soundings.iter().any(|&soundings| soundings > 0.0) {
-                    let square = crate::osm::geometry::square_of(crossing.lat, crossing.lon);
+                    let square = crate::geometry::square_of(crossing.lat, crossing.lon);
                     result
                         .crossings
                         .entry([square.x, square.y])

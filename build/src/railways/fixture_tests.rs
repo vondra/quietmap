@@ -19,7 +19,7 @@ fn an_empty_railway_selection_has_a_completed_output_directory() {
             &Default::default(),
             &Default::default(),
             &output,
-            crate::osm::geometry::Square { x: 0, y: 0 },
+            crate::geometry::Square { x: 0, y: 0 },
         )
         .unwrap(),
         0
@@ -118,7 +118,7 @@ fn matcher_fixture_replay() {
             &intervals,
             &passenger_route_ways,
             &output.join(&relative),
-            crate::osm::geometry::Square {
+            crate::geometry::Square {
                 x: key[0],
                 y: key[1],
             },

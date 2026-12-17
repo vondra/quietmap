@@ -5,9 +5,9 @@ use super::*;
 #[test]
 fn only_emittable_buildings_suppress_functional_areas() {
     let dir = scratch_dir("building-eligibility");
-    let square = crate::osm::geometry::square_of(50.0005, 14.0005);
+    let square = crate::geometry::square_of(50.0005, 14.0005);
     let key = crate::osm::spill::spill_key(square);
-    let (gx, gy) = crate::osm::geometry::lonlat_to_grid(14.0005, 50.0005);
+    let (gx, gy) = crate::geometry::lonlat_to_grid(14.0005, 50.0005);
     let ring = prague_ring_text();
     let real = format!("{key}\t1\t{gx}\t{gy}\t0\t0\t0\t0\tReal\t\t\t0\t0");
     let area = format!("{key}\t2\t{gx}\t{gy}\t0\t0\t0\t0\tArea\t\t\t0\t1\t{ring}");
@@ -42,7 +42,7 @@ fn only_emittable_buildings_suppress_functional_areas() {
         assert_eq!(finalize(&spill, &output, 1, &[]).unwrap(), 1);
         let (_, batches) = read_ipc(
             &output
-                .join(crate::osm::geometry::square_name(square))
+                .join(crate::geometry::square_name(square))
                 .join("buildings.arrow"),
         );
         let mut emitted = Vec::new();
@@ -116,7 +116,7 @@ fn buildings_writer_roundtrips_geom_and_contract() {
         .as_any()
         .downcast_ref::<BinaryArray>()
         .unwrap();
-    let ring = crate::osm::geometry::poly::decode_grid_poly(geom.value(house)).unwrap();
+    let ring = crate::geometry::poly::decode_grid_poly(geom.value(house)).unwrap();
     assert_eq!(ring.len(), 4);
     // Area of the ~100×100 m test ring survives the roundtrip.
     let area = batch
@@ -143,7 +143,7 @@ fn open_canopy_identity_survives_spill_and_arrow_without_erasing_garages() {
     let dir = scratch_dir("carport-envelope");
     let spill = dir.join("spill");
     let output = dir.join("prepared");
-    let square = crate::osm::geometry::square_of(50.0, 14.0);
+    let square = crate::geometry::square_of(50.0, 14.0);
     let mut spiller = Spiller::new(&spill, 1, Default::default(), &[]).unwrap();
     // Explicit open structures include a roofed surface car park.
     let cases: &[(&[(&str, &str)], u8)] = &[
@@ -215,7 +215,7 @@ fn open_canopy_identity_survives_spill_and_arrow_without_erasing_garages() {
     finalize(&spill, &output, 1, &[]).unwrap();
     let (schema, batches) = read_ipc(
         &output
-            .join(crate::osm::geometry::square_name(square))
+            .join(crate::geometry::square_name(square))
             .join("buildings.arrow"),
     );
     assert_eq!(

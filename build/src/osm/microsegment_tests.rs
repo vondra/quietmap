@@ -1,7 +1,7 @@
 //! Regression cases for microsegment.
 
 use super::{SourcePosition, bearing_deg};
-use crate::osm::geometry::flat_dist;
+use crate::geometry::flat_dist;
 
 fn split_at_junctions(
     nodes: impl IntoIterator<Item = (Option<[f64; 2]>, bool)>,

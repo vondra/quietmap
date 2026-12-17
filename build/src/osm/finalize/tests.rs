@@ -13,7 +13,7 @@ fn prague_ring_text() -> String {
     ]
     .iter()
     .map(|&(lon, lat)| {
-        let (gx, gy) = crate::osm::geometry::lonlat_to_grid(lon, lat);
+        let (gx, gy) = crate::geometry::lonlat_to_grid(lon, lat);
         format!("{gx},{gy}")
     })
     .collect::<Vec<_>>()

@@ -167,7 +167,7 @@ fn surveyed_squares(
         .structure_observation_sources(Kind::PrepareBuildingHeights)
         .map_err(anyhow::Error::msg)?
     {
-        let source: crate::structure_inputs::Objects =
+        let source: crate::inputs::structure_observations::Objects =
             serde_json::from_slice(&std::fs::read(path)?)?;
         for object in source.objects {
             degrees.insert(
@@ -181,9 +181,9 @@ fn surveyed_squares(
         .iter()
         .copied()
         .filter(|&square| {
-            let bounds = crate::structure_inputs::bounds(square);
+            let bounds = crate::inputs::structure_observations::bounds(square);
             rasters.iter().any(|raster| raster.overlaps(bounds))
-                || crate::structure_inputs::touched_degrees(square, 0.0)
+                || crate::inputs::structure_observations::touched_degrees(square, 0.0)
                     .iter()
                     .any(|degree| degrees.contains(degree))
         })

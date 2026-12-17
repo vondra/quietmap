@@ -1,6 +1,6 @@
 //! Regression tests for global-graph crossing matching, unified cross-section allocation, and period subtraction.
 use super::*;
-use crate::osm::geometry::{Square, lonlat_to_grid};
+use crate::geometry::{Square, lonlat_to_grid};
 use crate::railways::{
     encode::Expanded,
     merge::{class_prior, row_evidence},

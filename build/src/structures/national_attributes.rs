@@ -1,7 +1,7 @@
 //! Nearest national building attributes preserve mapped floors and explicit activity classes.
 
 use super::{observations::Observation, prepare_rows::OsmBuilding};
-use crate::osm::geometry::grid_cell_lonlat;
+use crate::geometry::grid_cell_lonlat;
 use std::collections::BTreeMap;
 
 pub struct NationalAttributes<'a>(BTreeMap<(i32, i32), Vec<&'a Observation>>);
@@ -58,10 +58,9 @@ impl<'a> NationalAttributes<'a> {
                     }
                     let dy = (point.latitude - latitude)
                         * crate::geodesy::METRES_PER_DEGREE_LAT_EQUATORIAL;
-                    let dx =
-                        crate::osm::geometry::wrapped_longitude_delta(longitude, point.longitude)
-                            * crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL
-                            * ((latitude + point.latitude) / 2.0).to_radians().cos();
+                    let dx = crate::geometry::wrapped_longitude_delta(longitude, point.longitude)
+                        * crate::geodesy::METRES_PER_DEGREE_LON_EQUATORIAL
+                        * ((latitude + point.latitude) / 2.0).to_radians().cos();
                     let separation = dx.hypot(dy);
                     if separation < distance {
                         distance = separation;

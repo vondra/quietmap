@@ -1,6 +1,6 @@
 //! Original mapped road pieces with attached observations, before physical carriageway allocation.
 
-use crate::osm::geometry;
+use crate::geometry;
 use anyhow::{Result, ensure};
 use arrow_array::{
     Array, BooleanArray, Float32Array, Int16Array, Int32Array, Int64Array, RecordBatch,

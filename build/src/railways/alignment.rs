@@ -121,7 +121,7 @@ fn candidates(point: [f64; 2], previous: &[State], segments: &[Segment]) -> Vec<
             .clamp(segment.fractions[0], segment.fractions[1]);
         let at = [
             a[0] + fraction * (b[0] - a[0]),
-            a[1] + fraction * crate::osm::geometry::wrapped_longitude_delta(a[1], b[1]),
+            a[1] + fraction * crate::geometry::wrapped_longitude_delta(a[1], b[1]),
         ];
         let local = if fraction == 1.0 {
             segment.range[1]

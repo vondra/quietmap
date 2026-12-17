@@ -147,7 +147,7 @@ fn service_tracks_keep_the_same_calendar_estimate_as_running_tracks() {
     allocate_over_parallel_tracks(
         &model,
         &mut rows,
-        crate::osm::geometry::Square { x: 256, y: 256 },
+        crate::geometry::Square { x: 256, y: 256 },
     );
     assert_eq!(rows[0].child.traffic.passenger.periods, [20.0, 0.0, 0.0]);
     assert_eq!(
@@ -540,15 +540,15 @@ fn expand_rows_propagates_high_speed_line_speed_into_parallel_freight_allocation
     use std::sync::Arc;
 
     let model = model_with_whole_line_sources();
-    let square = crate::osm::geometry::Square { x: 256, y: 256 };
+    let square = crate::geometry::Square { x: 256, y: 256 };
     // Square (256, 256) sits just east of 0 deg, just south of 0 deg; z30 pixel ~ 0.037 m at eq.
-    let (x0, y0) = crate::osm::geometry::lonlat_to_grid(0.1, -0.1);
-    let (x1, y1) = crate::osm::geometry::lonlat_to_grid(0.102, -0.1);
+    let (x0, y0) = crate::geometry::lonlat_to_grid(0.1, -0.1);
+    let (x1, y1) = crate::geometry::lonlat_to_grid(0.102, -0.1);
     // Parallel track ~6 m south; separate far-away posted-300 piece of the same LGV line.
-    let (px0, py0) = crate::osm::geometry::lonlat_to_grid(0.1, -0.100055);
-    let (px1, py1) = crate::osm::geometry::lonlat_to_grid(0.102, -0.100055);
-    let (fx0, fy0) = crate::osm::geometry::lonlat_to_grid(0.2, -0.2);
-    let (fx1, fy1) = crate::osm::geometry::lonlat_to_grid(0.205, -0.2);
+    let (px0, py0) = crate::geometry::lonlat_to_grid(0.1, -0.100055);
+    let (px1, py1) = crate::geometry::lonlat_to_grid(0.102, -0.100055);
+    let (fx0, fy0) = crate::geometry::lonlat_to_grid(0.2, -0.2);
+    let (fx1, fy1) = crate::geometry::lonlat_to_grid(0.205, -0.2);
 
     let batch = RecordBatch::try_from_iter([
         (
@@ -625,7 +625,7 @@ fn a_passenger_route_on_one_track_marks_its_parallel_track() {
     use std::collections::{HashMap, HashSet};
     use std::sync::Arc;
 
-    let grid = |lon, lat| crate::osm::geometry::lonlat_to_grid(lon, lat);
+    let grid = |lon, lat| crate::geometry::lonlat_to_grid(lon, lat);
     let ends = [
         [grid(0.1, -0.1), grid(0.102, -0.1)],
         [grid(0.1, -0.100055), grid(0.102, -0.100055)],
@@ -672,7 +672,7 @@ fn a_passenger_route_on_one_track_marks_its_parallel_track() {
         &HashMap::new(),
         &HashMap::new(),
         &HashSet::from([1]),
-        crate::osm::geometry::Square { x: 256, y: 256 },
+        crate::geometry::Square { x: 256, y: 256 },
     )
     .unwrap();
     let encoded = encode_children(&batch, &expanded).unwrap();
@@ -705,28 +705,24 @@ fn expand_rows_uses_split_curved_child_chords_for_line_speed() {
     use std::sync::Arc;
 
     let model = model_with_whole_line_sources();
-    let square = crate::osm::geometry::Square { x: 256, y: 256 };
+    let square = crate::geometry::Square { x: 256, y: 256 };
     // Row 0 (unposted LGV) parallel to Row 1 (160 km/h conventional twin).
-    let (x0, y0) = crate::osm::geometry::lonlat_to_grid(0.1, -0.1);
-    let (x1, y1) = crate::osm::geometry::lonlat_to_grid(0.102, -0.1);
-    let (px0, py0) = crate::osm::geometry::lonlat_to_grid(0.1, -0.100055);
-    let (px1, py1) = crate::osm::geometry::lonlat_to_grid(0.102, -0.100055);
+    let (x0, y0) = crate::geometry::lonlat_to_grid(0.1, -0.1);
+    let (x1, y1) = crate::geometry::lonlat_to_grid(0.102, -0.1);
+    let (px0, py0) = crate::geometry::lonlat_to_grid(0.1, -0.100055);
+    let (px1, py1) = crate::geometry::lonlat_to_grid(0.102, -0.100055);
     // Row 2: straight 200 km/h piece (~1110 m, 0.010 deg lon at lat -0.2).
-    let (s0x, s0y) = crate::osm::geometry::lonlat_to_grid(0.200, -0.2);
-    let (s1x, s1y) = crate::osm::geometry::lonlat_to_grid(0.210, -0.2);
+    let (s0x, s0y) = crate::geometry::lonlat_to_grid(0.200, -0.2);
+    let (s1x, s1y) = crate::geometry::lonlat_to_grid(0.210, -0.2);
     // Row 3: curved 300 km/h V-piece whose unsplit chord is 0.009 deg (~1000 m < 1110 m), while
     // splitting at its apex (0.2145, -0.1955) yields two chords summing ~1414 m (> 1110 m).
     let curve_start = [-0.2, 0.210];
     let curve_apex = [-0.1955, 0.2145];
     let curve_end = [-0.2, 0.219];
-    let (c0x, c0y) = crate::osm::geometry::lonlat_to_grid(curve_start[1], curve_start[0]);
-    let (c1x, c1y) = crate::osm::geometry::lonlat_to_grid(curve_end[1], curve_end[0]);
-    let half_arc = crate::osm::geometry::flat_dist(
-        curve_start[0],
-        curve_start[1],
-        curve_apex[0],
-        curve_apex[1],
-    );
+    let (c0x, c0y) = crate::geometry::lonlat_to_grid(curve_start[1], curve_start[0]);
+    let (c1x, c1y) = crate::geometry::lonlat_to_grid(curve_end[1], curve_end[0]);
+    let half_arc =
+        crate::geometry::flat_dist(curve_start[0], curve_start[1], curve_apex[0], curve_apex[1]);
     let full_arc = half_arc * 2.0;
 
     let batch = RecordBatch::try_from_iter([

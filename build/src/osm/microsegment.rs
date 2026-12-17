@@ -1,6 +1,6 @@
 //! Split source lines into bounded acoustic chords while retaining their original vertex intervals.
 
-use crate::osm::geometry::{
+use crate::geometry::{
     M_PER_DEG_LAT, flat_dist, m_per_deg_lon, normalize_longitude, wrapped_longitude_delta,
 };
 

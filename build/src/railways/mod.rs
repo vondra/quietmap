@@ -100,7 +100,7 @@ pub fn build(
             &intervals,
             &passenger_route_ways,
             &output.join(&relative),
-            crate::osm::geometry::Square {
+            crate::geometry::Square {
                 x: square.x as u16,
                 y: square.y as u16,
             },

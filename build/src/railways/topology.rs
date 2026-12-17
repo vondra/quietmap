@@ -1,6 +1,6 @@
 //! Original-way metres and interpolation from the square's `railways.pieces.arrow`.
 
-use crate::osm::geometry::{cumulative_flat_metres, interpolate_longitude_short_arc};
+use crate::geometry::{cumulative_flat_metres, interpolate_longitude_short_arc};
 use arrow_array::{Array, Float64Array, Int16Array, Int32Array, Int64Array, ListArray};
 use std::collections::HashMap;
 use std::path::Path;

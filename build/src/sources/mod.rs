@@ -9,38 +9,26 @@ pub mod building;
 pub mod building_plant;
 pub mod building_rows;
 pub mod bus;
-mod bus_gtfs;
-mod bus_model_fit;
-mod bus_model_rows;
-pub mod bus_model_table;
-mod bus_shape_match;
-mod bus_timetables;
 pub mod calls;
 pub mod cells;
+pub mod count_plausibility;
 pub mod decks;
 pub mod events;
 pub mod facilities;
 pub mod industry;
 pub mod leisure;
 pub mod motorcycles;
-mod national_train_km;
 pub mod opening_hours;
 pub mod outside;
 pub mod people;
 pub mod period_shares;
 pub mod prayer_times;
 pub mod rail;
-mod rail_traffic;
+pub mod rail_traffic;
 pub mod ranges;
 pub mod road;
 pub mod road_copies;
-pub mod road_counts;
 pub mod road_junctions;
-pub mod road_model_fit;
-mod road_model_regression;
-mod road_model_rows;
-pub mod road_reference_fit;
-mod road_reference_screen;
 pub mod road_slope;
 pub mod road_traffic;
 pub mod runs;
@@ -48,9 +36,7 @@ pub mod ship;
 pub mod tagged_speeds;
 pub mod tent;
 mod tile;
-pub mod train_scale_fit;
 pub mod turbines;
-pub mod venue_seating_fit;
 pub mod venues;
 pub mod water;
 pub mod worship;
@@ -251,7 +237,7 @@ pub fn build(
     squares: &[Square],
     (terrain, out): (&Path, &Path),
 ) -> Result<usize, String> {
-    crate::ships::check_squares(ships, squares)?;
+    crate::ship_occupancy::check_squares(ships, squares)?;
     places.facilities.require_source_context(squares)?;
     if !airport_traffic.join(COMPLETION_MARKER).exists() {
         return Err(format!(

@@ -65,7 +65,7 @@ pub fn coordinate_e7(degrees: f64) -> i32 {
 /// Whole-way cumulative metres; `None` when a coordinate is missing or the way has under two nodes.
 pub fn way_metres(nodes: &[ResolvedNode]) -> Option<Vec<f64>> {
     let points: Vec<[f64; 2]> = nodes.iter().map(|node| node.1).collect::<Option<_>>()?;
-    (points.len() >= 2).then(|| crate::osm::geometry::cumulative_flat_metres(0.0, &points))
+    (points.len() >= 2).then(|| crate::geometry::cumulative_flat_metres(0.0, &points))
 }
 
 /// One comma-separated spill field per piece, so finalize holds one extra string per row:
@@ -301,7 +301,7 @@ pub fn way_extent(nodes: &[ResolvedNode]) -> String {
     let last = nodes.last();
     let cell = |node: Option<&ResolvedNode>| {
         node.and_then(|n| n.1)
-            .map(|c| crate::osm::geometry::lonlat_to_grid(c[1], c[0]))
+            .map(|c| crate::geometry::lonlat_to_grid(c[1], c[0]))
     };
     let (a, b) = (cell(first), cell(last));
     serde_json::to_string(&[

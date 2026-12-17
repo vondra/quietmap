@@ -9,7 +9,7 @@ use serde::Deserialize;
 pub struct Model {
     pub continuity_classes: Vec<u8>,
     pub speed_transitions: super::speed_transitions::Parameters,
-    pub demand: crate::traffic::preparation_model::DemandModel,
+    pub demand: crate::roads::preparation_model::DemandModel,
     pub world: [[f64; 4]; 13],
     #[serde(default)]
     pub observation_shares: std::collections::BTreeMap<u16, [[f64; 4]; 13]>,

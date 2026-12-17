@@ -37,9 +37,9 @@ fn fixture(
     finalize(&spill, &out, 1, &[]).unwrap();
     (
         root,
-        out.join(crate::osm::geometry::square_name(
-            crate::osm::geometry::square_of(50.0, 14.0),
-        )),
+        out.join(crate::geometry::square_name(crate::geometry::square_of(
+            50.0, 14.0,
+        ))),
     )
 }
 fn read(path: &Path) -> Vec<RecordBatch> {

@@ -231,7 +231,7 @@ fn assign_physical_slots(
     for a in 0..k {
         for b in (a + 1)..k {
             if sec_legs[a].run_id != sec_legs[b].run_id
-                && crate::osm::geometry::flat_dist(mids[a][0], mids[a][1], mids[b][0], mids[b][1])
+                && crate::geometry::flat_dist(mids[a][0], mids[a][1], mids[b][0], mids[b][1])
                     < COINCIDENT_DUP_SEP_M
             {
                 unite(&mut parent, a, b);

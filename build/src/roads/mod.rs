@@ -33,6 +33,9 @@ pub(crate) mod observation_sample;
 pub(crate) mod observation_target;
 #[cfg(test)]
 mod order_tests;
+pub(crate) mod preparation;
+mod preparation_buildings;
+pub(crate) mod preparation_model;
 mod settlement;
 pub(crate) mod signs;
 mod spatial;
@@ -98,7 +101,7 @@ fn inferred_roads(
         .join(square.x.to_string())
         .join(square.y.to_string())
         .join("structures.arrow");
-    crate::traffic::preparation::apply(roads, &structure_path, &model.demand)?;
+    crate::roads::preparation::apply(roads, &structure_path, &model.demand)?;
     speed_transitions::apply(roads, &model.speed_transitions, fastest_legal_kmh);
     Ok(())
 }

@@ -2,7 +2,7 @@
 //! identity tags) and `airport_lines.arrow` (≤250m runway/taxiway microsegments
 //! with integer grid geometry). See `finalize` for dispatch.
 
-use crate::osm::geometry::poly::{encode_grid_poly, ring_area_m2};
+use crate::geometry::poly::{encode_grid_poly, ring_area_m2};
 use anyhow::Result;
 use arrow_array::builder::*;
 use arrow_schema::*;

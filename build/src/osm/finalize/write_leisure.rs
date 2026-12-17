@@ -1,7 +1,7 @@
 //! `leisure_v5` writer: area and point sources plus retained motorsport lines,
 //! shooting subtypes and indoor flags. Activity evidence never screens.
 
-use crate::osm::geometry::poly::{encode_grid_poly, ring_area_m2};
+use crate::geometry::poly::{encode_grid_poly, ring_area_m2};
 use anyhow::Result;
 use arrow_array::builder::*;
 use arrow_schema::*;
@@ -74,9 +74,9 @@ pub(super) fn write_leisure(rows: &[Vec<String>], path: &Path) -> Result<()> {
             chain
                 .windows(2)
                 .map(|pair| {
-                    let a = crate::osm::geometry::grid_cell_lonlat(pair[0].0, pair[0].1);
-                    let b = crate::osm::geometry::grid_cell_lonlat(pair[1].0, pair[1].1);
-                    crate::osm::geometry::flat_dist(a.1, a.0, b.1, b.0)
+                    let a = crate::geometry::grid_cell_lonlat(pair[0].0, pair[0].1);
+                    let b = crate::geometry::grid_cell_lonlat(pair[1].0, pair[1].1);
+                    crate::geometry::flat_dist(a.1, a.0, b.1, b.0)
                 })
                 .sum::<f64>() as f32
         }));

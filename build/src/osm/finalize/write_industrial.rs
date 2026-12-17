@@ -1,9 +1,7 @@
 //! `industrial.arrow` writer: one row per industrial/power site footprint with
 //! source type + optional hub-height/rated-power. See `finalize` for dispatch.
 
-use crate::osm::geometry::poly::{
-    MIN_FOOTPRINT_AREA_M2, encode_grid_poly_with_holes, ring_area_m2,
-};
+use crate::geometry::poly::{MIN_FOOTPRINT_AREA_M2, encode_grid_poly_with_holes, ring_area_m2};
 use crate::osm::spill::parse_rings_text;
 use anyhow::Result;
 use arrow_array::builder::*;

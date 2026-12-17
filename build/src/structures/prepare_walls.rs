@@ -6,7 +6,7 @@ use super::{
     prepare_geometry::{self as geometry, FootprintIndex, METRES_PER_DEGREE},
     prepare_rows::{OsmWall, StructureRow},
 };
-use crate::osm::geometry::poly::encode_grid_poly;
+use crate::geometry::poly::encode_grid_poly;
 use anyhow::{Result, ensure};
 use geos::{CoordSeq, Geom, Geometry};
 

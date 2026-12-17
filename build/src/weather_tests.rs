@@ -1,7 +1,7 @@
 //! Exact climatology rounding, validation and opt-in comparison with frozen meteorology windows.
 
 use super::*;
-use crate::era5::numpy::Array;
+use crate::inputs::era5::numpy::Array;
 
 #[test]
 fn probabilities_use_ties_even_and_absorption_keeps_the_published_f32_rounding() {

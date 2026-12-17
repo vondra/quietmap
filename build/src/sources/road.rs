@@ -2,10 +2,10 @@
 //! period computed here once, and the display record of the road group.
 
 use super::bus::BusRoutes;
+use super::count_plausibility::held_counts;
 use super::decks::Decks;
 use super::motorcycles::{LocalMotorcycles, country_share};
 use super::period_shares::period_shares;
-use super::road_counts::held_counts;
 use super::road_junctions::{Junctions, row_junctions, traffic_signals};
 use super::road_slope::{SquareHeights, WayRow, chains, row_slopes};
 use super::road_traffic::{BuildingTraffic, Guess, thai_rural_road_ref};
@@ -174,7 +174,7 @@ fn with_motorcycles(flows: [f64; 4], share: f64) -> [f64; 4] {
 
 /// The rows whose count is a main road's copy (`road_copies`): the counted rows, their ends, ways'
 /// nodes and roads' cross-sections, and the rows in tunnels, at the latitude of the first.
-pub(super) fn copied_counts(
+pub(crate) fn copied_counts(
     table: &crate::dev4::Table,
 ) -> Result<std::collections::HashSet<usize>, String> {
     let (mut counted, mut tunnels) = (Vec::new(), Vec::new());
@@ -309,7 +309,7 @@ fn local_motorcycles(
 
 /// Whether dev4 guessed a row's traffic: all four categories estimated by a class prior, a
 /// country default, a classification fallback or the service tree.
-pub(super) fn guessed(source_id: u16, estimated: u8) -> bool {
+pub(crate) fn guessed(source_id: u16, estimated: u8) -> bool {
     estimated == ALL_CATEGORIES_ESTIMATED
         && (GUESSED_SPLIT_SOURCES.contains(&source_id) || source_id == SERVICE_TREE_SOURCE_ID)
 }

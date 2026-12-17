@@ -5,9 +5,6 @@
 //! The source inventory and flow dates live only in the
 //! manifest. Completion verifies the required model inputs and binds the output to its manifest.
 
-#[path = "../../fetch/structure_inputs.rs"]
-mod structure_inputs;
-
 mod aircraft;
 mod airport;
 mod arrow_io;
@@ -21,18 +18,13 @@ mod commands_aircraft;
 mod commands_aircraft_check;
 mod commands_airspace;
 mod dev4;
-#[path = "../../fetch/era5.rs"]
-mod era5;
 mod facilities;
-#[path = "../../fetch/facilities.rs"]
-mod facility_inputs;
 mod geodesy;
-mod low_profile;
+mod geometry;
+mod inputs;
 mod obstacles;
 mod osm;
 mod osm_auxiliary;
-#[path = "../../fetch/osm_regions.rs"]
-mod osm_regions;
 mod period;
 mod pipeline;
 mod pipeline_files;
@@ -40,18 +32,12 @@ mod pipeline_plan;
 mod pipeline_storage;
 #[cfg(test)]
 mod pipeline_tests;
-#[path = "../../fetch/rail_inputs.rs"]
-mod rail_inputs;
 mod railways;
 mod rasters;
 mod rings;
-#[path = "../../fetch/road_counts.rs"]
-mod road_counts;
 mod roads;
 mod screening;
-#[path = "../../fetch/ships.rs"]
-mod ship_fetch;
-mod ships;
+mod ship_occupancy;
 mod source_outlines;
 mod source_tables;
 mod sources;
@@ -63,6 +49,7 @@ mod terrain_fine;
 mod traffic;
 mod weather;
 mod year;
+mod year_models;
 
 #[cfg(test)]
 pub(crate) use cli::parse_squares;

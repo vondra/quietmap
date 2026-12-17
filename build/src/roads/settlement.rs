@@ -80,7 +80,7 @@ pub fn classify(root: &Path, roads: &mut [Road]) -> Result<()> {
                 .into_iter()
                 .flat_map(|x| {
                     [-HALF_WINDOW, HALF_WINDOW].map(|y| {
-                        let square = crate::osm::geometry::square_of(p[1] + y, p[0] + x);
+                        let square = crate::geometry::square_of(p[1] + y, p[0] + x);
                         Square {
                             x: u32::from(square.x),
                             y: u32::from(square.y),

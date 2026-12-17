@@ -213,7 +213,7 @@ pub fn convert(
 }
 
 /// The prepared railway contract the sources and the train-scale fit read.
-pub(super) fn require_rail_stamps(table: &Table) -> Result<(), String> {
+pub(crate) fn require_rail_stamps(table: &Table) -> Result<(), String> {
     for (key, value) in [
         ("grid", "z30"),
         ("railways_contract", "country_baked_v1"),
@@ -266,11 +266,11 @@ mod tests {
         let sq_dir = dir.path().join("z9/256/256");
         std::fs::create_dir_all(&sq_dir).unwrap();
 
-        let (x0, y0) = crate::osm::geometry::lonlat_to_grid(0.1, -0.1);
-        let (x1, y1) = crate::osm::geometry::lonlat_to_grid(0.1005, -0.1);
-        let (x2, y2) = crate::osm::geometry::lonlat_to_grid(0.103, -0.1);
-        let (ox0, oy0) = crate::osm::geometry::lonlat_to_grid(0.2, -0.2);
-        let (ox1, oy1) = crate::osm::geometry::lonlat_to_grid(0.201, -0.2);
+        let (x0, y0) = crate::geometry::lonlat_to_grid(0.1, -0.1);
+        let (x1, y1) = crate::geometry::lonlat_to_grid(0.1005, -0.1);
+        let (x2, y2) = crate::geometry::lonlat_to_grid(0.103, -0.1);
+        let (ox0, oy0) = crate::geometry::lonlat_to_grid(0.2, -0.2);
+        let (ox1, oy1) = crate::geometry::lonlat_to_grid(0.201, -0.2);
 
         let batch = RecordBatch::try_from_iter([
             (

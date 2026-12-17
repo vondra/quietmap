@@ -8,7 +8,7 @@ use super::{
     source_routes::Routes,
     twin_tracks::TwinTracks,
 };
-use crate::osm::geometry::wrapped_longitude_delta;
+use crate::geometry::wrapped_longitude_delta;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy)]

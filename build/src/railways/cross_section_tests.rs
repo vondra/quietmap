@@ -2,7 +2,7 @@
 //! begin, end or run beyond each other's gates: priors, freight and a neighbour's timetable alike.
 use super::conservation_tests::{Row, Track, claim, expand, expand_traffic, on, straight};
 use super::square_intervals::Interval;
-use crate::osm::geometry::flat_dist;
+use crate::geometry::flat_dist;
 use std::collections::HashMap;
 
 /// Two 1 km tracks 40 m apart and a third 40 m beyond the second beside the last 300 m.

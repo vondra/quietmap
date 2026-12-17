@@ -12,6 +12,7 @@
 pub(crate) mod height_calibration;
 mod height_model;
 mod height_raster;
+pub(crate) mod low_profile;
 mod national_attributes;
 pub(crate) mod observations;
 pub(crate) mod prepare;
@@ -21,8 +22,8 @@ pub(crate) mod prepare_rows;
 mod prepare_tests;
 pub(crate) mod prepare_walls;
 
+use self::low_profile::{LowProfileLookup, height_is_per_building, ring_area_m2};
 use crate::dev4::{Dev4, Square, require_stamp, z30_corner_degrees, z30_to_global};
-use crate::low_profile::{LowProfileLookup, height_is_per_building, ring_area_m2};
 use crate::rings::RingIndex;
 use crate::screening::{RowGeometry, ScreeningOutline, row_outlines};
 use arrow_array::{

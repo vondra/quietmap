@@ -117,7 +117,7 @@ fn a_building_at_the_shared_endpoint_keeps_its_street_after_arrow_reordering() {
             .iter()
             .flat_map(|b| input::roads(b).unwrap())
             .collect::<Vec<_>>();
-        crate::traffic::preparation::apply(&mut roads, &structures, &model.demand).unwrap();
+        crate::roads::preparation::apply(&mut roads, &structures, &model.demand).unwrap();
         roads
             .into_iter()
             .map(|road| (road.way_id, road.counts.iter().sum::<f64>()))
@@ -140,7 +140,7 @@ fn trailing_name_whitespace_does_not_split_one_streets_building_demand() {
         road.class = 5;
     }
     let model = super::tests::model();
-    crate::traffic::preparation::apply(&mut roads, &structures, &model.demand).unwrap();
+    crate::roads::preparation::apply(&mut roads, &structures, &model.demand).unwrap();
     assert!(roads[0].counts.iter().sum::<f64>() > 0.0);
     assert_eq!(roads[0].counts, roads[1].counts);
 }
@@ -172,7 +172,7 @@ fn an_absent_street_fit_keeps_the_global_prior_instead_of_inventing_zero_through
     }
     let mut model = super::tests::model();
     model.demand.street = None;
-    crate::traffic::preparation::apply(&mut roads, &structures, &model.demand).unwrap();
+    crate::roads::preparation::apply(&mut roads, &structures, &model.demand).unwrap();
     assert!(roads.iter().all(|road| road.source_id == 0));
     assert!(roads.iter().all(|road| {
         super::allocation::allocate(road, &[], &model)
@@ -194,7 +194,7 @@ fn service_roads_keep_their_prior_when_no_demand_bounds_are_admitted() {
     let mut roads = input::roads(&batch).unwrap();
     let mut model = super::tests::model();
     model.demand.service_trip_bounds = None;
-    crate::traffic::preparation::apply(&mut roads, &structures, &model.demand).unwrap();
+    crate::roads::preparation::apply(&mut roads, &structures, &model.demand).unwrap();
     assert!(roads.iter().all(|road| road.source_id == 0));
     assert!(roads.iter().all(|road| {
         super::allocation::allocate(road, &[], &model)

@@ -134,7 +134,7 @@ fn crossing_angle_deg(a: &Edge, b: &Edge) -> f64 {
     let direction = |edge: &Edge| {
         let [p, q] = edge.points;
         [
-            crate::osm::geometry::wrapped_longitude_delta(p[1], q[1]) * p[0].to_radians().cos(),
+            crate::geometry::wrapped_longitude_delta(p[1], q[1]) * p[0].to_radians().cos(),
             q[0] - p[0],
         ]
     };

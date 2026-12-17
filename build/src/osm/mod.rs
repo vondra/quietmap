@@ -5,7 +5,6 @@ pub(crate) mod contracts;
 mod finalize;
 pub(crate) mod geography;
 mod geography_output;
-pub(crate) mod geometry;
 pub(crate) mod ids;
 pub(crate) mod junctions;
 mod microsegment;

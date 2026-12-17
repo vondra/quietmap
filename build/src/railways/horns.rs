@@ -1,6 +1,6 @@
 //! Append the two directed sounding approaches of each crossing, merging shared soundings.
 use super::{horn_geometry, horn_write, model::RailModel, types::Crossing};
-use crate::osm::geometry::{Square, flat_dist};
+use crate::geometry::{Square, flat_dist};
 use arrow_array::RecordBatch;
 use arrow_select::concat::concat_batches;
 use std::collections::HashMap;
@@ -140,7 +140,7 @@ pub fn append(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::osm::geometry::lonlat_to_grid;
+    use crate::geometry::lonlat_to_grid;
     use arrow_array::{ArrayRef, Float32Array, Float64Array, Int32Array, UInt8Array, UInt16Array};
     use arrow_ipc::writer::FileWriter;
     use arrow_schema::{DataType, Field, Schema};

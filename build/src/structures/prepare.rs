@@ -304,7 +304,7 @@ impl HeightEvidence<'_> {
         if row.envelope == 0 && row.height_source == 2 {
             row.height_m = row
                 .height_m
-                .min(crate::low_profile::LowProfileLookup::LOW_HEIGHT_M as i16);
+                .min(crate::structures::low_profile::LowProfileLookup::LOW_HEIGHT_M as i16);
             row.storeys = Some(1);
         }
         Ok(row)

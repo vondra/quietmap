@@ -1,9 +1,7 @@
 //! Bake country identity on extracted rows and the square's representative country record.
 
-use super::{
-    geography::{Identity, Regions},
-    geometry,
-};
+use super::geography::{Identity, Regions};
+use crate::geometry;
 use anyhow::{Result, anyhow, ensure};
 use arrow_array::{Array, Int32Array, RecordBatch, UInt16Array};
 use arrow_ipc::writer::FileWriter;

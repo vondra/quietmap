@@ -12,7 +12,7 @@
 //! `service` column agree. Squares without `industrial.arrow`, without yard
 //! rows, or without stamp candidates pass through unchanged.
 
-use crate::osm::geometry::poly::PreparedRing;
+use crate::geometry::poly::PreparedRing;
 use crate::sources::cells::{Z30Ring as GridRing, decode_z30_ring as decode_grid_poly};
 use arrow_array::{Array, ArrayRef, BinaryArray, RecordBatch, StringArray, UInt8Array};
 use arrow_select::concat::concat_batches;

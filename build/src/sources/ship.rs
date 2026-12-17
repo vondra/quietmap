@@ -143,8 +143,8 @@ pub fn convert(
     water: &mut WaterTiles,
     out: &mut Vec<Converted>,
 ) -> Result<usize, String> {
-    let table = crate::ships::table(ships, square)?;
-    let grids = crate::ships::grids(&table)?;
+    let table = crate::ship_occupancy::table(ships, square)?;
+    let grids = crate::ship_occupancy::grids(&table)?;
     let context = |error: String| format!("ship-occupancy.arrow of {square:?}: {error}");
     for (key, value) in [("grid", "z30"), ("ships_contract", "ships_v1")] {
         require_stamp(&table, key, value).map_err(context)?;

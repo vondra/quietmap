@@ -34,8 +34,8 @@ pub(super) fn emit_linear_way(
                 .expect("source interval references a resolved node")
         });
         let mid_lat = (seg.0[0] + seg.1[0]) / 2.0;
-        let mid_lon = crate::osm::geometry::wrapped_longitude_midpoint(seg.0[1], seg.1[1]);
-        let square = crate::osm::geometry::square_of(mid_lat, mid_lon);
+        let mid_lon = crate::geometry::wrapped_longitude_midpoint(seg.0[1], seg.1[1]);
+        let square = crate::geometry::square_of(mid_lat, mid_lon);
         let piece_tail = matches!(ftype, FeatureType::Road | FeatureType::Railway).then(|| {
             let tail = transport::piece_tail(
                 resolved_nodes,
@@ -71,7 +71,7 @@ pub(super) fn emit_node(
     lat: f64,
     lon: f64,
 ) -> Result<u64> {
-    let square = crate::osm::geometry::square_of(lat, lon);
+    let square = crate::geometry::square_of(lat, lon);
     spiller.emit_polygon(&ftype, square, osm_id, "node", lat, lon, tags, None)?;
     Ok(1)
 }
@@ -87,7 +87,7 @@ pub(super) fn emit_settlement_node(
     lon: f64,
     tags: &classify::Tags,
 ) -> Result<u64> {
-    let square = crate::osm::geometry::square_of(lat, lon);
+    let square = crate::geometry::square_of(lat, lon);
     match kind {
         classify::FeatureType::Leisure => {
             spiller.emit_polygon(&kind, square, osm_id, "node", lat, lon, tags, None)?;
@@ -114,11 +114,11 @@ pub(crate) fn centroid(coords: &[[f64; 2]]) -> (f64, f64) {
     let reference_lon = coords[0][1];
     (
         coords.iter().map(|c| c[0]).sum::<f64>() / n,
-        crate::osm::geometry::normalize_longitude(
+        crate::geometry::normalize_longitude(
             reference_lon
                 + coords
                     .iter()
-                    .map(|c| crate::osm::geometry::wrapped_longitude_delta(reference_lon, c[1]))
+                    .map(|c| crate::geometry::wrapped_longitude_delta(reference_lon, c[1]))
                     .sum::<f64>()
                     / n,
         ),
@@ -156,8 +156,8 @@ pub(crate) fn is_horticulture_zone(tags: &Tags) -> bool {
 /// all squares holding their footprints.
 pub(crate) fn squares_of_ring(
     ring: Option<&[[f64; 2]]>,
-    fallback: crate::osm::geometry::Square,
-) -> Vec<crate::osm::geometry::Square> {
+    fallback: crate::geometry::Square,
+) -> Vec<crate::geometry::Square> {
     let Some(ring) = ring.filter(|r| !r.is_empty()) else {
         return vec![fallback];
     };
@@ -172,12 +172,12 @@ pub(crate) fn squares_of_ring(
     if max_lon - min_lon > 180.0 {
         return vec![fallback];
     }
-    let nw = crate::osm::geometry::square_of(max_lat, min_lon);
-    let se = crate::osm::geometry::square_of(min_lat, max_lon);
+    let nw = crate::geometry::square_of(max_lat, min_lon);
+    let se = crate::geometry::square_of(min_lat, max_lon);
     let mut out = Vec::new();
     for y in nw.y.min(se.y)..=nw.y.max(se.y) {
         for x in nw.x.min(se.x)..=nw.x.max(se.x) {
-            out.push(crate::osm::geometry::Square { x, y });
+            out.push(crate::geometry::Square { x, y });
         }
     }
     out
@@ -210,9 +210,9 @@ pub(super) fn facility_part_tags(rings: &[Vec<[f64; 2]>], tags: &Tags) -> Vec<Ta
             }
             let snapped: Vec<(i32, i32)> = ring
                 .iter()
-                .map(|c| crate::osm::geometry::lonlat_to_grid(c[1], c[0]))
+                .map(|c| crate::geometry::lonlat_to_grid(c[1], c[0]))
                 .collect();
-            crate::osm::geometry::poly::ring_area_m2(&snapped).unwrap_or(0.0)
+            crate::geometry::poly::ring_area_m2(&snapped).unwrap_or(0.0)
         })
         .collect();
     let total_area: f64 = areas.iter().sum();

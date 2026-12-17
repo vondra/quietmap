@@ -3,7 +3,7 @@
 use super::cross_sections::{OrientedTracks, abreast_either_way};
 use super::network::{Edge, Network};
 use super::parallel_geometry::{LineTags, foot_fraction, line_gate};
-use crate::osm::geometry::wrapped_longitude_delta;
+use crate::geometry::wrapped_longitude_delta;
 use std::collections::HashMap;
 
 /// Cells of 0.001 degrees of latitude by 0.001 degrees of longitude times the latitude's cosine,

@@ -92,7 +92,7 @@ gets its geographic record even when it contains no OSM features. The global top
 Buildings and walls are merged in the following step. Traffic counts and facility observations
 have their own preparation steps.
 
-The implementation is in `build/src/osm/`; the boundary converter is in `fetch/osm_regions.rs`.
+The implementation is in `build/src/osm/`; the boundary converter is in `build/src/inputs/osm_regions.rs`.
 
 </details>
 
@@ -125,7 +125,7 @@ that changes between years are validated.
 `qm-build structure-observations` converts publisher objects; `qm-build structure-height-model`
 fits the height table; `qm-build structures` writes the single building-and-wall table. The
 implementation is in `build/src/structures/` and the publisher converters in
-`fetch/structure_*.rs`. The height table's format and derivation are in `years/tables/`. The
+`build/src/inputs/structure_observations/`. The height table's format and derivation are in `years/tables/`. The
 obsolete footprint lookup index is not produced.
 
 </details>
@@ -472,7 +472,7 @@ into the target year and without asserting zero-service absences.
 
 Calendar dates, additions and removals follow the
 [GTFS schedule specification](https://gtfs.org/documentation/schedule/reference/).
-The [publisher converters](https://github.com/vondra/quietmap/tree/main/fetch/rail_inputs)
+The [publisher converters](https://github.com/vondra/quietmap/tree/main/build/src/inputs/rail_movements)
 and [network matcher](https://github.com/vondra/quietmap/tree/main/build/src/railways)
 implement the same year-selected movement format for timetables and other rail observations.
 
@@ -763,7 +763,7 @@ classifies a matching earlier mapped footprint while its operation remains unkno
 measure its sound. The registers are listed under [sources by year](/about/data-sources#sources-by-year).
 
 The year manifest selects the facility model and its registers. `qm-build facility-observations`
-converts publisher formats in `fetch/facilities*.rs`; `qm-build facilities` joins those observations
+converts publisher formats in `build/src/inputs/facility_observations/`; `qm-build facilities` joins those observations
 to the shared OSM geography in `build/src/facilities/`. Industry, leisure and displayed site outlines
 read that same facility input.
 

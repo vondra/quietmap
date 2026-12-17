@@ -20,7 +20,7 @@ HISTORICAL_DATASET = "vhwz-raag"
 PAGE_LIMIT = 25000
 TIMEOUT_S = 120
 
-# (CSV display header expected by fetch/rail_inputs/crossings.rs, Socrata field name)
+# (CSV display header expected by build/src/inputs/rail_movements/crossings.rs, Socrata field name)
 COLUMNS = [
     ("Revision Date", "revisiondate"),
     ("Crossing ID", "crossingid"),

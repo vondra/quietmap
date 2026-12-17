@@ -187,7 +187,7 @@ fn degenerate_osm_ring_keeps_emission_identity_without_screening() {
         &[(1, 2), (3, 4), (1, 2)][..],
         &[(1, 2), (3, 4), (1, 2), (1, 2)][..],
     ] {
-        let ring = crate::osm::geometry::poly::encode_grid_poly(points);
+        let ring = crate::geometry::poly::encode_grid_poly(points);
         let osm = vec![OsmBuilding {
             row: StructureRow {
                 osm_id: Some(9),
@@ -278,8 +278,8 @@ fn consumed_columns_equal_the_frozen_producer_with_measured_heights_and_walls() 
 #[test]
 fn national_attributes_keep_floor_evidence_activity_classes_and_first_equal_match() {
     use super::national_attributes::NationalAttributes;
-    let position = crate::osm::geometry::lonlat_to_grid(14.0, 50.0);
-    let (longitude, latitude) = crate::osm::geometry::grid_cell_lonlat(position.0, position.1);
+    let position = crate::geometry::lonlat_to_grid(14.0, 50.0);
+    let (longitude, latitude) = crate::geometry::grid_cell_lonlat(position.0, position.1);
     let point = |floors, latitude| Observation {
         kind: 3,
         geometry: None,

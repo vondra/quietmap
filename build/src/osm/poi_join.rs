@@ -4,8 +4,8 @@ use rstar::{AABB, RTree, primitives::GeomWithData};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::osm::geometry::Square;
-use crate::osm::geometry::poly::PreparedRing;
+use crate::geometry::Square;
+use crate::geometry::poly::PreparedRing;
 use crate::osm::ids;
 use crate::osm::spill::spill_key;
 
@@ -46,7 +46,7 @@ impl PoiIndex {
                         .into_iter()
                         .enumerate()
                         .map(|(order, (gx, gy, class))| {
-                            let (x, y) = crate::osm::geometry::grid_to_meters(gx, gy);
+                            let (x, y) = crate::geometry::grid_to_meters(gx, gy);
                             GeomWithData::new([x, y], (gx, gy, class, order))
                         })
                         .collect();
@@ -139,7 +139,7 @@ pub fn joined_building_type<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::osm::geometry::lonlat_to_grid;
+    use crate::geometry::lonlat_to_grid;
     use std::cell::{Cell, LazyCell};
 
     // ~100×100 m square at Prague as a snapped ring.
@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn poi_inside_yes_building_reclassifies() {
-        let sq = crate::osm::geometry::square_of(50.0005, 14.0005);
+        let sq = crate::geometry::square_of(50.0005, 14.0005);
         let idx = PoiIndex::from_lines(
             [poi_line(
                 sq.y as u32 * 512 + sq.x as u32,
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn poi_outside_footprint_is_ignored() {
-        let sq = crate::osm::geometry::square_of(50.0, 14.0);
+        let sq = crate::geometry::square_of(50.0, 14.0);
         let idx = PoiIndex::from_lines(
             [poi_line(sq.y as u32 * 512 + sq.x as u32, 14.5, 50.5, 4)].into_iter(),
         );
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn explicit_building_is_never_downgraded() {
-        let sq = crate::osm::geometry::square_of(50.0005, 14.0005);
+        let sq = crate::geometry::square_of(50.0005, 14.0005);
         let idx = PoiIndex::from_lines(
             [poi_line(
                 sq.y as u32 * 512 + sq.x as u32,
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn highest_priority_poi_wins() {
-        let sq = crate::osm::geometry::square_of(50.0005, 14.0005);
+        let sq = crate::geometry::square_of(50.0005, 14.0005);
         let id = sq.y as u32 * 512 + sq.x as u32;
         let idx = PoiIndex::from_lines(
             [
@@ -258,7 +258,7 @@ mod tests {
 
     #[test]
     fn indexed_join_keeps_boundary_containment_and_first_equal_priority() {
-        let square = crate::osm::geometry::square_of(50.0005, 14.0005);
+        let square = crate::geometry::square_of(50.0005, 14.0005);
         let key = spill_key(square);
         let footprint = PreparedRing::new(&square_ring()).unwrap();
         for (first, second) in [(5, 6), (6, 5)] {

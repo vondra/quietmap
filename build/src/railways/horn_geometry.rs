@@ -47,9 +47,9 @@ pub(super) fn base_rows(base: &RecordBatch) -> Result<Vec<BaseRow>, String> {
     let mut rows = Vec::with_capacity(base.num_rows());
     for row in 0..base.num_rows() {
         let (s_lon, s_lat) =
-            crate::osm::geometry::grid_cell_lonlat(start_gx.value(row), start_gy.value(row));
+            crate::geometry::grid_cell_lonlat(start_gx.value(row), start_gy.value(row));
         let (e_lon, e_lat) =
-            crate::osm::geometry::grid_cell_lonlat(end_gx.value(row), end_gy.value(row));
+            crate::geometry::grid_cell_lonlat(end_gx.value(row), end_gy.value(row));
         rows.push(BaseRow {
             start_lon: s_lon,
             start_lat: s_lat,
@@ -74,7 +74,7 @@ pub(super) fn match_crossing(
         {
             continue;
         }
-        let (dist, cp_lat, cp_lon, _) = crate::osm::geometry::point_to_segment(
+        let (dist, cp_lat, cp_lon, _) = crate::geometry::point_to_segment(
             crossing.lat,
             crossing.lon,
             base.start_lat,
@@ -103,9 +103,9 @@ pub(super) fn build_approaches(
     let base = &rows[matched_row as usize];
     let base_code = u16::from_le_bytes(base.country);
     // Local-metre direction of the matched row at the crossing.
-    let m_lon = crate::osm::geometry::m_per_deg_lon(cp_lat.to_radians());
-    let dx = crate::osm::geometry::wrapped_longitude_delta(base.start_lon, base.end_lon) * m_lon;
-    let dy = (base.end_lat - base.start_lat) * crate::osm::geometry::M_PER_DEG_LAT;
+    let m_lon = crate::geometry::m_per_deg_lon(cp_lat.to_radians());
+    let dx = crate::geometry::wrapped_longitude_delta(base.start_lon, base.end_lon) * m_lon;
+    let dy = (base.end_lat - base.start_lat) * crate::geometry::M_PER_DEG_LAT;
     let len = (dx * dx + dy * dy).sqrt().max(1e-6);
     let (ux, uy) = (dx / len, dy / len);
     // Approach length: the train sounds SOUNDING_LEAD_S before arrival, but
@@ -121,7 +121,7 @@ pub(super) fn build_approaches(
     for sign in [1.0, -1.0] {
         let (sx, sy) = (-sign * ux * zone, -sign * uy * zone);
         let full_start_lon = cp_lon + sx / m_lon;
-        let full_start_lat = cp_lat + sy / crate::osm::geometry::M_PER_DEG_LAT;
+        let full_start_lat = cp_lat + sy / crate::geometry::M_PER_DEG_LAT;
         let frac = regions.map_or(1.0, |regions| {
             regions.ray_exit_fraction(
                 [cp_lat, cp_lon],
@@ -141,7 +141,7 @@ pub(super) fn build_approaches(
             matched_row,
             country: base.country,
             start_lon: cp_lon + frac * sx / m_lon,
-            start_lat: cp_lat + frac * sy / crate::osm::geometry::M_PER_DEG_LAT,
+            start_lat: cp_lat + frac * sy / crate::geometry::M_PER_DEG_LAT,
             end_lon: cp_lon,
             end_lat: cp_lat,
             dir_x: sign * ux,
@@ -175,11 +175,11 @@ pub(super) fn merge_overlaps(approaches: &[Approach]) -> Vec<MergedPiece> {
             }
             // Project the other approach's ends onto this axis (local metres
             // at this approach's start; approaches are ≤ 402 m).
-            let m_lon = crate::osm::geometry::m_per_deg_lon(approach.start_lat.to_radians());
+            let m_lon = crate::geometry::m_per_deg_lon(approach.start_lat.to_radians());
             let rel = |lon: f64, lat: f64| {
                 (
-                    crate::osm::geometry::wrapped_longitude_delta(approach.start_lon, lon) * m_lon,
-                    (lat - approach.start_lat) * crate::osm::geometry::M_PER_DEG_LAT,
+                    crate::geometry::wrapped_longitude_delta(approach.start_lon, lon) * m_lon,
+                    (lat - approach.start_lat) * crate::geometry::M_PER_DEG_LAT,
                 )
             };
             let (ox0, oy0) = rel(other.start_lon, other.start_lat);
@@ -450,8 +450,8 @@ pub(super) mod tests {
             length_m: 400.0,
             soundings: [1.0, 0.0, 0.0],
         };
-        let deg_80 = 80.0 / crate::osm::geometry::M_PER_DEG_LAT;
-        let deg_400 = 400.0 / crate::osm::geometry::M_PER_DEG_LAT;
+        let deg_80 = 80.0 / crate::geometry::M_PER_DEG_LAT;
+        let deg_400 = 400.0 / crate::geometry::M_PER_DEG_LAT;
         let pa = merge_overlaps(&[
             make(-160225, false, 36.0, 36.0 + deg_400),
             make(-160224, true, 36.0 + deg_80, 36.0 + deg_80 + deg_400),

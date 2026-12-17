@@ -1,6 +1,6 @@
 //! A connected railway graph keyed by original OSM node identity and source-way cuts.
 use super::write::{col_f32, col_i16, col_i32, col_i64, col_u8, col_u16};
-use crate::osm::geometry;
+use crate::geometry;
 use arrow_array::{Array, Float64Array, StringArray, UInt16Array};
 use std::{
     collections::{HashMap, HashSet},

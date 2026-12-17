@@ -3,7 +3,7 @@
 use super::merge::{RowTraffic, overlapping, row_evidence};
 use super::square_intervals::Interval;
 use super::topology::Piece;
-use crate::osm::geometry::lonlat_to_grid;
+use crate::geometry::lonlat_to_grid;
 
 #[derive(Clone, Copy, Debug)]
 pub struct ChildGeom {

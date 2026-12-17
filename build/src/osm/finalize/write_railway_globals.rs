@@ -188,7 +188,7 @@ fn append_railway_way(
         batch
             .node_m
             .values()
-            .append_slice(&crate::osm::geometry::cumulative_flat_metres(0.0, &points));
+            .append_slice(&crate::geometry::cumulative_flat_metres(0.0, &points));
     }
     batch.node_m.append(complete);
     let mut square_count = 0;

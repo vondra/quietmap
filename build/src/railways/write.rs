@@ -11,7 +11,7 @@ use super::parallel_tracks::allocate_over_parallel_tracks;
 use super::split::{ChildGeom, split_parent};
 use super::square_intervals::Interval;
 use super::topology::load_square_pieces;
-use crate::osm::geometry::Square;
+use crate::geometry::Square;
 use arrow_array::{
     BooleanArray, Float32Array, Int16Array, Int32Array, Int64Array, RecordBatch, StringArray,
     UInt8Array, UInt16Array,
@@ -32,7 +32,7 @@ pub fn finalize_square(
     intervals: &HashMap<(i64, i16), Vec<Interval>>,
     passenger_route_ways: &HashSet<i64>,
     output: &Path,
-    square: crate::osm::geometry::Square,
+    square: crate::geometry::Square,
 ) -> Result<usize, String> {
     std::fs::create_dir_all(output).map_err(|e| e.to_string())?;
     let path = source_dir.join("railways.arrow");

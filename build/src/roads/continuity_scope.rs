@@ -4,7 +4,7 @@ use super::{
     allocation::MAX_CARRIAGEWAY_SEPARATION_M,
     input::{self, Road},
 };
-use crate::{dev4::Square, osm::geometry};
+use crate::{dev4::Square, geometry};
 use anyhow::Result;
 use rayon::prelude::*;
 use std::{

@@ -152,18 +152,18 @@ pub(super) fn same_line_limits(a: (&str, &str), b: (&str, &str)) -> Option<(f64,
 }
 
 /// Metres in one plane for a square, from grid coordinates (Mercator scaled at its middle).
-pub(super) fn square_plane(square: crate::osm::geometry::Square) -> impl Fn(i32, i32) -> [f64; 2] {
+pub(super) fn square_plane(square: crate::geometry::Square) -> impl Fn(i32, i32) -> [f64; 2] {
     let northing =
-        (0.5 - (f64::from(square.y) + 0.5) / 512.0) * crate::osm::geometry::EARTH_CIRCUMFERENCE_M;
+        (0.5 - (f64::from(square.y) + 0.5) / 512.0) * crate::geometry::EARTH_CIRCUMFERENCE_M;
     let latitude = (2.0
-        * (northing / crate::osm::geometry::WEB_MERCATOR_RADIUS_M)
+        * (northing / crate::geometry::WEB_MERCATOR_RADIUS_M)
             .exp()
             .atan()
         - std::f64::consts::FRAC_PI_2)
         .to_degrees();
     let scale = latitude.to_radians().cos();
     move |gx: i32, gy: i32| {
-        let (x, y) = crate::osm::geometry::grid_to_meters(gx, gy);
+        let (x, y) = crate::geometry::grid_to_meters(gx, gy);
         [x * scale, y * scale]
     }
 }
@@ -171,7 +171,7 @@ pub(super) fn square_plane(square: crate::osm::geometry::Square) -> impl Fn(i32,
 /// Each running row's segment in metres, in one plane for the square (none for service track).
 pub(super) fn project_tracks(
     rows: &[Expanded],
-    square: crate::osm::geometry::Square,
+    square: crate::geometry::Square,
 ) -> Vec<Option<[[f64; 2]; 2]>> {
     let metres = square_plane(square);
     rows.iter()

@@ -1,9 +1,8 @@
 //! Dispatch manifest-selected preparation and native year-tree builders.
 use crate::{
-    aircraft, airport, barriers, cli::*, climate, dev4::Dev4, facilities, facility_inputs,
-    obstacles, osm, osm_regions, rail_inputs, railways, rasters, road_counts, roads, ships,
-    source_outlines, source_tables, sources, structure_inputs, structures, terrain, terrain_fine,
-    traffic, weather, year,
+    aircraft, airport, barriers, cli::*, climate, dev4::Dev4, facilities, inputs as input_builders,
+    obstacles, osm, railways, rasters, roads, ship_occupancy, source_outlines, source_tables,
+    sources, structures, terrain, terrain_fine, traffic, weather, year, year_models,
 };
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -78,7 +77,11 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
         Path::new(options.get("sources")?),
     )?;
     match command.as_str() {
-        "rail-movements" => rail_inputs::convert(&inputs, &out, Path::new(options.get("scratch")?)),
+        "rail-movements" => input_builders::rail_movements::convert(
+            &inputs,
+            &out,
+            Path::new(options.get("scratch")?),
+        ),
         "prepare-railways" => {
             railways::build(&inputs, &parse_squares(options.get("squares")?)?, &out)
         }
@@ -86,24 +89,26 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
             roads::tagged_speed_fit::fit(&inputs, &out).map_err(|e| e.to_string())
         }
         "train-scale-table" => {
-            sources::train_scale_fit::fit(&inputs, &out).map_err(|error| format!("{error:#}"))
+            year_models::train_scale_fit::fit(&inputs, &out).map_err(|error| format!("{error:#}"))
         }
         "venue-seating-table" => {
-            sources::venue_seating_fit::fit(&inputs, &out).map_err(|e| format!("{e:#}"))
+            year_models::venue_seating_fit::fit(&inputs, &out).map_err(|e| format!("{e:#}"))
         }
         "building-road-models" => {
-            sources::road_model_fit::fit(&inputs, &out).map_err(|e| format!("{e:#}"))
+            year_models::road_model_fit::fit(&inputs, &out).map_err(|e| format!("{e:#}"))
         }
         "road-reference-counts" => {
-            sources::road_reference_fit::fit(&inputs, &out).map_err(|e| format!("{e:#}"))
+            year_models::road_reference_fit::fit(&inputs, &out).map_err(|e| format!("{e:#}"))
         }
         "hotel-trip-rate" => {
-            traffic::hotel_trip_rate_fit::fit(&inputs, &out).map_err(|e| format!("{e:#}"))
+            year_models::hotel_trip_rate_fit::fit(&inputs, &out).map_err(|e| format!("{e:#}"))
         }
         "bus-model-table" => {
-            sources::bus_model_table::fit(&inputs, &out).map_err(|error| format!("{error:#}"))
+            year_models::bus_model_table::fit(&inputs, &out).map_err(|error| format!("{error:#}"))
         }
-        "road-observations" => road_counts::convert(&inputs, &out).map_err(|e| e.to_string()),
+        "road-observations" => {
+            input_builders::road_observations::convert(&inputs, &out).map_err(|e| e.to_string())
+        }
         "road-model-tables" => roads::calibration::build(&inputs, &out).map_err(|e| e.to_string()),
         "road-speed-table" => roads::speed_validity::build(&inputs, options.get("kind")?, &out)
             .map_err(|e| e.to_string()),
@@ -115,22 +120,26 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
             &out,
         )
         .map_err(|e| e.to_string()),
-        "structure-observations" => {
-            structure_inputs::convert(&inputs, &parse_squares(options.get("squares")?)?, &out)
-                .map_err(|e| e.to_string())
-        }
+        "structure-observations" => input_builders::structure_observations::convert(
+            &inputs,
+            &parse_squares(options.get("squares")?)?,
+            &out,
+        )
+        .map_err(|e| e.to_string()),
         "structures" => {
             structures::prepare::build(&inputs, &parse_squares(options.get("squares")?)?, &out)
                 .map_err(|e| e.to_string())
         }
         "facility-observations" => {
-            facility_inputs::convert(&inputs, &out).map_err(|e| e.to_string())
+            input_builders::facility_observations::convert(&inputs, &out).map_err(|e| e.to_string())
         }
         "facilities" => {
             facilities::prepare::build(&inputs, &parse_squares(options.get("squares")?)?, &out)
                 .map_err(|e| e.to_string())
         }
-        "osm-regions" => osm_regions::convert(&inputs, &out).map_err(|error| error.to_string()),
+        "osm-regions" => {
+            input_builders::osm_regions::convert(&inputs, &out).map_err(|error| error.to_string())
+        }
         "osm" => osm::build(
             &inputs,
             &parse_squares(options.get("squares")?)?,
@@ -194,7 +203,7 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
                             inputs.required(crate::year::Kind::Turbines)?,
                         )?,
                         &sources::water::Water::open(inputs.required(crate::year::Kind::Water)?)?,
-                        ships::input_root(&inputs)?,
+                        ship_occupancy::input_root(&inputs)?,
                         &source_tables::SourceTables::read(&inputs)?,
                     ),
                     (
@@ -228,7 +237,8 @@ pub(crate) fn run(arguments: &[String]) -> Result<(), String> {
             Ok(())
         }
         "ships" => {
-            let count = ships::build(&inputs, &parse_squares(options.get("squares")?)?, &out)?;
+            let count =
+                ship_occupancy::build(&inputs, &parse_squares(options.get("squares")?)?, &out)?;
             eprintln!("ships: {count} occupancy cells");
             Ok(())
         }

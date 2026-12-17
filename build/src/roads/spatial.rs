@@ -18,8 +18,8 @@ impl RoadIndex {
     pub fn new(mut roads: Vec<Road>) -> Self {
         // Canonical endpoint wrapping can put adjacent pieces of one owner in
         // opposite coordinate frames. Index only the dateline halo twice.
-        let half = crate::osm::geometry::EARTH_CIRCUMFERENCE_M / 2.0;
-        let halo = crate::osm::geometry::EARTH_CIRCUMFERENCE_M / 512.0;
+        let half = crate::geometry::EARTH_CIRCUMFERENCE_M / 2.0;
+        let halo = crate::geometry::EARTH_CIRCUMFERENCE_M / 512.0;
         let copies = roads
             .iter()
             .filter_map(|road| {
@@ -28,7 +28,7 @@ impl RoadIndex {
                     return None;
                 }
                 let mut copy = road.clone();
-                let shift = -midpoint.signum() * crate::osm::geometry::EARTH_CIRCUMFERENCE_M;
+                let shift = -midpoint.signum() * crate::geometry::EARTH_CIRCUMFERENCE_M;
                 copy.start.0 += shift;
                 copy.end.0 += shift;
                 Some(copy)

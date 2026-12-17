@@ -1,6 +1,6 @@
 //! Cut-invariant heavy-rail runs, spatial edge index and corridor token compatibility.
 use super::network::{Edge, Network, project};
-use crate::osm::geometry::wrapped_longitude_delta;
+use crate::geometry::wrapped_longitude_delta;
 use std::collections::{HashMap, HashSet};
 
 pub(super) const MATCH_GATE_M: f64 = 60.0;

@@ -67,7 +67,7 @@ fn multiline_osm_tags_survive_spill_and_arrow_for_every_source() {
     let dir = scratch_dir("all-source-text");
     let spill_dir = dir.join("spill");
     let output_dir = dir.join("prepared");
-    let square = crate::osm::geometry::square_of(50.0, 14.0);
+    let square = crate::geometry::square_of(50.0, 14.0);
     let raw_name = "Route du \r\nVillage de la Cottencière\tŽluťoučký";
     let mut tags = Tags::new();
     for key in [
@@ -143,7 +143,7 @@ fn multiline_osm_tags_survive_spill_and_arrow_for_every_source() {
     assert_eq!(finalize(&spill_dir, &output_dir, 1, &[]).unwrap(), 1);
     for source in sources {
         let path = output_dir
-            .join(crate::osm::geometry::square_name(square))
+            .join(crate::geometry::square_name(square))
             .join(format!("{}.arrow", source.name()));
         let (_, batches) = read_ipc(&path);
         assert_eq!(

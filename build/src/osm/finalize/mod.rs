@@ -164,7 +164,7 @@ fn flush_square(
     let Some(square) = square_from_spill_key(spill_key) else {
         anyhow::bail!("spill key {spill_key} outside the z9 range");
     };
-    let name = crate::osm::geometry::square_name(square);
+    let name = crate::geometry::square_name(square);
     let dir = output_dir
         .join("z9")
         .join(square.x.to_string())

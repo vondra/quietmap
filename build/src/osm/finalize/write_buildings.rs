@@ -1,6 +1,6 @@
 //! Building Arrow writer with overlap suppression and POI-footprint classification.
 
-use crate::osm::geometry::poly::{PreparedRing, encode_grid_poly, ring_area_m2};
+use crate::geometry::poly::{PreparedRing, encode_grid_poly, ring_area_m2};
 use anyhow::Result;
 use arrow_array::builder::*;
 use arrow_schema::*;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::{
     BUILDINGS_CONTRACT_V5, decode_tsv_ring, parse_grid_cell, schema_with_contract, write_arrow,
 };
-use crate::osm::geometry::Square;
+use crate::geometry::Square;
 use crate::osm::poi_join::{JoinStats, PoiIndex, joined_building_type};
 
 /// A footprint larger than any real restaurant / bar — above this an

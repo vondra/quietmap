@@ -1,6 +1,6 @@
 //! Build the native weather table directly from the manifest's completed climatology statistics.
 
-use crate::{era5, year::YearInputs};
+use crate::{inputs::era5, year::YearInputs};
 use physics::bands::{BANDS, PERIOD_HOURS, PERIODS};
 use physics::weather::{COLUMNS, NODES_PER_DEGREE, ROWS, SECTORS, WeatherNode, encode};
 use std::path::Path;

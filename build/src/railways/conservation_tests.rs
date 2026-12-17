@@ -10,7 +10,7 @@ use super::square_intervals::Interval;
 use super::topology::Piece;
 use super::twin_tracks::TwinTracks;
 use super::{model::RailModel, movements::Stop};
-use crate::osm::geometry::{flat_dist, lonlat_to_grid};
+use crate::geometry::{flat_dist, lonlat_to_grid};
 use arrow_array::{
     ArrayRef, BooleanArray, Float32Array, Int16Array, Int32Array, Int64Array, RecordBatch,
     StringArray, UInt8Array, UInt16Array,
@@ -266,7 +266,7 @@ pub(super) fn expand_traffic(
         intervals,
         &pieces,
         &Default::default(),
-        crate::osm::geometry::Square { x: 256, y: 256 },
+        crate::geometry::Square { x: 256, y: 256 },
     )
     .unwrap();
     expanded

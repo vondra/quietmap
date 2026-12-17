@@ -24,7 +24,7 @@ fn motorsport_two_node_line_is_not_an_area_and_indoor_shooting_keeps_its_tags() 
             spill
                 .emit_polygon(
                     &FeatureType::Leisure,
-                    crate::osm::geometry::square_of(50.0, 14.0),
+                    crate::geometry::square_of(50.0, 14.0),
                     id,
                     if id == 42 { "node" } else { "way" },
                     50.0,
@@ -110,7 +110,7 @@ fn plant_generator_ratings_and_lifecycle_round_trip() {
             spill
                 .emit_polygon(
                     &FeatureType::Industrial,
-                    crate::osm::geometry::square_of(50.0, 14.0),
+                    crate::geometry::square_of(50.0, 14.0),
                     id,
                     "node",
                     50.0,
@@ -169,7 +169,7 @@ fn only_closed_industrial_and_leisure_rings_emit_areas() {
                 spill
                     .emit_polygon(
                         &family,
-                        crate::osm::geometry::square_of(50.0, 14.0),
+                        crate::geometry::square_of(50.0, 14.0),
                         id,
                         kind,
                         50.0,
@@ -189,7 +189,7 @@ fn only_closed_industrial_and_leisure_rings_emit_areas() {
             spill
                 .emit_polygon(
                     &FeatureType::Leisure,
-                    crate::osm::geometry::square_of(50.0, 14.0),
+                    crate::geometry::square_of(50.0, 14.0),
                     id,
                     kind,
                     50.0,
@@ -217,7 +217,7 @@ fn only_closed_industrial_and_leisure_rings_emit_areas() {
             spill
                 .emit_polygon(
                     &FeatureType::Leisure,
-                    crate::osm::geometry::square_of(50.0, 14.0),
+                    crate::geometry::square_of(50.0, 14.0),
                     id,
                     kind,
                     50.0,

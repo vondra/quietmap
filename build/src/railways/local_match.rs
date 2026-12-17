@@ -234,7 +234,7 @@ pub fn apply(
                     continue;
                 }
                 let point = |side| -> Result<[f64; 2], String> {
-                    let (lon, lat) = crate::osm::geometry::grid_cell_lonlat(
+                    let (lon, lat) = crate::geometry::grid_cell_lonlat(
                         write::col_i32(batch, &format!("{side}_gx"))?.value(row),
                         write::col_i32(batch, &format!("{side}_gy"))?.value(row),
                     );

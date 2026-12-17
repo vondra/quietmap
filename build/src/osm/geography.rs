@@ -1,7 +1,7 @@
 //! Indexed country containment with holes, polar polygons and unambiguous coastal attribution.
 
-use super::geometry::{M_PER_DEG_LAT, M_PER_DEG_LON_EQ as M_PER_DEG_LON};
 use super::region_input::RegionFile;
+use crate::geometry::{M_PER_DEG_LAT, M_PER_DEG_LON_EQ as M_PER_DEG_LON};
 use anyhow::{Result, ensure};
 use geo::{
     BoundingRect, Contains, Coord, LineString, MultiPolygon, Orient, Polygon,

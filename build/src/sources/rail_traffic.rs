@@ -18,7 +18,7 @@ use tiles::sources::GUESSED_TRAIN_SOURCES;
 /// The (freight, passenger) factors of a heavy rail row's guessed counts from its country's
 /// `train-scales` row, the freight's at the row's TEN-T tier, the passengers' by whether a
 /// passenger route of the map runs on the row's line.
-pub(super) fn train_scales(
+pub(crate) fn train_scales(
     model: Option<&TrainScales>,
     kind: RailType,
     sources: [u16; 2],
@@ -48,7 +48,7 @@ pub(super) fn train_scales(
 /// One row's trains as dev4 stamped them: passenger and freight per period, the status and source
 /// of each, and whether a passenger train route of the map runs on the row's line.
 #[derive(Clone, Copy, Default)]
-pub(super) struct Trains {
+pub(crate) struct Trains {
     pub passenger: [f64; PERIODS],
     pub freight: [f64; PERIODS],
     pub missing_calendar_estimate: [[f64; PERIODS]; 2],
@@ -69,7 +69,7 @@ fn clear_guessed_freight(trains: &mut Trains) {
 /// Every row's trains as its run carries them, rows in table order: those of the run's
 /// length-weighted median row, with guessed freight respecting each row's freight eligibility and
 /// each row keeping its own passenger route mark.
-pub(super) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Trains>, String> {
+pub(crate) fn run_trains(table: &Table, takes_freight: &[bool]) -> Result<Vec<Trains>, String> {
     let mut rows = Vec::new();
     let mut trains = Vec::new();
     let mut traffic_modes = Vec::new();

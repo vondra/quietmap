@@ -291,7 +291,7 @@ pub(super) fn subtract_passenger_periods(
 pub(crate) fn allocate_over_parallel_tracks(
     model: &RailModel,
     rows: &mut [Expanded],
-    square: crate::osm::geometry::Square,
+    square: crate::geometry::Square,
 ) {
     if !rows
         .iter()

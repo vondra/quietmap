@@ -1,6 +1,6 @@
 //! GEOS footprints in a common longitude frame, preserving the prepared geometry arithmetic.
 
-use crate::osm::geometry::{self as grid, poly::encode_grid_poly};
+use crate::geometry::{self as grid, poly::encode_grid_poly};
 use anyhow::{Result, ensure};
 use geos::{CoordSeq, Geom, Geometry, GeometryTypes, STRtree, SpatialIndex};
 

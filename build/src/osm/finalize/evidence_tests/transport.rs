@@ -66,7 +66,7 @@ fn bridge_microsegment_retains_original_abutments_and_speed_evidence() {
         spill
             .emit_segment(
                 &FeatureType::Road,
-                crate::osm::geometry::square_of(50.0, 14.0),
+                crate::geometry::square_of(50.0, 14.0),
                 31,
                 0,
                 &([50.0, 14.0], [50.0, 14.001], 71.0),

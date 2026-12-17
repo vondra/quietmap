@@ -7,8 +7,8 @@
 //! on it. Coordinates are already snapped z30 grid cells — the spill carries
 //! ints, never floats or WKB. Rings encode as `gx,gy;gx,gy;…` (empty = none).
 
+use crate::geometry::{Square, lonlat_to_grid};
 use crate::osm::classify::{self, FeatureType, Tags};
-use crate::osm::geometry::{Square, lonlat_to_grid};
 use crate::osm::ids;
 use crate::osm::microsegment;
 use anyhow::Result;
@@ -193,7 +193,7 @@ impl Spiller {
         node: &crate::osm::model_nodes::ModelNode,
         link: Option<(i64, &str, usize, Option<f64>)>,
     ) -> Result<()> {
-        let square = crate::osm::geometry::square_of(node.lat, node.lon);
+        let square = crate::geometry::square_of(node.lat, node.lon);
         if !self.selects(square) {
             return Ok(());
         }

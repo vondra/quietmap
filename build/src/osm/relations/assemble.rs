@@ -201,14 +201,14 @@ fn ring_contains_latlon(ring: &[[f64; 2]], point: [f64; 2]) -> bool {
         return false;
     }
     let reference = ring[0][1];
-    let px = reference + crate::osm::geometry::wrapped_longitude_delta(reference, point[1]);
+    let px = reference + crate::geometry::wrapped_longitude_delta(reference, point[1]);
     let py = point[0];
     let mut inside = false;
     let mut j = ring.len() - 1;
     for i in 0..ring.len() {
-        let xi = reference + crate::osm::geometry::wrapped_longitude_delta(reference, ring[i][1]);
+        let xi = reference + crate::geometry::wrapped_longitude_delta(reference, ring[i][1]);
         let yi = ring[i][0];
-        let xj = reference + crate::osm::geometry::wrapped_longitude_delta(reference, ring[j][1]);
+        let xj = reference + crate::geometry::wrapped_longitude_delta(reference, ring[j][1]);
         let yj = ring[j][0];
         if ((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi) {
             inside = !inside;
@@ -227,9 +227,9 @@ fn ring_area_deg2(ring: &[[f64; 2]]) -> f64 {
     let mut sum = 0.0;
     let mut j = ring.len() - 1;
     for i in 0..ring.len() {
-        let xi = crate::osm::geometry::wrapped_longitude_delta(reference, ring[i][1]);
+        let xi = crate::geometry::wrapped_longitude_delta(reference, ring[i][1]);
         let yi = ring[i][0];
-        let xj = crate::osm::geometry::wrapped_longitude_delta(reference, ring[j][1]);
+        let xj = crate::geometry::wrapped_longitude_delta(reference, ring[j][1]);
         let yj = ring[j][0];
         sum += xj * yi - xi * yj;
         j = i;
@@ -263,7 +263,7 @@ fn immediate_enclosing_outer(
             let mean_lon = reference
                 + unique
                     .iter()
-                    .map(|p| crate::osm::geometry::wrapped_longitude_delta(reference, p[1]))
+                    .map(|p| crate::geometry::wrapped_longitude_delta(reference, p[1]))
                     .sum::<f64>()
                     / n;
             let mean_lat = unique.iter().map(|p| p[0]).sum::<f64>() / n;

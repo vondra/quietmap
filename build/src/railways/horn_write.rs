@@ -44,13 +44,13 @@ pub(super) fn build_horn_batch(
         };
         let (s_lon, s_lat) = at(piece.frac0);
         let (e_lon, e_lat) = at(piece.frac1);
-        let (sgx, sgy) = crate::osm::geometry::lonlat_to_grid(s_lon, s_lat);
-        let (egx, egy) = crate::osm::geometry::lonlat_to_grid(e_lon, e_lat);
+        let (sgx, sgy) = crate::geometry::lonlat_to_grid(s_lon, s_lat);
+        let (egx, egy) = crate::geometry::lonlat_to_grid(e_lon, e_lat);
         start_gx.push(sgx);
         start_gy.push(sgy);
         end_gx.push(egx);
         end_gy.push(egy);
-        length_m.push(crate::osm::geometry::flat_dist(s_lat, s_lon, e_lat, e_lon) as f32);
+        length_m.push(crate::geometry::flat_dist(s_lat, s_lon, e_lat, e_lon) as f32);
     }
     let mut columns: Vec<ArrayRef> = Vec::new();
     for field in schema.fields() {
