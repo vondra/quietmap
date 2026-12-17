@@ -20,7 +20,7 @@ const SOURCE = /^[0-9a-f]{16}(,[0-9a-f]{16}){0,31}$/
 const PIECE = /^([0-9]|1[0-9]|2[0-3])$/
 
 /** The click's point and year, or what is wrong with the query. Longitude wraps to -180..180. */
-export function parsePopupQuery(
+function parsePopupQuery(
   query: { lat?: unknown; lon?: unknown; year?: unknown; address?: unknown; source?: unknown; piece?: unknown },
   years: readonly string[],
 ): PopupRequest | string {

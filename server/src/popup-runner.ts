@@ -22,7 +22,7 @@ export interface PopupRequest {
   surroundings?: SurroundingsArchives
 }
 
-export interface PopupRunHandlers {
+interface PopupRunHandlers {
   /** One streamed update: a complete line of the child's output, without its newline. */
   onLine: (line: string) => void
   /** Non-fatal warnings written on stderr by a child that still exited cleanly with a final update. */
@@ -32,14 +32,14 @@ export interface PopupRunHandlers {
   onEnd: (failure: PopupFailure | null) => void
 }
 
-export interface PopupFailure {
+interface PopupFailure {
   /** For the visitor: no paths, no internals. */
   message: string
   /** For the log: the exit status and the tail of the child's stderr. */
   detail: string
 }
 
-export interface PopupRunnerOptions {
+interface PopupRunnerOptions {
   popupBin: string
   preparedDir: string
   concurrency: number
@@ -50,7 +50,7 @@ export interface PopupRunnerOptions {
 }
 
 /** The benchmark's `--exact` never reaches a visitor: the arguments are built here. */
-export function popupArguments(preparedDir: string, request: PopupRequest): string[] {
+function popupArguments(preparedDir: string, request: PopupRequest): string[] {
   return [
     '--prepared', preparedDir,
     '--year', request.year,

@@ -58,7 +58,7 @@ export function sendTile(reply: FastifyReply, stream: Buffer | undefined, cacheC
   return reply.send(stream)
 }
 
-export interface TileParams {
+interface TileParams {
   layer: string
   z: number
   x: number

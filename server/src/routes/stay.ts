@@ -53,7 +53,7 @@ function middle(low: number, high: number): [number, number] {
 /** The view and the search a query names, or what is wrong with it. A check-in Stay22 would refuse
  *  (before its today, the UTC day) is refused here, at no cost of its calls; Stay22 judges the rest
  *  and a refused search gets a visitor-readable failure. */
-export function parseStayQuery(query: Record<string, unknown>): { view: Box; search: StaySearch } | string {
+function parseStayQuery(query: Record<string, unknown>): { view: Box; search: StaySearch } | string {
   const [south, west, north, east] = [query.swlat, query.swlng, query.nelat, query.nelng].map(coordinate)
   if (south == null || west == null || north == null || east == null
     || south < -90 || north > 90 || west < -180 || east > 180 || north <= south || east <= west) {

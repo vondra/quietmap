@@ -27,7 +27,7 @@ import { LINK_MS } from '../../../frontend/src/lib/sign-in-code.ts'
 import { MEDIA_KINDS, type MediaKind } from '../media/check.ts'
 
 /** Links mailed to one address in an hour. */
-export const LINKS_AN_ADDRESS_AN_HOUR = 3
+const LINKS_AN_ADDRESS_AN_HOUR = 3
 /** Wrong codes that end a code, typed only with its challenge, so only by the page that asked for it; its
  *  link stays. A code is one of a million, so five guesses find one code in 200,000 attacked: one in 67,000
  *  for a batch of an address's three links of an hour, one in 4,000 for the 50 mails of a day. Those
@@ -46,7 +46,7 @@ const DAY_MS = 86_400_000
 /** What one account keeps: 200 recordings and photos in 2 GiB, about 35 recordings of ten minutes
  *  or 700 of half a minute. */
 export const MEDIA_ITEMS_MAX = 200
-export const MEDIA_BYTES_MAX = 2 * 1024 ** 3
+const MEDIA_BYTES_MAX = 2 * 1024 ** 3
 /** Takes recorded without an account received a day, counted in a ledger that claims and deletions do
  *  not shrink: one device's, and every device's with their bytes (one account's room), so that nobody
  *  fills the disk or the listening with them. */
@@ -114,7 +114,7 @@ export type AnonymousRefusal = { limit: 'device' | 'day', reopensAt: number } | 
 export type UploadStands = MediaItem | number | null | 'taken' | 'other lengths' | 'full' | AnonymousRefusal
 /** An upload with every byte in, for its finishing: its row's serial, which no later upload under its
  *  id has, where its body lies, and where a file rebuilt from it may be written. */
-export interface UploadWhole { serial: number, body: string, rebuilt: string }
+interface UploadWhole { serial: number, body: string, rebuilt: string }
 /** What an item keeps: bytes in memory, or a file written already, with its bytes and SHA-256. */
 export type KeptFile = Buffer | { path: string, bytes: number, sha256: string }
 const bytesOf = (file: KeptFile) => Buffer.isBuffer(file) ? file.length : file.bytes

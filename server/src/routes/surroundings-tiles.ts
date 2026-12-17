@@ -10,21 +10,21 @@ import { type Drawn, drawingQueue } from '../drawn-tiles.ts'
 import { BUILD_ID, TILE_ROUTE_OPTIONS, parseTileParams, sendTile } from './heatmap-shared.ts'
 
 /** The layer's two quantities: each one's archive of the total and the renderer's name for it. */
-export const SURROUNDINGS_LAYERS = [
+const SURROUNDINGS_LAYERS = [
   { layer: 'surroundings', total: 'total', metric: 'nden' },
   { layer: 'lden-surroundings', total: 'lden-total', metric: 'lden' },
 ] as const
 
 /** A view asks for about twenty tiles and one takes some tenths of a second of a core, most where
  *  buildings stand densely: eight draw at once, and the view's other tiles wait their turn. */
-export const SURROUNDINGS_CONCURRENCY = 8
+const SURROUNDINGS_CONCURRENCY = 8
 const QUEUE_LENGTH = 128
 
 /** A tile is the build's and also the release's: its obstacles and the program that draws it are
  *  not in its address, so a browser keeps it a day and not, as an archive's tile, for good. */
 const CACHE_CONTROL = 'public, max-age=86400'
 
-export interface SurroundingsTilesOptions {
+interface SurroundingsTilesOptions {
   popupBin: string
   preparedDir: string
   year: string

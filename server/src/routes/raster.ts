@@ -7,7 +7,7 @@ import { type Drawn, drawingQueue } from '../drawn-tiles.ts'
 
 /** Each layer's zooms, as `qm-raster` draws them: the terrain from 10 (16 files a tile), the
  *  obstacles and the roads from 13, the railways from 11; the map enlarges zoom 16 beyond. */
-export const RASTER_ZOOMS: Readonly<Record<string, readonly [number, number]>> = {
+const RASTER_ZOOMS: Readonly<Record<string, readonly [number, number]>> = {
   elevation: [10, 16],
   forest: [10, 16],
   hard: [10, 16],
@@ -23,7 +23,7 @@ export const RASTER_ZOOMS: Readonly<Record<string, readonly [number, number]>> =
 export const RASTER_CONCURRENCY = 8
 const QUEUE_LENGTH = 256
 
-export interface RasterOptions {
+interface RasterOptions {
   rasterBin: string
   preparedDir: string
   year: string

@@ -31,7 +31,8 @@ const POPUP_QUEUE_PER_SLOT = 2
 /** A click still computing after this is killed and answered with an error. */
 const POPUP_TIMEOUT_MS = 30_000
 
-export type AppConfig = Pick<Config, 'popupBin' | 'rasterBin' | 'preparedDir' | 'years' | 'popupConcurrency' | 'tilesDir' | 'basemapDir' | 'noIndex' | 'photonUrl' | 'valhallaUrl' | 'stay22' | 'accounts'>
+/** Everything but where the server listens, which server.ts alone reads. */
+export type AppConfig = Omit<Config, 'host' | 'port'>
 
 export async function buildApp(
   config: AppConfig,
