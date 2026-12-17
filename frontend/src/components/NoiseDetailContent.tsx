@@ -187,7 +187,7 @@ export default function NoiseDetailContent({ metric, data, place, onHighlight, c
             : 'No modelled noise source reaches this point.'}
         </div>
       )}
-      {data.total_lden != null && answered && (
+      {answered && (
         <>
           <button
             type="button"
