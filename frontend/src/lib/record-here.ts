@@ -44,14 +44,15 @@ export const tabKeeps = {
   },
 }
 
-/** A word leaves the address without loading the page again. */
-export function forgetWord(word: string) {
+/** The address's query changes without loading the page again. */
+function queryBecomes(change: (query: URLSearchParams) => void) {
   const query = new URLSearchParams(window.location.search)
-  if (!query.has(word)) return
-  query.delete(word)
+  change(query)
   const rest = query.toString().replace(/=(?=&|$)/g, '')
   window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
 }
+/** A word leaves the address. */
+export const forgetWord = (word: string) => queryBecomes(query => query.delete(word))
 
 const named = parseHash().detailPosition
 /** Read as the page starts: on a touch screen, where a visitor stands at the place and the microphone
@@ -63,10 +64,11 @@ let standing: Standing = {
 }
 if (!standing.wish) forgetWord('record')
 const listeners = new Set<() => void>()
-function stands(change: Partial<Standing>) {
+function stands(change: Partial<Standing>, again = false) {
   const next = { ...standing, ...change }
-  // Once a place was open the wish is over: a place the visitor opens later is theirs.
-  if (standing.wish === null) next.wish = null
+  // Once a place was open the wish is over: a place the visitor opens later is theirs. Only the refusal
+  // of a phone the page was following is told `again`, beside the place.
+  if (standing.wish === null && !again) next.wish = null
   if (next.wish === standing.wish && next.said === standing.said) return
   standing = next
   if (!next.wish) forgetWord('record')
@@ -86,6 +88,8 @@ let placeByPhone: Position | null = null
 function byPhone(place: Position | null) {
   placeByPhone = place
   tabKeeps.set(KEPT, place && keptAs(place))
+  // A hand-over's mark still in the address (the tab could not keep it) says the place is the phone's no more.
+  if (!place && new URLSearchParams(window.location.search).get(HANDED_OVER) === AT_THE_PHONES_PLACE) queryBecomes(query => query.set(HANDED_OVER, ''))
 }
 if (!startsAtThePhonesPlace) tabKeeps.set(KEPT, null)
 
@@ -110,21 +114,31 @@ function watches() {
     else fixes = [fix]
     if (!opening) return
     if (fix.accuracyM <= (opening.waited ? COARSE_POSITION_M : SAME_PLACE_M)) return opens(fix)
-    if (!opening.best || fix.accuracyM < opening.best.accuracyM) opening.best = fix
+    if (opening.best && fix.accuracyM >= opening.best.accuracyM) return
+    opening.best = fix
+    // After the wait, a coarse fix that is the best so far takes the map to its circle too.
+    if (opening.waited) map?.near(fix)
   }, error => {
     // Only the refusal ends the watch: a phone with no position yet answers an error and then a fix.
     if (error.code === error.PERMISSION_DENIED) refused()
   }, POSITION_OPTIONS)
 }
 
+/** The browser refuses the position. Told where the page asked to open the place, and where it was
+ *  following the phone at a place the phone had opened (after a reload, in the browser the place was
+ *  handed to): the phone vouches for that place no more, so it is the visitor's from here, its takes
+ *  filed at it, and the page says so as any refusal. */
 function refused() {
   if (watch !== null) navigator.geolocation.clearWatch(watch)
   watch = null
   fixes = []
-  if (!opening) return
-  clearTimeout(opening.wait)
+  const followed = startsAtThePhonesPlace || placeByPhone !== null
+  startsAtThePhonesPlace = false
+  byPhone(null)
+  if (!opening && !followed) return
+  clearTimeout(opening?.wait)
   opening = null
-  stands({ wish: 'refused', said: null })
+  stands({ wish: 'refused', said: null }, true)
 }
 
 function opens(fix: Fix) {
@@ -213,6 +227,13 @@ export const recordHere = {
       recordHere.cancel()
     }
     if (place) stands({ wish: null })
+  },
+
+  /** The visitor chose the place by the address itself (a link in the page, Back): the same point too
+   *  is then theirs, though the page keeps its selection, and its answer, for it. */
+  byHand() {
+    byPhone(null)
+    recordHere.cancel()
   },
 
   /** Whether the place shown is one the phone's position opened, for the address handed to another browser. */

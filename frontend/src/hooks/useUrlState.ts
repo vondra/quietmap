@@ -1,5 +1,6 @@
 // One public state for controls and address, written at once: the address is the place's link.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { recordHere } from '../lib/record-here'
 import { buildHash, parseHash, sameDetailPosition, type UrlState } from '../lib/url-state'
 export type UrlUpdate = Partial<UrlState> | ((state: UrlState) => Partial<UrlState>)
 
@@ -26,6 +27,8 @@ export function useUrlState() {
       for (const key of ['padding', 'staySearch', 'reach', 'heatmapLayers', 'dataLayers', 'popup', 'scroll'] as const) {
         if (JSON.stringify(next[key]) === JSON.stringify(latest.current[key])) Object.assign(next, { [key]: latest.current[key] })
       }
+      // An address the visitor followed names their own choice of place, the point the phone opened too.
+      recordHere.byHand()
       latest.current = next
       setState(next)
     }
