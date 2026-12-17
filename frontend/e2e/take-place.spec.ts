@@ -4,16 +4,9 @@
 // coarser fix against a sharper earlier one, when the take ends by a tap on another place, and after a
 // reload. A place the visitor opened by hand keeps its takes, 20 m from the phone's place too, and no late
 // fix of a position asked for again replaces it. Without an account the take carries its place alone.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { ACCOUNT, json, signedInMap } from './media-server'
-import { PHONE, POINT, STANDING, canvasCenter, mapUrl, microphone, popupRequests } from './support'
-
-/** `metres` up the road from where the phone stood first. */
-const walked = (metres: number, accuracy: number) => ({ latitude: POINT.lat + metres / 111_320, longitude: POINT.lng, accuracy })
-const recording = (page: Page) => page.getByTestId('place-media').getByTestId('recording-time')
-const stop = (page: Page) => page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
-/** The page has the phone's fix: the next one it is given is a later one. */
-const told = (page: Page) => page.waitForTimeout(300)
+import { PHONE, POINT, STANDING, canvasCenter, mapUrl, microphone, popupRequests, recording, stop, told, walked } from './support'
 
 test.use({ ...PHONE, permissions: ['microphone', 'geolocation'], geolocation: STANDING })
 

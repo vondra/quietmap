@@ -3,6 +3,7 @@ import { devices, expect, type Locator, type Page } from '@playwright/test'
 import { HM3_MANIFEST_URL, HM3_SILENCE, HM3_VERSION, TILE_PX, paethPrediction } from '../src/lib/hm3-decoder'
 import { MAP_YEAR } from '../src/lib/map-year'
 import { lngLatToTileFloat, tileXToLng, tileYToLat } from '../src/lib/tile-math'
+import { METRES_PER_DEGREE } from '../src/lib/place-rules'
 
 export const FIXTURE_DB = 63
 export const SOURCE_DB = 60
@@ -85,6 +86,14 @@ export function mapUrl(point: PixelCenter, layers = 'road', zoom = TILE_Z): stri
 
 /** The address of a task's link, /?record, with the map's view at the test's point and no place named. */
 export const RECORD_LINK = `/?record${mapUrl(POINT).slice(1)}`
+/** The address Safari is opened with by the hand-over of the place the phone opened. */
+export const HANDED = `/?browser=here${mapUrl(POINT).slice(1)}&d=${POINT.lat},${POINT.lng}`
+/** The phone `metres` up the road from where it stood first. */
+export const walked = (metres: number, accuracy: number) => ({ latitude: POINT.lat + metres / METRES_PER_DEGREE, longitude: POINT.lng, accuracy })
+/** The page has the phone's fix: the next one it is given is a later one. */
+export const told = (page: Page) => page.waitForTimeout(300)
+export const recording = (page: Page) => page.getByTestId('place-media').getByTestId('recording-time')
+export const stop = (page: Page) => page.getByTestId('place-media').getByRole('button', { name: 'Stop' }).tap()
 
 /** The test point's sone (or Lden in dB), one adjacent cell below the scale and the rest unassessed. */
 function hm3Tile(point?: PixelCenter, level?: number, lden = false): Buffer {

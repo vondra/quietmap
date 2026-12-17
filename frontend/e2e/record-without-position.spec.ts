@@ -9,7 +9,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { ERROR_REPORT_URL, type ErrorReport } from '../src/lib/error-report'
 import { signedInMap } from './media-server'
-import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, afterPaint, canvasCenter, mapUrl, microphone, pngCenterPixel, popupRequests, swipeDown } from './support'
+import { HANDED, IPHONE, PHONE, POINT, RECORD_LINK, STANDING, afterPaint, canvasCenter, microphone, pngCenterPixel, popupRequests, swipeDown } from './support'
 
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 const askButton = (page: Page) => page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })
@@ -307,8 +307,6 @@ test.describe('a phone that gives its position late, in a tap or coarsely', () =
   })
 })
 
-/** The address Safari is opened with by the hand-over of the place the phone opened. */
-const HANDED = `/?browser=here${mapUrl(POINT).slice(1)}&d=${POINT.lat},${POINT.lng}`
 
 test.describe('Safari, opened by the hand-over of the place the phone opened, refusing the position', () => {
   test.use({ ...IPHONE, permissions: ['microphone'] })
