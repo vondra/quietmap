@@ -55,6 +55,13 @@ function queryBecomes(change: (query: URLSearchParams) => void) {
 export const forgetWord = (word: string) => queryBecomes(query => query.delete(word))
 
 const named = parseHash().detailPosition
+/** Whether the visitor came to record: by /?record, or handed over from an app's browser, on a touch
+ *  screen; kept for the tab, through a reload. The place then shows its microphone as a button with its
+ *  word, not an icon to guess (PlaceMedia; a tester on a Pixel, 2026-12-17). */
+const CAME_TO_RECORD = 'quietmap.came-to-record'
+export const cameToRecord = window.matchMedia('(pointer: coarse)').matches
+  && (['record', HANDED_OVER].some(word => new URLSearchParams(window.location.search).has(word)) || tabKeeps.get(CAME_TO_RECORD) !== null)
+if (cameToRecord) tabKeeps.set(CAME_TO_RECORD, '1')
 /** Read as the page starts: on a touch screen, where a visitor stands at the place and the microphone
  *  is; a place the address names is the one it opens. The word leaves the address once a place is open,
  *  which a reload or a copied link then opens; until then it stays, for the page opened in another browser. */

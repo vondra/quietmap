@@ -1,6 +1,7 @@
 // A visitor's recordings and photos of the open place (lib/media-keeper.ts), at its row under the search
 // field. On a touch screen, where a visitor stands at the place, the row carries a microphone, and signed
-// in a camera (MediaButtons; a desktop has neither). A tap on the microphone records at once, until Stop;
+// in a camera (MediaButtons; a desktop has neither); for a visitor who came to record, the microphone is
+// the card's wide button with its word. A tap on the microphone records at once, until Stop;
 // one thing at a time, as a phone's camera takes the microphone from a take. Under the row (PlaceMedia):
 // the take while it runs, with its level and how to help it in icons and a few words; where the browser
 // kept the microphone, the way to the phone's own; each recording or photo as one chip, which looks the
@@ -13,11 +14,11 @@ import { Camera, CircleStop, CloudUpload, Ear, Image as ImageIcon, MessageCircle
 import { mediaUrl } from '../lib/media'
 import type { MediaKeeper, Pending } from '../lib/media-keeper'
 import { samePlace } from '../lib/place-rules'
-import { MICROPHONE_ID } from '../lib/record-here'
+import { MICROPHONE_ID, cameToRecord } from '../lib/record-here'
 import { LEVELS_SHOWN } from '../lib/recorder'
 import { searchFlight } from '../lib/search-flight'
 import { OpenInRealBrowser } from './RecordHere'
-import { ICON_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
+import { ICON_BUTTON, LARGE_PRIMARY_BUTTON, PRIMARY_BUTTON, TEXT_LINK } from './ui/button'
 
 const CHIP = 'flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-sm hover:bg-accent'
 
@@ -32,18 +33,26 @@ const when = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle:
 const stateOf = (upload: Pending) => upload.sending ? 'saving' : upload.resendAt === null ? 'refused' : 'waiting'
 
 /** The microphone, and signed in the camera, in the open place's row, on a touch screen only. */
+/** The microphone. A browser starts one only in a tap: this is the one, and the take starts at once.
+ *  `worded`, for the visitor who came to record, it is the card's wide button with its word. */
+function Microphone({ media, worded = false }: { media: MediaKeeper, worded?: boolean }) {
+  const shown = useSyncExternalStore(media.subscribe, media.shown)
+  // While the map flies to a place the visitor chose, the place open is being left: no take begins at it.
+  const leaving = useSyncExternalStore(searchFlight.subscribe, searchFlight.flying)
+  return (
+    <button id={MICROPHONE_ID} aria-label="Record the sound here" className={worded ? LARGE_PRIMARY_BUTTON : ICON_BUTTON} disabled={shown.recording != null || leaving} onClick={() => media.record()}>
+      <Mic className="size-5" />{worded && 'Record'}
+    </button>
+  )
+}
+
 export function MediaButtons({ media }: { media: MediaKeeper }) {
   const shown = useSyncExternalStore(media.subscribe, media.shown)
   const camera = useRef<HTMLInputElement>(null)
-  // While the map flies to a place the visitor chose, the place open is being left: no take begins at it.
-  const leaving = useSyncExternalStore(searchFlight.subscribe, searchFlight.flying)
   if (!shown.place) return null
   return (
     <div className="hidden pointer-coarse:flex">
-      {/* A browser starts a microphone only in a tap: this is the one, and the take starts at once. */}
-      <button id={MICROPHONE_ID} aria-label="Record the sound here" className={ICON_BUTTON} disabled={shown.recording != null || leaving} onClick={() => media.record()}>
-        <Mic className="size-5" />
-      </button>
+      {!cameToRecord && <Microphone media={media} />}
       {shown.account && (
         <>
           <button aria-label="Add a photo of this place" className={ICON_BUTTON} disabled={shown.recording != null} onClick={() => camera.current?.click()}>
@@ -129,7 +138,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
   const sentWithoutAccount = shown.sentWithoutAccount && !shown.account
   const unclaimed = shown.account ? shown.unclaimed : 0
   const claimFailed = Boolean(shown.account) && shown.claimFailed
-  if (!recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount && !unclaimed && !claimFailed) return null
+  if (!cameToRecord && !recording && !shown.problem && pending.length === 0 && items.length === 0 && !sentWithoutAccount && !unclaimed && !claimFailed) return null
   const upload = pending.find(each => each.id === opened?.id)
   const item = upload ? undefined : items.find(each => each.id === opened?.id)
   const close = () => {
@@ -153,6 +162,7 @@ export default function PlaceMedia({ media, onSignIn }: { media: MediaKeeper, on
   const problem = shown.problem && <p role="alert" className="text-destructive">{shown.problem}</p>
   return (
     <div data-testid="place-media" className="flex flex-col gap-2 border-t border-border px-3 py-2 text-sm text-muted-foreground">
+      {cameToRecord && !recording && <Microphone media={media} worded />}
       {recording && (
         <div className="flex items-center gap-3">
           {recording.phase === 'held' ? (
