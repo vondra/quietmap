@@ -157,23 +157,31 @@ pub fn build_square(
     // A day's segments of the squares within reach, read at once.
     let read_day = |day: &str| -> Result<Vec<FlightSegment>, String> {
         let read: Vec<Vec<FlightSegment>> = inputs
-            .par_iter()
+            .iter()
             .map(|input| shuffle::square_day(shuffled, *input, day))
             .collect::<Result<_, _>>()?;
         Ok(read.concat())
     };
     let mut counts = vec![EventCounts::default(); CELLS * CELLS];
-    // The next day is read while this one is counted.
-    let mut next = days.first().map(|(day, _)| read_day(day));
-    for (index, (_, roles)) in days.iter().enumerate() {
-        let segments = next.take().expect("the day read ahead")?;
-        let weights = roles.weights(counts_pair);
-        let ((), following) = rayon::join(
-            || count_day(&mut counts, &segments, (&receivers, &place), weights),
-            || days.get(index + 1).map(|(day, _)| read_day(day)),
-        );
-        next = following;
-    }
+    // The next day is read while this one is counted, on a thread of the square's own: a read
+    // that waits for the disk holds none of the pool's threads.
+    std::thread::scope(|scope| {
+        let (sender, read) = std::sync::mpsc::sync_channel(0);
+        scope.spawn(move || {
+            for (day, _) in days {
+                let segments = read_day(day);
+                let failed = segments.is_err();
+                if sender.send(segments).is_err() || failed {
+                    break;
+                }
+            }
+        });
+        for ((_, roles), segments) in days.iter().zip(read) {
+            let weights = roles.weights(counts_pair);
+            count_day(&mut counts, &segments?, (&receivers, &place), weights);
+        }
+        Ok::<(), String>(())
+    })?;
     let mut writer = SquareWriter::create(out, tiles::Kind::AircraftEvents, square)?;
     for tile_index in 0..64 {
         let (tile_column, tile_row) = (tile_index % 8, tile_index / 8);
