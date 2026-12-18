@@ -113,7 +113,14 @@ impl Barriers {
                     nearest_copy(steps, reference_x)
                 })
                 .collect();
-            let middle = vertices[vertices.len() / 2];
+            // The screen's middle vertex, or halfway between its two middle ones: a two-point
+            // screen's end would make one that only ends at a wall a copy of that wall.
+            let count = vertices.len();
+            let (a, b) = (vertices[(count - 1) / 2], vertices[count / 2]);
+            let middle = GlobalSteps {
+                x: (a.x + b.x).div_euclid(2),
+                y: (a.y + b.y).div_euclid(2),
+            };
             let (lat, _) = screen.points[screen.points.len() / 2];
             let reach = DUPLICATE_M / (EQUATOR_M_PER_STEP * lat.to_radians().cos());
             let duplicate = read_walls
@@ -157,22 +164,24 @@ mod tests {
     use super::*;
     use tiles::obstacles::EnvelopeClass;
 
-    /// A screen 3 m beside a wall already read is that wall; one 20 m away is a new 4 m wall.
+    /// A screen 3 m beside a wall already read is that wall; one 20 m away is a new 4 m wall, and so
+    /// is one that only ends at the wall, whichever way it runs.
     #[test]
     fn a_screen_beside_a_mapped_wall_is_that_wall() {
         let north = |metres: f64| 52.0 + metres / 111_195.0;
         let east = |metres: f64| 19.0 + metres / (111_195.0 * 52f64.to_radians().cos());
-        let barriers = Barriers::parse(&format!(
-            "bdot10k\t0\t{}\t{}\t{}\t{}\nbdot10k\t0\t{}\t{}\t{}\t{}\n",
-            north(3.0),
-            east(0.0),
-            north(3.0),
-            east(100.0),
-            north(20.0),
-            east(0.0),
-            north(20.0),
-            east(100.0),
-        ))
+        let line = |from: (f64, f64), to: (f64, f64)| {
+            format!("bdot10k\t0\t{}\t{}\t{}\t{}\n", from.0, from.1, to.0, to.1)
+        };
+        let barriers = Barriers::parse(
+            &[
+                line((north(3.0), east(0.0)), (north(3.0), east(100.0))),
+                line((north(20.0), east(0.0)), (north(20.0), east(100.0))),
+                line((north(0.0), east(50.0)), (north(100.0), east(50.0))),
+                line((north(100.0), east(50.0)), (north(0.0), east(50.0))),
+            ]
+            .concat(),
+        )
         .unwrap();
         let steps = |lat: f64, lon: f64| GlobalSteps::nearest(Mercator::from_degrees(lat, lon));
         let wall = ScreeningOutline {
@@ -185,11 +194,12 @@ mod tests {
         let (gx, gy) = degrees_to_z30(52.0, 19.0);
         let square = Square::of_z30(gx, gy);
         let walls = barriers.walls(square, wall.vertices[0].x, &[wall]);
-        assert_eq!(walls.len(), 1);
+        let ordinals: Vec<u64> = walls
+            .iter()
+            .map(|wall| wall.footprint_id & 0xffff_ffff)
+            .collect();
+        let kept = [1, 2, 3].map(|index| u64::from(FIRST_ORDINAL + index));
+        assert_eq!(ordinals, kept);
         assert_eq!(walls[0].height_m, 4.0);
-        assert_eq!(
-            walls[0].footprint_id & 0xffff_ffff,
-            u64::from(FIRST_ORDINAL + 1)
-        );
     }
 }
