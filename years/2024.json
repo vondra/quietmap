@@ -6165,7 +6165,7 @@
       "description": "Fine ground-height tiles from the national terrain surveys; their latest survey date is shown. Used as the same static reference terrain in both maps; this does not date the terrain to the map year."
     },
     {
-      "id": "gfw-presence",
+      "id": "gfw-presence-reasked",
       "kind": "prepare-ships",
       "region": "world",
       "publisher": "Global Fishing Watch",
@@ -6190,7 +6190,7 @@
         "cell_degrees": 0.01,
         "inventory": {
           "path": "inventory.json",
-          "sha256": "a697bee9b7cdf9e7b99060e19bd8cba119879fbd8c06de0cbc9357a5a382e56a"
+          "sha256": "9d07ed012aff5315831f7aac36a5514b745a2ff61e403d62c15a50867ad81ac1"
         },
         "acquisition": {
           "bounds": [
@@ -6260,7 +6260,7 @@
       "public_ok": false,
       "depends_on": [
         "emodnet",
-        "gfw-presence"
+        "gfw-presence-reasked"
       ],
       "description": "Monthly native-grid vessel occupancy with coverage priority."
     },
