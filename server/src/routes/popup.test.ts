@@ -38,15 +38,15 @@ async function listen(t: test.TestContext, overrides: Partial<AppConfig> = {}, p
   })
 }
 
-type Line = { at: number; value: Record<string, unknown> }
+type Line = { value: Record<string, unknown> }
 
 function decoded(response: IncomingMessage): NodeJS.ReadableStream {
   return response.headers['content-encoding'] === 'gzip' ? response.pipe(createGunzip()) : response
 }
 
-/** Reads the streamed lines, each with its arrival time. With `stopAfter` it returns once that
- *  many arrived and leaves the connection open (the click keeps computing). */
-function lines(response: IncomingMessage, stopAfter = Infinity): Promise<Line[]> {
+/** Reads the streamed lines, handing each to `onLine` the moment it arrives. With `stopAfter` it
+ *  returns once that many arrived and leaves the connection open (the click keeps computing). */
+function lines(response: IncomingMessage, stopAfter = Infinity, onLine: (line: Line) => void = () => {}): Promise<Line[]> {
   return new Promise((resolve, reject) => {
     const read: Line[] = []
     let pending = ''
@@ -62,8 +62,10 @@ function lines(response: IncomingMessage, stopAfter = Infinity): Promise<Line[]>
     source.on('data', (chunk: string) => {
       pending += chunk
       for (let newline = pending.indexOf('\n'); newline >= 0; newline = pending.indexOf('\n')) {
-        read.push({ at: performance.now(), value: JSON.parse(pending.slice(0, newline)) })
+        const line = { value: JSON.parse(pending.slice(0, newline)) }
         pending = pending.slice(newline + 1)
+        read.push(line)
+        onLine(line)
       }
       if (read.length >= stopAfter) settle()
     })
@@ -90,6 +92,15 @@ function running(pid: number): boolean {
   }
 }
 
+/** Reads a `lat=7` click, whose child writes its final update only once the client has read the
+ *  first: a first line the server holds back leaves the child waiting until the time limit kills it,
+ *  and the click ends with that error. */
+function linesEachReadBeforeTheNextIsWritten(response: IncomingMessage): Promise<Line[]> {
+  return lines(response, Infinity, ({ value }) => {
+    if (value.seq === 1 && running(value.pid as number)) process.kill(value.pid as number, 'SIGUSR2')
+  })
+}
+
 async function eventually(condition: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + 3000
   while (!condition()) {
@@ -113,32 +124,28 @@ test('acceptsGzip parses Accept-Encoding tokens and q-values strictly', () => {
 
 test('each update is its own line, gzipped per line and flushed the moment the child writes it', async (t) => {
   const popup = await listen(t)
-  const response = await popup('lat=1.5&lon=14.25')
+  const response = await popup('lat=7.5&lon=14.25')
   assert.equal(response.statusCode, 200)
   assert.equal(response.headers['content-type'], 'application/x-ndjson; charset=utf-8')
   assert.equal(response.headers['cache-control'], 'no-store, no-transform')
   assert.equal(response.headers['x-accel-buffering'], 'no')
   assert.equal(response.headers['vary'], 'Accept-Encoding')
   assert.equal(response.headers['content-encoding'], 'gzip')
-  const [first, last, ...rest] = await lines(response)
-  assert.deepEqual(rest, [])
-  assert.deepEqual([first.value.seq, first.value.partial, last.value.seq, last.value.partial], [1, true, 2, false])
-  // The child writes the final line 300 ms after the first: Z_SYNC_FLUSH must deliver line 1 immediately.
-  assert.ok(last.at - first.at > 200, `the first line waited ${Math.round(last.at - first.at)} ms short of the last`)
-  assert.deepEqual(first.value.argv, ['--prepared', PREPARED, '--year', '2026', '--lat', '1.5', '--lon', '14.25'])
+  // Z_SYNC_FLUSH must deliver line 1 while the child has not yet written line 2.
+  const read = await linesEachReadBeforeTheNextIsWritten(response)
+  assert.deepEqual(read.map(({ value }) => value.error ?? [value.seq, value.partial]), [[1, true], [2, false]])
+  assert.deepEqual(read[0].value.argv, ['--prepared', PREPARED, '--year', '2026', '--lat', '7.5', '--lon', '14.25'])
 })
 
 test('clients that do not accept gzip receive plain uncompressed NDJSON flushed per line', async (t) => {
   const popup = await listen(t)
   for (const encoding of [null, 'gzip;q=0', 'identity']) {
-    const response = await popup('lat=1.5&lon=14.25', undefined, encoding)
+    const response = await popup('lat=7.5&lon=14.25', undefined, encoding)
     assert.equal(response.statusCode, 200)
     assert.equal(response.headers['content-encoding'], undefined, String(encoding))
     assert.equal(response.headers['vary'], 'Accept-Encoding', String(encoding))
-    const [first, last, ...rest] = await lines(response)
-    assert.deepEqual(rest, [])
-    assert.deepEqual([first.value.seq, last.value.seq], [1, 2])
-    assert.ok(last.at - first.at > 200)
+    const read = await linesEachReadBeforeTheNextIsWritten(response)
+    assert.deepEqual(read.map(({ value }) => value.error ?? value.seq), [1, 2], String(encoding))
   }
 })
 

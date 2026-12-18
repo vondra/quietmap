@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // A stand-in for `qm-popup` in the route tests: the integer part of --lat picks the behaviour,
 // every update echoes the arguments and the process id.
-//   1 streams a partial update, then the final one 300 ms later
+//   1 streams a partial and a final update
 //   2 streams a partial update, then fails on stderr with exit code 1
 //   3 streams a partial update, then hangs until killed
 //   4 streams a partial update and exits cleanly without a final one
 //   5 writes a line that is no update, then hangs until killed
 //   6 streams a partial and final update, writes a warning on stderr, and exits cleanly
+//   7 streams a partial update, then the final one only once sent SIGUSR2
 // With FAKE_POPUP_SPAWN_LOG set, every start appends its --lat to that file.
 // As `qm-popup surroundings-tile`: --x 7 writes nothing (a tile with no level), --x 9 fails on
 // stderr with exit code 1; any other tile prints its arguments.
@@ -37,7 +38,7 @@ if (process.env.FAKE_POPUP_SPAWN_LOG) appendFileSync(process.env.FAKE_POPUP_SPAW
 switch (Math.trunc(lat)) {
   case 1:
     update(1, true)
-    setTimeout(() => update(2, false), 300)
+    update(2, false)
     break
   case 2:
     update(1, true)
@@ -60,4 +61,14 @@ switch (Math.trunc(lat)) {
     process.stderr.write('qm-popup: surroundings archive missing: /tiles/total.pmtiles\n')
     update(2, false)
     break
+  case 7: {
+    // Listening before the first update: the test may signal the moment it reads it.
+    const waiting = hang()
+    process.once('SIGUSR2', () => {
+      clearInterval(waiting)
+      update(2, false)
+    })
+    update(1, true)
+    break
+  }
 }
