@@ -372,14 +372,20 @@ fn corrected_lmax_db(emission: &SegmentEmission, closest: &ClosestPoints, lamax_
         - lateral_attenuation
 }
 
-/// What the NPD curves gain at a receiver `altitude_m` above sea level (Doc 29 4.2.1, Eqs. 4-6 and
-/// 4-7); the helicopter class carries no impedance.
-pub fn receiver_impedance_for_db(emission: &SegmentEmission, altitude_m: f64) -> f64 {
+/// What of a receiver's gain `receiver_db` ([`receiver_impedance_db`] of its altitude; Doc 29
+/// 4.2.1, Eqs. 4-6 and 4-7) the segment's NPD curves take: the helicopter class carries no
+/// impedance.
+fn impedance_for_db(emission: &SegmentEmission, receiver_db: f64) -> f64 {
     if is_helicopter_class(emission.class) {
         0.0
     } else {
-        receiver_impedance_db(altitude_m)
+        receiver_db
     }
+}
+
+/// What the NPD curves gain for the segment at a receiver `altitude_m` above sea level.
+pub fn receiver_impedance_for_db(emission: &SegmentEmission, altitude_m: f64) -> f64 {
+    impedance_for_db(emission, receiver_impedance_db(altitude_m))
 }
 
 /// A segment's maximum level at a receiver `altitude_m` above sea level: Eq. 4-8a at the
@@ -389,7 +395,17 @@ pub fn receiver_lmax_db(
     closest: &ClosestPoints,
     altitude_m: f64,
 ) -> f64 {
-    segment_lmax_db(emission, closest) + receiver_impedance_for_db(emission, altitude_m)
+    lmax_db_with_impedance(emission, closest, receiver_impedance_db(altitude_m))
+}
+
+/// [`receiver_lmax_db`] at a receiver whose [`receiver_impedance_db`] is `receiver_db`: a table
+/// of receivers works that out once for each, not for every segment each of them hears.
+pub fn lmax_db_with_impedance(
+    emission: &SegmentEmission,
+    closest: &ClosestPoints,
+    receiver_db: f64,
+) -> f64 {
+    segment_lmax_db(emission, closest) + impedance_for_db(emission, receiver_db)
 }
 
 /// The maximum level only where it can improve `floor_db`: the NPD level plus the largest

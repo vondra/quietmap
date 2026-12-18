@@ -8,7 +8,9 @@ use crate::boxes::emission_of;
 use crate::boxes::read::{FLAG_SECONDARY_ONLY, FlightSegment};
 use physics::doc29::atmosphere::PlaceAtmosphere;
 use physics::doc29::corrections::INSTALLATION_CORRECTION_MAX_DB;
-use physics::doc29::segment::{SegmentEmission, closest_points, lmax_reach_m, receiver_lmax_db};
+use physics::doc29::segment::{
+    SegmentEmission, closest_points, lmax_db_with_impedance, lmax_reach_m,
+};
 use std::collections::HashMap;
 use tiles::aircraft_events::CELLS_PER_SIDE;
 use tiles::geo::{MAX_LATITUDE_DEG, Mercator, TILES_PER_AXIS, wrap_x};
@@ -249,7 +251,7 @@ fn evaluate_block(
             continue;
         }
         let closest = closest_points(start_m, end_m);
-        let lmax_db = receiver_lmax_db(emission, &closest, altitude_m);
+        let lmax_db = lmax_db_with_impedance(emission, &closest, receivers.impedances_db[index]);
         if lmax_db < lowest_band {
             continue;
         }

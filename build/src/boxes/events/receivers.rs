@@ -1,6 +1,7 @@
 //! Receiver lattice, elevations and halo geometry for one z9 square's aircraft events.
 
 use crate::dev4::Square;
+use physics::doc29::atmosphere::receiver_impedance_db;
 use rayon::prelude::*;
 use std::collections::HashMap;
 use std::path::Path;
@@ -31,6 +32,8 @@ pub(super) struct Receivers {
     pub(super) north: f64,
     pub(super) positions: Vec<Mercator>,
     pub(super) altitudes_m: Vec<f64>,
+    /// What the NPD curves gain at each receiver's altitude ([`receiver_impedance_db`]).
+    pub(super) impedances_db: Vec<f64>,
     pub(super) scales: Vec<[f64; 2]>,
     pub(super) highest_m: f64,
     /// Per block of [`BLOCK`] x [`BLOCK`] cells (row-major), its highest receiver.
@@ -83,6 +86,10 @@ impl Receivers {
             west,
             north,
             positions,
+            impedances_db: altitudes_m
+                .iter()
+                .map(|&altitude_m| receiver_impedance_db(altitude_m))
+                .collect(),
             altitudes_m,
             scales,
             highest_m,
