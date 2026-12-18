@@ -11,7 +11,7 @@ use tiles::aircraft::{BoxPlace, encode};
 
 const TILE: TileId = TileId { x: 2212, y: 1387 };
 
-fn sample_box(east_m: f64) -> AircraftBox {
+pub(crate) fn sample_box(east_m: f64) -> AircraftBox {
     let flight = SegmentFlight {
         departure: true,
         on_ground: false,

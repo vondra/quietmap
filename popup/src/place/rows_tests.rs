@@ -10,8 +10,10 @@ use physics::weather::{FavourableProbability, PlaceWeather, SECTORS};
 use tiles::geo::{LocalFrame, TileId};
 use tiles::obstacles::EnvelopeClass;
 
-/// A building of two façade receivers of equal weight, 10 m apart.
-fn two_facade_place(frame: LocalFrame, tile: TileId, weather: PlaceWeather) -> Place {
+/// A building of two façade receivers of equal weight, 10 m apart, where the weather bends sound
+/// down half the time and the air absorbs nothing.
+pub(crate) fn two_facade_place() -> Place {
+    let tile = TileId { x: 2212, y: 1387 };
     let facade = |index: usize, x: f64| Facade {
         position: [x, 0.0],
         outward_bearing_deg: 0.0,
@@ -19,12 +21,17 @@ fn two_facade_place(frame: LocalFrame, tile: TileId, weather: PlaceWeather) -> P
         reflection_db: 0.0,
     };
     Place {
-        frame,
+        frame: LocalFrame::at(tile.centre()),
         centre: tile,
         anchor: tile.centre(),
         anchor_lat: tile.centre().to_degrees().0,
         anchor_lon: tile.centre().to_degrees().1,
-        weather,
+        weather: PlaceWeather {
+            favourable: FavourableProbability {
+                by_sector: [[0.5; SECTORS]; PERIODS],
+            },
+            alpha_db_per_km: [0.0; BANDS],
+        },
         receivers: vec![
             PlaceReceiver {
                 position: [0.0, 0.0],
@@ -65,14 +72,7 @@ fn two_facade_place(frame: LocalFrame, tile: TileId, weather: PlaceWeather) -> P
 /// receivers' mean spectrum at the building's level, a wall's alone where no receiver heard it.
 #[test]
 fn a_building_answer_keeps_the_bands_at_the_overriding_energy() {
-    let tile = TileId { x: 2212, y: 1387 };
-    let weather = PlaceWeather {
-        favourable: FavourableProbability {
-            by_sector: [[0.5; SECTORS]; PERIODS],
-        },
-        alpha_db_per_km: [0.0; BANDS],
-    };
-    let place = two_facade_place(LocalFrame::at(tile.centre()), tile, weather);
+    let place = two_facade_place();
     let heard = |key: u64, low: f64, high: f64| {
         let mut c = crate::percentiles::tests::contributor(key, Layer::Industry, 40.0, 100.0);
         (c.band_hours[0], c.band_hours[4]) = (low, high);
@@ -99,19 +99,12 @@ fn a_building_answer_keeps_the_bands_at_the_overriding_energy() {
 /// naming façade 0 on a zero-energy tie).
 #[test]
 fn absent_source_id_on_building_names_no_facade() {
-    let tile = TileId { x: 2212, y: 1387 };
-    let frame = LocalFrame::at(tile.centre());
-    let weather = PlaceWeather {
-        favourable: FavourableProbability {
-            by_sector: [[0.5; SECTORS]; PERIODS],
-        },
-        alpha_db_per_km: [0.0; BANDS],
-    };
+    let place = two_facade_place();
+    let (frame, tile, weather) = (place.frame, place.centre, place.weather);
     let mut ground = Ground::new(frame, tile, 1, None);
     ground.insert(tile, None);
     let mut obstacles = Scene::new(frame);
     obstacles.insert_all(vec![(tile, None)]);
-    let place = two_facade_place(frame, tile, weather);
     let receivers: Vec<Receiver<'_, '_>> = place
         .receivers
         .iter()

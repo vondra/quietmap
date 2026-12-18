@@ -155,7 +155,6 @@ pub(crate) fn select_place(
             .collect();
         let result = select(&mut single, &receivers[0], attributes, exact, seed);
         for (layer, selection) in layers.iter_mut().zip(single) {
-            layer.evaluated_pairs = selection.evaluated;
             layer.receivers[0] = selection;
         }
         return result;

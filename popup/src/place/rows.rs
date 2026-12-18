@@ -251,4 +251,4 @@ pub(crate) fn evaluate_opened_source(
 
 #[cfg(test)]
 #[path = "rows_tests.rs"]
-mod tests;
+pub(crate) mod tests;

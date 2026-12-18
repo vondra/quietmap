@@ -428,4 +428,4 @@ pub(crate) fn evaluate_ring_aircraft(
 
 #[cfg(test)]
 #[path = "place_tests.rs"]
-mod tests;
+pub(crate) mod tests;

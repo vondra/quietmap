@@ -105,9 +105,9 @@ impl AircraftState {
             ring_heard_max = ring_heard_max.max(count);
             aircraft_layer.receivers[rx].evaluated += count;
             aircraft_layer.receivers[rx].covered += count;
+            aircraft_layer.evaluated_pairs += count;
         }
         aircraft_layer.candidates_seen += ring_heard_max;
-        aircraft_layer.evaluated_pairs = aircraft_layer.receivers.iter().map(|r| r.evaluated).sum();
     }
 }
 
@@ -213,3 +213,7 @@ pub(crate) fn build_place(
         )?))
     }
 }
+
+#[cfg(test)]
+#[path = "ring_tests.rs"]
+mod tests;
