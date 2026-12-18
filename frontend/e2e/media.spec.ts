@@ -421,6 +421,24 @@ test.describe('signed out, the session, the claims and the limits', () => {
     await media.getByRole('button', { name: 'Stop' }).tap()
   }
   const keep = (route: Route, take: SentWithoutAccount) => json(route, { id: take.id, kind: 'sound', ...take.about, bytes: take.body.length, durationS: 1 })
+  /** Opens the place while the session's first ask waits, then holds the page's clock and fails that
+   *  ask: the page asks again only when the test moves the clock on. `answerAgain` answers the later asks. */
+  const openPointThenFailTheSession = async (page: Page, answerAgain: (route: Route) => unknown) => {
+    let failTheFirstAsk!: () => void
+    const firstAskFails = new Promise<void>(resolve => { failTheFirstAsk = resolve })
+    let asked = 0
+    await page.route('**/api/me', async route => {
+      if (++asked > 1) return answerAgain(route)
+      await firstAskFails
+      return route.fulfill({ status: 500 })
+    })
+    await page.clock.install()
+    await expect(await openPoint(page)).toBeVisible()
+    await page.clock.pauseAt(Date.now() + 1000)
+    failTheFirstAsk()
+    // Not told, the map keeps the places as signed out's meanwhile: the failure was taken.
+    await expect(page.getByTestId('account').getByRole('button', { name: 'Sign in' })).toBeVisible()
+  }
 
   test('nothing is sent before the session answers: a take left by a signed-out page then goes by its own route and is claimed', async ({ page }) => {
     const { sent, anonymous, claims, answerAnonymous, signIn, holdMe } = await signedInMap(page, { signedIn: false })
@@ -496,10 +514,7 @@ test.describe('signed out, the session, the claims and the limits', () => {
 
   test('a session the map could not tell is asked again, and a take waits for it, then goes its way', async ({ page }) => {
     const { sent, anonymous } = await signedInMap(page, { signedIn: false })
-    let asked = 0
-    await page.route('**/api/me', route => ++asked === 1 ? route.fulfill({ status: 500 }) : json(route, { email: ACCOUNT, titles: [], recent: [] }))
-    await page.clock.install()
-    await openPoint(page)
+    await openPointThenFailTheSession(page, route => json(route, { email: ACCOUNT, titles: [], recent: [] }))
     await recordASecond(page)
     await page.waitForTimeout(1000)
     expect(anonymous).toHaveLength(0)
@@ -512,9 +527,7 @@ test.describe('signed out, the session, the claims and the limits', () => {
   test('Send again on a take made before the session is known waits for the session, and the take goes its way whole', async ({ page }) => {
     const { sent, anonymous } = await signedInMap(page, { signedIn: false })
     let sessionKnown = false
-    await page.route('**/api/me', route => sessionKnown ? json(route, { email: ACCOUNT, titles: [], recent: [] }) : route.fulfill({ status: 500 }))
-    await page.clock.install()
-    await openPoint(page)
+    await openPointThenFailTheSession(page, route => sessionKnown ? json(route, { email: ACCOUNT, titles: [], recent: [] }) : route.fulfill({ status: 500 }))
     await recordASecond(page)
     const media = page.getByTestId('place-media')
     await media.getByRole('button', { name: 'Waiting' }).tap()
