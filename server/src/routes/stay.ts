@@ -163,7 +163,11 @@ export async function stayRoutes(app: FastifyInstance, { stay22 }: { stay22: { a
     const box = snapBox(query.view)
     const key = JSON.stringify([box, query.search])
     const kept = answers.get(key)
-    let search = kept && kept.expires > Date.now() ? Promise.resolve(kept) : searching.get(key)
+    // A kept answer's whole seconds left, read once: in its last second it would read 0, and the page,
+    // which counts whole seconds from its arrival, would drop its pins and not ask again; it is searched
+    // anew then.
+    const keptSeconds = kept ? Math.floor((kept.expires - Date.now()) / 1000) : 0
+    let search = kept && keptSeconds > 0 ? Promise.resolve(kept) : searching.get(key)
     if (!search) {
       if (searching.size >= SEARCHES_AT_ONCE) return fail(reply, new Stay22Busy(1))
       const asked = Date.now()
@@ -191,7 +195,7 @@ export async function stayRoutes(app: FastifyInstance, { stay22 }: { stay22: { a
       nights: answer.nights,
       currency: CURRENCY,
       // Seconds left, so the page's clock does not matter; a kept answer does not start anew.
-      expiresIn: Math.max(0, Math.floor((answer.expires - Date.now()) / 1000)),
+      expiresIn: answer === kept ? keptSeconds : Math.max(0, Math.floor((answer.expires - Date.now()) / 1000)),
       failure: failure?.error ?? null,
     })
   })

@@ -356,6 +356,20 @@ test("an answer lives 55 minutes from when it was asked, kept answers too, and t
   assert.equal(fetchMock.mock.callCount(), 4)
 })
 
+test('a kept answer is not served in its last second, when the page that counts whole seconds asks again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const fetchMock = mock.method(globalThis, 'fetch', async () => page([SAMPLE]))
+  t.after(() => fetchMock.mock.restore())
+  const server = await app(t)
+  const ask = async () => (await server.inject(`/api/stay?${VIEW}&${STAY}&type=hotel`)).json()
+  await ask()
+  t.mock.timers.tick(55 * 60_000 - 1000)
+  assert.equal((await ask()).expiresIn, 1)
+  t.mock.timers.tick(1)
+  assert.equal((await ask()).expiresIn, 55 * 60)
+  assert.equal(fetchMock.mock.callCount(), 4)
+})
+
 test('without a Stay22 account the route answers 503, and nothing is asked', async (t) => {
   const fetchMock = mock.method(globalThis, 'fetch', async () => { throw new Error('must not be called') })
   t.after(() => fetchMock.mock.restore())
