@@ -6,6 +6,7 @@
 // position too coarse takes the map there, where the visitor opens the place; and a place opened by hand
 // records as any. How an ask ended is said to a screen reader and the focus goes on to the microphone. A
 // microphone the browser keeps is asked for once a tap, and offers the phone's own browser the same way.
+// A position or a microphone allowed after the refusal is seen without loading the page again.
 import { expect, test, type Page } from '@playwright/test'
 import { ERROR_REPORT_URL, type ErrorReport } from '../src/lib/error-report'
 import { signedInMap } from './media-server'
@@ -16,6 +17,14 @@ import {
 
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 const askButton = (page: Page) => page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })
+/** As Safari: the browser's word on a permission is told, and no change of it. */
+const toldWithoutChange = (page: Page) => page.addInitScript(() => {
+  const told = navigator.permissions.query.bind(navigator.permissions)
+  navigator.permissions.query = async name => {
+    const status = await told(name)
+    return { get state() { return status.state }, set onchange(_: unknown) {} } as PermissionStatus
+  }
+})
 
 test.describe('an iPhone whose browser refuses the position', () => {
   test.use({ ...IPHONE, permissions: ['microphone'] })
@@ -110,13 +119,7 @@ test.describe('a browser that comes to allow the position it refused, the page n
     test.use({ ...IPHONE, permissions: ['microphone'] })
 
     test('the page shown again looks: the browser ready to ask again, the button that asks is back', async ({ page, context }) => {
-      await page.addInitScript(() => {
-        const told = navigator.permissions.query.bind(navigator.permissions)
-        navigator.permissions.query = async name => {
-          const status = await told(name)
-          return { get state() { return status.state }, set onchange(_: unknown) {} } as PermissionStatus
-        }
-      })
+      await toldWithoutChange(page)
       await refusedByTheBrowser(page)
       await context.clearPermissions()
       await page.waitForTimeout(300)
@@ -124,6 +127,66 @@ test.describe('a browser that comes to allow the position it refused, the page n
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
       await expect(askButton(page)).toBeVisible()
       await expect(page.getByTestId('record-here').getByRole('alert')).toHaveCount(0)
+    })
+  })
+})
+
+test.describe('a browser that comes to allow the microphone it refused, the page not loaded again', () => {
+  /** The place open where the phone stands, at `link`, and its microphone refused without a question, as
+   *  for a site blocked in the browser's settings: the tap says where to allow it. */
+  async function microphoneRefused(page: Page, link: string) {
+    const browser = await page.context().newCDPSession(page)
+    const { targetInfo } = await browser.send('Target.getTargetInfo')
+    await browser.send('Browser.setPermission', { permission: { name: 'microphone' }, setting: 'denied', browserContextId: targetInfo.browserContextId })
+    // The test browser's fake question gives the microphone whatever its setting says: here it refuses what is denied.
+    await page.addInitScript(() => {
+      const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+      navigator.mediaDevices.getUserMedia = async constraints => {
+        if ((await navigator.permissions.query({ name: 'microphone' })).state === 'denied') throw new DOMException('Permission denied', 'NotAllowedError')
+        return ask(constraints)
+      }
+    })
+    await signedInMap(page, { signedIn: false })
+    await page.goto(link)
+    await microphone(page).tap()
+    await expect(page.getByTestId('place-media').getByRole('alert')).toHaveText(/^The microphone is not allowed for the map/)
+  }
+
+  // A desktop's width on a touch screen, a tablet's: the place's card.
+  for (const [screen, device] of Object.entries({ phone: PHONE, wide: { ...PHONE, viewport: { width: 1280, height: 720 }, isMobile: false, userAgent: undefined } })) {
+    test.describe(`Chrome, which tells the change, on a ${screen} screen`, () => {
+      test.use({ ...device, permissions: ['geolocation'], geolocation: STANDING })
+
+      test('allowed at the icon beside the address, the place offers Record again, and only a tap records', async ({ page, context }) => {
+        await microphoneRefused(page, RECORD_LINK)
+        await page.screenshot(shot(`microphone-refused-${screen}`))
+        await context.grantPermissions(['geolocation', 'microphone'])
+        const media = page.getByTestId('place-media')
+        await expect(media.getByRole('alert')).toHaveCount(0)
+        await expect(media.getByRole('link')).toHaveCount(0)
+        await expect(microphone(page)).toHaveText('Record')
+        await expect(page.getByTestId('recording-waits')).toHaveCount(0)
+        await page.screenshot(shot(`microphone-allowed-${screen}`))
+        await startRecording(page)
+        await stop(page)
+      })
+    })
+  }
+
+  test.describe('Safari, which tells no change', () => {
+    test.use({ ...IPHONE, permissions: ['geolocation'], geolocation: STANDING })
+
+    test('the page shown again looks: allowed, the place offers Record again', async ({ page, context }) => {
+      await toldWithoutChange(page)
+      await microphoneRefused(page, RECORD_LINK.replace('?record', '?record&browser'))
+      await context.grantPermissions(['geolocation', 'microphone'])
+      await page.waitForTimeout(300)
+      const refusal = page.getByTestId('place-media').getByRole('alert')
+      await expect(refusal).toBeVisible()
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await expect(refusal).toHaveCount(0)
+      await expect(microphone(page)).toBeEnabled()
+      await expect(page.getByTestId('recording-waits')).toHaveCount(0)
     })
   })
 })

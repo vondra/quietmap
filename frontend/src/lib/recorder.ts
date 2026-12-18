@@ -73,9 +73,10 @@ function problemOf(name: string): string {
   return CANNOT_RECORD
 }
 
-/** The microphone, asked for once; or, when it does not come, what to tell the visitor and whether the
- *  browser kept it, as one that does not let pages have it, where the phone's own browser may. */
-async function openMicrophone(audio: AudioContext): Promise<MediaStream | { problem: string, kept: boolean }> {
+/** The microphone, asked for once; or, when it does not come, what to tell the visitor, whether the
+ *  browser kept it, as one that does not let pages have it, where the phone's own browser may, and
+ *  whether by the permission refused, which the browser may come to give. */
+async function openMicrophone(audio: AudioContext): Promise<MediaStream | { problem: string, kept: boolean, refused: boolean }> {
   const answered = microphoneAsked(audio)
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: MICROPHONE })
@@ -84,7 +85,7 @@ async function openMicrophone(audio: AudioContext): Promise<MediaStream | { prob
   } catch (error) {
     const name = error instanceof Error ? error.name : ''
     answered(name)
-    return { problem: problemOf(name), kept: !['NotFoundError', 'NotReadableError', 'AbortError'].includes(name) }
+    return { problem: problemOf(name), kept: !['NotFoundError', 'NotReadableError', 'AbortError'].includes(name), refused: name === 'NotAllowedError' }
   }
 }
 
@@ -101,10 +102,11 @@ async function device(): Promise<Record<string, unknown> | null> {
 /** Starts a recording, in the tap that asked for it, of at most what the server keeps. `onPhase` hears its phase,
  *  the seconds taken, the last LEVELS_SHOWN blocks' levels (dBFS, oldest first) and whether wind blows
  *  on the microphone; `onEnd` gets the take,
- *  or null, what went wrong when nothing was taken, and whether the browser kept the microphone. */
+ *  or null, what went wrong when nothing was taken, whether the browser kept the microphone, and whether
+ *  by the permission refused. */
 export function startRecording(
   onPhase: (phase: RecordingPhase, seconds: number, levels: number[], windy: boolean) => void,
-  onEnd: (take: Take | null, problem?: string, microphoneKept?: boolean) => void,
+  onEnd: (take: Take | null, problem?: string, microphoneKept?: boolean, microphoneRefused?: boolean) => void,
 ): Recorder {
   const context = new AudioContext()
   if (!without('resume')) void context.resume()
@@ -150,7 +152,7 @@ export function startRecording(
   document.addEventListener('visibilitychange', hidden)
   window.addEventListener('pagehide', left)
 
-  function end(why: TakeEnd | null, problem?: string, microphoneKept = false) {
+  function end(why: TakeEnd | null, problem?: string, microphoneKept = false, microphoneRefused = false) {
     if (ended) return
     ended = true
     clearTimeout(noBlocks)
@@ -159,7 +161,7 @@ export function startRecording(
     stream?.getTracks().forEach(track => track.stop())
     void wakeLock?.release().catch(() => {})
     void context.close().catch(() => {})
-    if (why === null || taken === 0) return onEnd(null, problem, microphoneKept)
+    if (why === null || taken === 0) return onEnd(null, problem, microphoneKept, microphoneRefused)
     // Ended before its first seconds were judged, it is judged by what it has.
     if (squaresAtStart !== null && dbfs(squaresAtStart, taken) < NO_SOUND_DBFS) return onEnd(null, NO_SOUND)
     onEnd({ sound: flac.end(), durationS: taken / rate, takenAt: takenAt ?? Date.now(), details: { ...details, endedAt: new Date().toISOString(), ended: why } })
@@ -206,7 +208,7 @@ export function startRecording(
       const worklet = context.audioWorklet.addModule(workletUrl)
       worklet.catch(() => {})
       const opened = await openMicrophone(context)
-      if ('problem' in opened) return end(null, opened.problem, opened.kept)
+      if ('problem' in opened) return end(null, opened.problem, opened.kept, opened.refused)
       stream = opened
       if (ended) return stream.getTracks().forEach(track => track.stop())
       const [track] = stream.getAudioTracks()

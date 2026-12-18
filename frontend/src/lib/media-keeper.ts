@@ -12,12 +12,14 @@
 // record) under the browser's id, kept with it, by that route whoever signs in later, and the account
 // signed in claims what this browser sent, again when one lands after the sign-in, again after a claim
 // that failed, saying a claim that failed or that its room could not take. A limit's reopening the
-// server gives is kept with the take, through a reload.
+// server gives is kept with the take, through a reload. A microphone the browser refused is offered again
+// once the browser allows it, without a reload (refusal-lifted.ts).
 import { claimAnonymousTakes, deleteMedia, deviceId, listMedia, newMediaId, tookWithoutAccount, uploadMedia, type MediaItem, type Upload } from './media.ts'
 import { forgetPendingUpload, storePendingUpload, storedPendingUploads } from './pending-uploads.ts'
 import { photoOf } from './photo.ts'
 import { samePlace } from './place-rules.ts'
 import { recordHere } from './record-here.ts'
+import { whenRefusalLifted } from './refusal-lifted.ts'
 import { placeOfATake, whereStood } from './take-place.ts'
 import type { Recorder, RecordingPhase, startRecording } from './recorder.ts'
 
@@ -76,7 +78,10 @@ const CLAIM_AGAIN_MS = 30_000
 export function createMediaKeeper(start: typeof startRecording) {
   let shown: MediaShown = { account: undefined, place: null, items: null, pending: [], recording: null, problem: null, microphoneKept: false, sentWithoutAccount: false, unclaimed: 0, claimFailed: false }
   const listeners = new Set<() => void>()
+  /** Ends the watch for the browser to allow the microphone it refused, kept only while that refusal is said. */
+  let stopWatchingTheRefusal = () => {}
   const show = (next: Partial<MediaShown>) => {
+    if ('problem' in next) stopWatchingTheRefusal()
     shown = { ...shown, ...next }
     listeners.forEach(listener => listener())
   }
@@ -252,10 +257,12 @@ export function createMediaKeeper(start: typeof startRecording) {
       const at = { account: shown.account, place: shown.place, byPhone: recordHere.openedByPhone(shown.place) }
       show({ problem: null, microphoneKept: false })
       const fixesTaken = recordHere.fixesOfATake()
-      recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy } }), (take, problem, microphoneKept) => {
+      recorder = start((phase, seconds, levels, windy) => show({ recording: { phase, seconds, levels, windy } }), (take, problem, microphoneKept, microphoneRefused) => {
         recorder = null
         const fixes = fixesTaken()
         show({ recording: null, problem: problem ?? null, microphoneKept: Boolean(microphoneKept) })
+        // Allowed since, the place offers its microphone again; a take begins only at the visitor's tap.
+        if (microphoneRefused) stopWatchingTheRefusal = whenRefusalLifted('microphone', () => show({ problem: null, microphoneKept: false }))
         if (!take) return
         // An account that appeared while it recorded takes it. A take without one carries its place
         // alone, which is where the phone stood; that it stood there is said in an account's take only,
