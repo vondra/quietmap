@@ -247,3 +247,33 @@ fn an_own_offset_does_not_reach_across_a_long_gap() {
     let (altitudes, _) = corrected(&points, &no_regional());
     assert_eq!(altitudes[4], 2_000.0 * M_PER_FT);
 }
+
+/// Two aircraft 110 m apart are no consensus: the lower keeps its own offset rather than the
+/// upper one's, and a third flight without geometric altitude there takes none.
+#[test]
+fn a_disagreeing_pair_is_no_regional_offset() {
+    let geoid = Geoid::uniform(UNDULATION_M);
+    let flight = |offset_m: f32| -> Vec<TracePoint> {
+        (0..20)
+            .map(|i| {
+                let geometric_ft = 2_000.0 + (offset_m + UNDULATION_M as f32) / M_PER_FT;
+                point(f64::from(i) * 5.0, 2_000.0, geometric_ft)
+            })
+            .collect()
+    };
+    let (lower, upper) = (flight(20.0), flight(130.0));
+    let traces = [
+        (lower.as_slice(), GeometricDatum::Ellipsoid),
+        (upper.as_slice(), GeometricDatum::Ellipsoid),
+    ];
+    let regional = RegionalOffsets::build(&traces, &geoid);
+    let (altitudes, source) = corrected(&lower, &regional);
+    assert_eq!(source, AltitudeSource::Geometric);
+    let expected = 2_000.0 * M_PER_FT + 20.0;
+    assert!(
+        altitudes.iter().all(|a| (a - expected).abs() < 0.01),
+        "{altitudes:?}"
+    );
+    let bare = [point(2.0, 2_000.0, f32::NAN), point(3.0, 2_010.0, f32::NAN)];
+    assert_eq!(corrected(&bare, &regional).1, AltitudeSource::Barometric);
+}

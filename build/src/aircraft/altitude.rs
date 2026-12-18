@@ -8,9 +8,9 @@
 //! running median of +-5 such samples); (2) between a flight's plausible offsets, linear in time,
 //! and beyond its first and last the nearest, up to 2 minutes from a plausible offset (a 60 s gap
 //! errs p5 -16, p95 +15 m below 1,000 m); (3) elsewhere the median offset of at least two aircraft
-//! in the same 1 degree cell, UTC hour and 500 m pressure band (p5 -23, p95 +30 m below 1,000 m);
-//! (4) else none (barometric alone errs p5 -96, p95 +145 m below 10,000 ft). A surface report sits
-//! on the terrain.
+//! in the same 1 degree cell, UTC hour and 500 m pressure band whose two middle aircraft agree
+//! within 100 m (p5 -23, p95 +30 m below 1,000 m); (4) else none (barometric alone errs p5 -96, p95
+//! +145 m below 10,000 ft). A surface report sits on the terrain.
 
 use super::dem::{LastSquare, TerrainHeights};
 use super::filters::point_is_sane;
@@ -177,7 +177,9 @@ fn median<T: Copy + PartialOrd>(values: &mut [T]) -> T {
 }
 
 /// The median true-minus-pressure offset of the day's aircraft per 1 degree cell, UTC hour and
-/// 500 m pressure band, each aircraft counted once per cell.
+/// 500 m pressure band, each aircraft counted once per cell. A cell whose two middle aircraft
+/// disagree by more than [`PLAUSIBLE_OFFSET_DEVIATION_M`] has none: a disagreeing pair is no
+/// consensus, and its upper one would overrule the lower one's own offset.
 pub struct RegionalOffsets {
     offset_m: HashMap<u64, f32>,
 }
@@ -214,7 +216,10 @@ impl RegionalOffsets {
         per_aircraft.par_sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
         let offset_m = per_aircraft
             .chunk_by(|a, b| a.0 == b.0)
-            .filter(|cell| cell.len() >= REGIONAL_MIN_AIRCRAFT)
+            .filter(|cell| {
+                let (lower, upper) = (cell[(cell.len() - 1) / 2].1, cell[cell.len() / 2].1);
+                cell.len() >= REGIONAL_MIN_AIRCRAFT && upper - lower <= PLAUSIBLE_OFFSET_DEVIATION_M
+            })
             .map(|cell| (cell[0].0, cell[cell.len() / 2].1))
             .collect();
         RegionalOffsets { offset_m }
