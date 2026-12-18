@@ -141,6 +141,14 @@ pub fn build_square(
     }
     let receivers = Receivers::new(square, terrain_root)?;
     let inputs = squares_within_reach(square);
+    // Most of the world's squares have no flight within reach: none of their days is opened.
+    let mut flown = false;
+    for input in &inputs {
+        flown |= shuffle::holds_days(shuffled, *input)?;
+    }
+    if !flown {
+        return SquareWriter::create(out, tiles::Kind::AircraftEvents, square)?.finish();
+    }
     let place = place_atmosphere(weather, square);
     let counts_pair = (
         days.iter().filter(|(_, roles)| roles.baseline).count(),

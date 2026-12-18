@@ -322,6 +322,14 @@ pub fn square_bytes(out: &Path, square: Square) -> u64 {
     })
 }
 
+/// Whether the shuffle under `out` wrote a day file of `square`: its directory exists.
+pub fn holds_days(out: &Path, square: Square) -> Result<bool, String> {
+    let directory = out.join(square.x.to_string()).join(square.y.to_string());
+    directory
+        .try_exists()
+        .map_err(|error| format!("{}: {error}", directory.display()))
+}
+
 /// The segments of one square on one day under `out` (none when it had none).
 pub fn square_day(out: &Path, square: Square, day: &str) -> Result<Vec<FlightSegment>, String> {
     let path = square_day_path(out, square, day);
