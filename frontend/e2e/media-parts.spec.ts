@@ -1,8 +1,8 @@
 // A take on a weak line in a real browser, the server mocked: sent in parts, one whose line dropped
 // waits and goes on from where it stopped, after a reload too, so that what the map already holds is
 // not sent twice; while parts get through, their answers lost too, it is tried again in seconds, however
-// long nothing got through before; and one sent to a server that takes no parts yet, or no more, waits
-// and goes by itself once it does.
+// long nothing got through before; one sent to a server that takes no parts yet, or no more, waits
+// and goes by itself once it does; and of the takes waiting together, the smallest goes first.
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap, wavOf } from './media-server'
 import { PHONE, openPoint } from './support'
@@ -131,4 +131,29 @@ test('a take sent to a server that takes no parts waits, and goes by itself once
   takesParts(true)
   await page.clock.fastForward('00:06')
   await expect(media.getByTestId('media-item')).toHaveCount(1)
+})
+
+test('takes that wait behind one on its way go the smallest first: on a weak line one arrives soon', async ({ page }) => {
+  test.setTimeout(60_000)
+  await noisyMicrophone(page)
+  const { sent } = await signedInMap(page)
+  // The line holds the first take's sending while the visitor records a long take and then a short one.
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route(/\/api\/media\/[0-9a-f]{32}$/, async route => {
+    await held
+    await route.fallback()
+  })
+  const row = await openPoint(page)
+  const media = page.getByTestId('place-media')
+  for (const seconds of [1, 2, 1]) {
+    await row.getByRole('button', { name: 'Record the sound here' }).tap()
+    await expect(media.getByTestId('recording-time')).toHaveText(`0:0${seconds}`)
+    await media.getByRole('button', { name: 'Stop' }).tap()
+  }
+  release()
+  await expect(media.getByTestId('media-item')).toHaveCount(3)
+  const [, short, long] = sent
+  expect(short.about.takenAt).toBeGreaterThan(long.about.takenAt)
+  expect(short.body.length).toBeLessThan(long.body.length)
 })

@@ -4,7 +4,7 @@
 // at, or to where the phone stood once it walked on from the place its position had opened
 // (take-place.ts): another place or account ends it, kept for its own. A take or a photo stays in the browser until
 // its account keeps it, through a sign-out, a reload and back (pending-uploads.ts), and goes one at a
-// time, in parts, so that what a weak line already carried is not sent again (upload-in-parts.ts), sent
+// time, the smallest first, in parts, so that what a weak line already carried is not sent again (upload-in-parts.ts), sent
 // again by itself after a pause that grows while nothing gets through, at once when the browser is back
 // online or the page back on the screen, under its id, so one copy is kept; meanwhile the visitor can
 // send it again at once or discard it. Nothing goes before the session is known, and a take made before it was goes the way
@@ -126,15 +126,19 @@ export function createMediaKeeper(start: typeof startRecording) {
   }
 
   let resendTimer: ReturnType<typeof setTimeout> | undefined
-  /** Sends the open account's upload whose time came first, when none is on its way, or waits for it.
-   *  Another account's would be refused: they wait for their account. */
+  /** Sends the open account's smallest upload whose time has come, when none is on its way, or waits for
+   *  the one whose time comes first. The smallest, so that on a weak line one arrives soon: a take of
+   *  0.6 MB waited 89 s behind a 7 MB photo made before it (a phone's trial, 2026-12-16). Another
+   *  account's would be refused: they wait for their account. */
   function resendNextDue() {
     clearTimeout(resendTimer)
     if (shown.pending.some(pending => pending.sending)) return
+    const now = Date.now()
+    const sooner = (a: Pending, b: Pending) => a.resendAt! <= now && b.resendAt! <= now ? a.body.size <= b.body.size : a.resendAt! <= b.resendAt!
     const next = shown.pending.filter(pending => sendsNow(pending) && pending.resendAt !== null)
-      .reduce<Pending | null>((first, pending) => first && first.resendAt! <= pending.resendAt! ? first : pending, null)
+      .reduce<Pending | null>((first, pending) => first && sooner(first, pending) ? first : pending, null)
     if (!next) return
-    const wait = next.resendAt! - Date.now()
+    const wait = next.resendAt! - now
     if (wait > 0) resendTimer = setTimeout(resendNextDue, wait)
     else void send(next.id)
   }
