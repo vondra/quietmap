@@ -89,10 +89,12 @@ export function fallbackGapLabel(mapYear: string, interval: Interval): string {
   const year = Number(mapYear)
   const startGap = Number(interval.start.slice(0, 4)) - year
   const endGap = Number(interval.end.slice(0, 4)) - year
-  const plural = (n: number) => `${n === 1 ? 'year' : 'years'}`
-  if (startGap <= 0 && endGap > 0) return `up to +${endGap} ${plural(endGap)}`
-  if (startGap === endGap) return `+${endGap} ${plural(endGap)}`
-  return `+${startGap} to +${endGap} years`
+  const plural = (n: number) => `${Math.abs(n) === 1 ? 'year' : 'years'}`
+  // Signed: + for a later vintage, - for an earlier one.
+  const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`
+  if (startGap <= 0 && endGap > 0) return `up to ${signed(endGap)} ${plural(endGap)}`
+  if (startGap === endGap) return `${signed(endGap)} ${plural(endGap)}`
+  return `${signed(startGap)} to ${signed(endGap)} years`
 }
 function inputLine(input: SourceInput, manifest: YearManifest): string {
   const publisher = escapeMarkdown(input.publisher)
@@ -101,7 +103,7 @@ function inputLine(input: SourceInput, manifest: YearManifest): string {
   const publication = input.published ? ` Published ${escapeMarkdown(input.published)}.` : ' Publication date not recorded.'
   const reason = input.fallback_vintage ? escapeMarkdown(input.fallback_vintage.reason) : ''
   const fallback = input.fallback_vintage
-    ? ` Fallback vintage (${escapeMarkdown(fallbackGapLabel(manifest.year, input.observed))} after ${escapeMarkdown(manifest.year)}): ${/[.!?]$/.test(reason) ? reason : `${reason}.`}`
+    ? ` Fallback vintage (${escapeMarkdown(fallbackGapLabel(manifest.year, input.observed))} from ${escapeMarkdown(manifest.year)}): ${/[.!?]$/.test(reason) ? reason : `${reason}.`}`
     : ''
   return `- ${label} · **${escapeMarkdown(observedLabel(input.observed))}**.${publication} ${escapeMarkdown(input.description)}${fallback} Licence: ${escapeMarkdown(input.licence)}.`
 }

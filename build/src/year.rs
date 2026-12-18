@@ -67,7 +67,8 @@ pub struct Input {
     /// Publisher decoding parameters travel with the selected object, never with the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversion: Option<serde_json::Value>,
-    /// Explicit nearest-later vintage declaration for activity leaves lacking earlier coverage.
+    /// An activity leaf of another year, earlier or later, declared to stand for the map's window:
+    /// it is read over its own observed span.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_vintage: Option<FallbackVintage>,
 }
@@ -183,9 +184,10 @@ impl Manifest {
                         input.id
                     ));
                 }
-                if observed_end < as_of {
+                // Of another year: earlier (a timetable whose service ended before the window) or later.
+                if (start..as_of).contains(&observed_end) {
                     return Err(format!(
-                        "{}: fallback_vintage is only for observations ending on or after {as_of}",
+                        "{}: fallback_vintage is only for observations ending before {start} or on or after {as_of}",
                         input.id
                     ));
                 }

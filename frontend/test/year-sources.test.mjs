@@ -162,9 +162,13 @@ test('fallback_vintage validates reason text, shows gap on About pages and keeps
   validatePublicManifest(m)
   const page = renderYearSources('data-sources/europe/pl.md', [{ name: '2024', manifest: m }])
   assert.ok(page.includes('[GUGiK]'), 'barriers must appear on Poland About page')
-  assert.ok(page.includes('Fallback vintage (+2 years after 2024): Uncovered operators \\[6\\] from \\*2026\\* feed. Licence:'))
+  assert.ok(page.includes('Fallback vintage (+2 years from 2024): Uncovered operators \\[6\\] from \\*2026\\* feed. Licence:'))
   const cite = datasetCitations(m)[2066]
   assert.equal(cite[1], '2024-06-01 to 2024-07-01; 2026-09-09 to 2026-10-09 (+2 years fallback)')
+  // An earlier vintage, a timetable whose service ended before the year, reads with its own sign.
+  m.inputs[2] = { ...m.inputs[2], observed: { start: '2023-01-01', end: '2023-12-31' } }
+  assert.ok(renderYearSources('data-sources/europe/pl.md', [{ name: '2024', manifest: m }]).includes('Fallback vintage (-1 year from 2024):'))
+  assert.equal(datasetCitations(m)[2066][1], '2024-06-01 to 2024-07-01; 2023-01-01 to 2023-12-31 (-1 year fallback)')
 
   // Real manifests expose fallback dates on the 17 corridor priors (e.g. 9181 DR Congo) in 2024.
   const years = readYears()

@@ -491,4 +491,17 @@ fn fallback_vintage_gtfs_annualizes_over_its_own_covered_days_without_shifted_bi
         panic!("not a movement")
     };
     assert_eq!(converted.missing_calendar_estimate, [0.0, 0.0]);
+    // Undeclared, a timetable whose service ended before the window gives no train: the builder
+    // never reads it over its own span by itself.
+    let undeclared = super::Options {
+        fallback_vintage: None,
+        ..options
+    };
+    let later = super::super::calendar::compact_date("20270101").unwrap();
+    let after = super::super::calendar::compact_date("20280101").unwrap();
+    assert!(
+        super::convert(directory.path(), &undeclared, later, after)
+            .unwrap()
+            .is_empty()
+    );
 }

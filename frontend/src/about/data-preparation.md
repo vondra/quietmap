@@ -31,10 +31,10 @@ Every input follows one uniform admission rule by kind:
   by default. Laws and practices apply over their documented validity intervals (church bells,
   calls to prayer, venue hours, implicit speed-limit rules); standing practices measured later
   still apply to earlier years unless dated evidence shows a different practice. Where no
-  target-year or earlier activity dataset exists, the nearest later vintage may be declared
-  explicitly as a **fallback vintage**: its signed vintage gap is derived from the manifest and
-  shown on the source pages alongside its reason (and in popup citations for datasets cited in the
-  popup).
+  activity dataset covers the target year, the nearest vintage, later or earlier (a timetable whose
+  service ended before the year), may be declared explicitly as a **fallback vintage**, read over
+  its own observed span: its signed vintage gap is derived from the manifest and shown on the
+  source pages alongside its reason (and in popup citations for datasets cited in the popup).
 
 A fitted table is admitted only when every input used to derive it is admitted. For example,
 traffic counts divided by a newer mapped road length cannot supply an earlier year's rate. A

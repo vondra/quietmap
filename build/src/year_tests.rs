@@ -272,7 +272,7 @@ fn admission_distinguishes_snapshots_structures_and_activity_with_explicit_fallb
     snap_dep.validate().unwrap();
     assert!(!snap_dep.admitted("snapshot-with-dep").unwrap());
 
-    // fallback_vintage rejects structures, pre-cutoff observations, derived inputs, validity combos, and blank reasons.
+    // fallback_vintage rejects structures, observations ending inside the window, derived inputs, validity combos, and blank reasons.
     let fb = || {
         Some(FallbackVintage {
             reason: "Nearest later vintage.".into(),
@@ -315,4 +315,26 @@ fn admission_distinguishes_snapshots_structures_and_activity_with_explicit_fallb
     });
     bad_reason.inputs.push(blank);
     assert!(bad_reason.validate().is_err());
+}
+
+/// A timetable whose service ended before the window may stand for it as a declared earlier
+/// vintage, as a later one may; an observation ending inside the window may not.
+#[test]
+fn a_fallback_vintage_is_of_an_earlier_or_a_later_year_never_of_the_window() {
+    for (start, end, valid) in [
+        ("1999-01-01", "1999-12-31", true),
+        ("2001-01-01", "2001-12-31", true),
+        ("1999-06-01", "2000-06-30", false),
+    ] {
+        let mut m = manifest();
+        m.inputs.push(
+            serde_json::from_value(json!({"id":"feed","kind":"prepare-timetable","region":"CZ",
+                "publisher":"Operator","url":"https://example.org/gtfs","observed":{"start":start,"end":end},
+                "published":null,"licence":"CC0","public_ok":true,"depends_on":[],"description":"Timetable.",
+                "fallback_vintage":{"reason":"The operator publishes no timetable of 2000."}}))
+            .unwrap(),
+        );
+        assert_eq!(m.validate().is_ok(), valid, "{start}..{end}");
+        assert!(!valid || m.admitted("feed").unwrap());
+    }
 }

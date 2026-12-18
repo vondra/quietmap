@@ -6,8 +6,8 @@ intro: Where every number on the map comes from, with links, licences and dates.
 The map is computed from open data: OpenStreetMap for the roads, railways, buildings and sites, and
 public traffic counts, timetables, flight tracks, ship positions, terrain models and registries for
 what they carry and how they stand. Where nobody counted, a documented model or default stands in;
-where a historical map year uses a nearest-later fallback vintage for an activity dataset, its
-source entry and popup citation state the vintage gap explicitly. The region and country pages below
+where a map year uses a fallback vintage of another year for an activity dataset, its source
+entry and popup citation state the signed vintage gap explicitly. The region and country pages below
 say which is which.
 
 Each version of the map is built once for the whole world. The 2026 map uses the OpenStreetMap
