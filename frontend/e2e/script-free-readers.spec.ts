@@ -22,7 +22,7 @@ test('llms.txt lists every page the site serves', async ({ request }) => {
   const response = await request.get('/llms.txt')
   expect(response.status()).toBe(200)
   expect(response.headers()['content-type']).toMatch(/^text\/plain/)
-  const listed = Array.from((await response.text()).matchAll(/\]\((https:[^)]*)\)/g), match => match[1].slice(SITE_ORIGIN.length))
-  const served = await (await request.get('/pages.json')).json() as string[]
+  const listed = Array.from((await response.text()).matchAll(/\]\((https:[^)]*)\)/g), match => match[1])
+  const served = (await (await request.get('/pages.json')).json() as string[]).map(path => SITE_ORIGIN + path)
   expect(listed.sort()).toEqual(served.sort())
 })

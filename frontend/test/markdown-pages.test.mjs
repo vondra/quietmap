@@ -220,12 +220,12 @@ test('the page list and the sitemap name the map and every page, a guide with it
   ])
 })
 
-test('llms.txt names the site, then each collection\'s pages in the order its first page links them, the deeper pages last', () => {
+test('llms.txt names the site, then each collection\'s pages in the order its first page links them, the deeper pages last, its text as markdown shows it literally', () => {
   const page = (title, intro, body = '') => ({ meta: { title, intro }, body, file: '' })
   const pages = {
     about: new Map([
       ['', page('quietmap.org', 'About intro', 'See [B](/about/b#part), [A](/about/a) and [B](/about/b).')],
-      ['a', page('A', 'A intro')], ['b', page('B', 'B intro')], ['c', page('C', 'C intro')],
+      ['a', page('A', 'A intro')], ['b', page('B [beta]', 'B *intro*')], ['c', page('C', 'C intro')],
       ['region', page('Region', 'Region intro')], ['region/x', page('X', 'X intro')],
     ]),
     guide: fixturePages.guide,
@@ -234,7 +234,7 @@ test('llms.txt names the site, then each collection\'s pages in the order its fi
     '# quietmap.org', '', '> About intro', '',
     '## About', '',
     '- [About](https://quietmap.org/about): About intro',
-    '- [B](https://quietmap.org/about/b): B intro',
+    '- [B \\[beta\\]](https://quietmap.org/about/b): B \\*intro\\*',
     '- [A](https://quietmap.org/about/a): A intro',
     '- [C](https://quietmap.org/about/c): C intro',
     '- [Region](https://quietmap.org/about/region): Region intro', '',

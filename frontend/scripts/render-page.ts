@@ -8,7 +8,7 @@ import MarkdownPage from '../src/components/MarkdownPage.tsx'
 import { splitFrontMatter, type PageMeta } from '../src/lib/page-front-matter.ts'
 import { canonicalUrl, COLLECTIONS, pageFiles, pageName, pageUrl, picturesUrl, SITE_ORIGIN, subpagesOf, type Collection, type PageId } from '../src/lib/page-paths.ts'
 import { documentTitle } from '../src/utils/page-title.ts'
-import { expandYearSources, readYears } from './year-sources.ts'
+import { escapeMarkdown, expandYearSources, readYears } from './year-sources.ts'
 
 const FRONTEND_DIRECTORY = new URL('..', import.meta.url).pathname
 
@@ -72,12 +72,12 @@ export function renderSitemap(pages: Pages): string {
 }
 
 /** The site for a reader that runs no script (an AI assistant), in the llms.txt convention: the About
- *  index's title and intro; each collection's first page and the pages a level below it in the order
- *  its first page links them (the About index's, from the simple to the exact), each with its intro;
- *  then the deeper pages (regions, countries) as the optional rest, as the pages' own lists show them. */
+ *  index's title and intro; each collection's first page and the pages a level below it in the order a
+ *  reader of the first page meets their links, the unlinked ones after, each with its intro; then the
+ *  deeper pages (regions, countries) as the optional rest, in the order the pages' own lists show them. */
 export function renderLlmsTxt(pages: Pages): string {
   const entry = (collection: Collection, path: string, meta: PageMeta) =>
-    `- [${pageName({ collection, path }, meta)}](${canonicalUrl({ collection, path })}): ${meta.intro}`
+    `- [${escapeMarkdown(pageName({ collection, path }, meta))}](${canonicalUrl({ collection, path })}): ${escapeMarkdown(meta.intro)}`
   const below = (collection: Collection, path: string): string[] =>
     subpagesOf(path, pages[collection]).flatMap(([sub, meta]) => [entry(collection, sub, meta), ...below(collection, sub)])
   const collections = Object.keys(pages) as Collection[]
@@ -86,12 +86,12 @@ export function renderLlmsTxt(pages: Pages): string {
     const linked = Array.from(body.matchAll(new RegExp(`\\]\\(/${collection}/([a-z0-9-]+)[)#]`, 'g')), match => match[1])
     const rank = (path: string) => { const at = linked.indexOf(path); return at < 0 ? linked.length : at }
     const top = subpagesOf('', pages[collection]).sort(([a], [b]) => rank(a) - rank(b))
-    return [`## ${pageName({ collection, path: '' }, meta)}`, '', entry(collection, '', meta),
+    return [`## ${escapeMarkdown(pageName({ collection, path: '' }, meta))}`, '', entry(collection, '', meta),
       ...top.map(([path, sub]) => entry(collection, path, sub)), '']
   })
   const optional = collections.flatMap(collection => subpagesOf('', pages[collection]).flatMap(([path]) => below(collection, path)))
   const { meta } = pages.about.get('')!
-  return [`# ${meta.title}`, '', `> ${meta.intro}`, '', ...sections, '## Optional', '', ...optional, ''].join('\n')
+  return [`# ${escapeMarkdown(meta.title)}`, '', `> ${escapeMarkdown(meta.intro)}`, '', ...sections, '## Optional', '', ...optional, ''].join('\n')
 }
 
 /** A dated page's schema.org Article, from its front matter only; `<` escaped, as it sits in a script. */

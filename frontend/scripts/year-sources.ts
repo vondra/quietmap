@@ -79,7 +79,8 @@ export function readYears(): NamedYear[] {
   for (const year of years) validatePublicManifest(year.manifest)
   return years
 }
-function escapeMarkdown(text: string): string {
+/** Text as markdown shows it literally, on one line. */
+export function escapeMarkdown(text: string): string {
   return text.replace(/[\\`*_[\]<>]/g, '\\$&').replace(/\s+/g, ' ').trim()
 }
 export function observedLabel(interval: Interval): string {
