@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashMap};
 /// loudness, layer Ndens and contributor shares in deterministic key order.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn census_reduce(
-    layers: &mut [PlaceLayer],
+    layers: &[PlaceLayer],
     prepared: Option<&[PreparedRetained]>,
     wall_active: &[bool; 6],
     wall_primary: &[bool; 6],
@@ -41,7 +41,7 @@ pub(crate) fn census_reduce(
         let exact_selections: Vec<Vec<LayerSelection>> = (0..wall_count)
             .map(|rx| {
                 layers
-                    .iter_mut()
+                    .iter()
                     .map(|l| LayerSelection {
                         layer: l.layer,
                         pending: Vec::new(),
@@ -50,7 +50,8 @@ pub(crate) fn census_reduce(
                         variance: l.receivers[rx].variance,
                         evaluated: l.receivers[rx].evaluated,
                         covered: l.receivers[rx].covered,
-                        contributors: std::mem::take(&mut l.receivers[rx].contributors),
+                        // A copy: the building's rows are merged from the receivers' own after.
+                        contributors: l.receivers[rx].contributors.clone(),
                         pieces: Vec::new(),
                         spectrum: l.receivers[rx].spectrum,
                     })
@@ -177,3 +178,7 @@ pub(crate) fn census_reduce(
         complete_energies,
     })
 }
+
+#[cfg(test)]
+#[path = "census_tests.rs"]
+mod tests;
