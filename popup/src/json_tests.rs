@@ -1,9 +1,10 @@
-//! The update's JSON: shares precise enough for the list's cutoff, a range's single shot, and one
-//! rounding of every level.
+//! The update's JSON: shares precise enough for the list's cutoff, a range's single shot, one
+//! rounding of every level, and a sound path whose terms add up.
 
 use super::rows::shot_bands_db;
 use super::*;
 use crate::distribution::Distribution;
+use crate::evaluate::Path;
 use crate::percentiles::tests::contributor;
 use crate::percentiles::{Percentiles, Resolution};
 use crate::rows::Row;
@@ -129,4 +130,36 @@ fn a_steady_places_l50_reads_as_its_level() {
     let answer: Value = serde_json::from_str(&update_line(&update, 1).unwrap()).unwrap();
     assert_eq!(answer["percentiles"]["l50"]["day"], json!(55.2));
     assert_eq!(answer["total"]["ld"], answer["percentiles"]["l50"]["day"]);
+}
+
+/// A sound path's terms add up to the level it ends in, calm and downwind, as a visitor adds the
+/// table's rows. In calm air 60.04 dB over distance loses 0.04 dB three times and gains the
+/// façades' 1.26 dB (in every sum of the path): 61.2 dB, where the terms rounded each on its own
+/// read 60.0 -0.0 -0.0 -0.0 +1.3. The façades' term stays the place's number.
+#[test]
+fn a_sound_paths_terms_add_up_to_its_level() {
+    let facades_db = 1.26;
+    let equal_periods = lden_energy(&[1.0; PERIODS]);
+    let at = |lden_db: f64| [physics::bands::energy(lden_db + facades_db) / equal_periods; PERIODS];
+    let path = Path {
+        free: at(60.04),
+        air: at(60.0),
+        screened: [at(59.96), at(48.36)],
+        boundary: [at(59.92), at(51.33)],
+        states: [at(59.92), at(44.27)],
+    };
+    let account = path_account(&path, &at(55.0), facades_db);
+    let tenths = |value: &Value| (10.0 * value.as_f64().unwrap()).round() as i64;
+    let sum = |rows: [&Value; 3]| rows.into_iter().map(tenths).sum::<i64>();
+    let shared = sum(["free_lden", "air_db", "facades_db"].map(|row| &account[row]));
+    for state in 0..2 {
+        let own = sum(["screening_db", "ground_db", "foliage_db"].map(|row| &account[row][state]));
+        assert_eq!(
+            shared + own,
+            tenths(&account["lden"][state]),
+            "state {state} of {account}"
+        );
+    }
+    assert_eq!(account["lden"], json!([61.2, 45.5]));
+    assert_eq!(account["facades_db"], json!(1.3));
 }

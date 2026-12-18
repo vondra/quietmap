@@ -75,7 +75,7 @@ pub struct Received {
 /// each term (the façades' reflection in all): over distance alone, with the air's absorption, with
 /// the screening of each meteorological state (homogeneous, favourable), with its ground too (the
 /// boundary), and with the foliage: the states, which the weather mixes into what is received.
-/// Each term's dB is the ratio of two sums, so the terms add up from the free field to the level.
+/// Each term is the ratio of two of these sums.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Path {
     pub free: [f64; PERIODS],

@@ -116,21 +116,21 @@ model leaves that out, so a place can then be quieter than the popup ever says.
 
 A source's row opens to its sound path, computed twice: in calm air (Calm) and with its sound bent
 down (Downwind). The last row, Share of time, tells how often each holds, by day · evening · night.
-The M25 at High Beach, October 2026:
+The M25 at High Beach, December 2026:
 
 | Sound path, dB Lden | Calm | Downwind |
 |---|---:|---:|
 | Distance only | 61.8 | 61.8 |
 | Air absorption | −12.0 | −12.0 |
-| Buildings and terrain | −18.0 | −1.1 |
-| Ground effect | −2.9 | +0.7 |
-| Trees | −6.6 | −10.1 |
+| Buildings and terrain | −18.1 | −1.1 |
+| Ground effect | −2.9 | +0.6 |
+| Trees | −6.5 | −10.1 |
 | Level | 22.3 | 39.2 |
 | Share of time | 69&nbsp;·&nbsp;63&nbsp;·&nbsp;57&nbsp;% | 31&nbsp;·&nbsp;37&nbsp;·&nbsp;43&nbsp;% |
 
 Bent down, the sound passes over the buildings and the terrain in its way: they take 1.1 dB instead
-of 18.0. The M25's sound is bent down 31 % of the day, 37 % of the evening and 43 % of the night.
-Mixed in these shares, the two levels give the 35.2 dB Lden its row shows.
+of 18.1. The M25's sound is bent down 31 % of the day, 37 % of the evening and 43 % of the night.
+Mixed in these shares, the two levels give the 35.3 dB Lden its row shows.
 
 The shares come from the detailed calculation's Weather, the place's weather for every source
 around it. Its table Sound from tells, for sound arriving from each of 16 directions, how often it is

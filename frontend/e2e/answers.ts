@@ -75,7 +75,7 @@ export function computedPiece(contributor: Contributor, lden: number, distance_m
     emission: { ld: 80, le: 78, ln: 72, lden: 82 },
     received: { ld: lden - 2, le: lden - 3, ln: lden - 8, lden },
     path: {
-      free_lden: lden + 1.1, air_db: -0.1, screening_db: [-1.6, -0.6], ground_db: [0.2, 0.3],
+      free_lden: lden + 1.1, air_db: -0.1, screening_db: [-1.6, -0.6], ground_db: [0.2, 0.2],
       foliage_db: [0, 0], facades_db: 0, lden: [lden - 0.4, lden + 0.6], bent_percent: [40, 55, 65],
     },
     metadata: contributor.metadata,

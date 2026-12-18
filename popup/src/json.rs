@@ -19,24 +19,20 @@ fn tenth_db(energy_value: f64) -> f64 {
     tenth(10.0 * energy_value.log10())
 }
 
-/// A level rounded to 0.1 dB, `null` for silence.
-fn level(energy_value: f64) -> Value {
-    if energy_value > 0.0 {
-        json!(tenth_db(energy_value))
-    } else {
-        Value::Null
-    }
+/// A level rounded to 0.1 dB, none (`null`) for silence.
+fn level(energy_value: f64) -> Option<f64> {
+    (energy_value > 0.0).then(|| tenth_db(energy_value))
 }
 
-fn lden(periods: &[f64; PERIODS]) -> Value {
+fn lden(periods: &[f64; PERIODS]) -> Option<f64> {
     level(lden_energy(periods))
 }
 
 fn periods(object: &mut Map<String, Value>, energies: &[f64; PERIODS]) {
     for (name, value) in ["ld", "le", "ln"].iter().zip(energies) {
-        object.insert((*name).into(), level(*value));
+        object.insert((*name).into(), level(*value).into());
     }
-    object.insert("lden".into(), lden(energies));
+    object.insert("lden".into(), lden(energies).into());
 }
 
 /// The aircraft layer's kinds as their shares of its Lden energy (to 0.1 %, so the largest stays
@@ -70,28 +66,27 @@ fn sone(value: f64) -> f64 {
 }
 
 /// How a contributor's sound reaches the click, in Lden: its level over distance alone (the
-/// façades' reflection apart), the air's absorption, the screening, the ground and the foliage in
-/// calm air and bent down by the weather (dB, adding up to each state's level here, the façades'
-/// last), those two levels, and per day, evening and night the share of the time downwind that
+/// façades' reflection apart), then what the air's absorption, the screening, the ground and the
+/// foliage take of it in calm air and bent down by the weather and what the façades add (dB), the
+/// two levels it ends in, and per day, evening and night the share of the time downwind that
 /// mixes them into what it delivers, `received` (none where the weather moves it by under 0.05 dB).
+/// A term is the step between two levels of the sound on its way, each rounded as it is printed,
+/// so the terms add up to the level they end in to the last digit and none changes its sign:
+/// each rounded on its own, they miss the level by up to 0.3 dB.
 fn path_account(
     path: &crate::evaluate::Path,
     received: &[f64; PERIODS],
     reflection_db: f64,
 ) -> Value {
-    let facades = physics::bands::energy(reflection_db);
-    let lden = |energies: &[f64; PERIODS]| lden_energy(energies) / facades;
-    let (free, air) = (lden(&path.free), lden(&path.air));
+    let step = |to: Option<f64>, from: Option<f64>| Some(tenth(to? - from?));
+    // The façades' reflection is in every sum of the path, and is told as the place's one number,
+    // the same in every row and state: the level over distance alone is the first sum less it.
+    let facades_db = tenth(reflection_db);
+    let free = lden(&path.free);
+    let air = lden(&path.air);
     let screened = path.screened.map(|state| lden(&state));
     let boundary = path.boundary.map(|state| lden(&state));
     let states = path.states.map(|state| lden(&state));
-    let step = |to: f64, from: f64| {
-        if to > 0.0 && from > 0.0 {
-            json!(tenth_db(to / from))
-        } else {
-            Value::Null
-        }
-    };
     let percent = |period: usize| {
         let [calm, downwind] = path.states.map(|state| state[period]);
         let (quieter, louder) = (calm.min(downwind), calm.max(downwind));
@@ -101,13 +96,13 @@ fn path_account(
         })
     };
     json!({
-        "free_lden": level(free),
+        "free_lden": free.map(|with_facades| tenth(with_facades - facades_db)),
         "air_db": step(air, free),
         "screening_db": [step(screened[0], air), step(screened[1], air)],
         "ground_db": [step(boundary[0], screened[0]), step(boundary[1], screened[1])],
         "foliage_db": [step(states[0], boundary[0]), step(states[1], boundary[1])],
-        "facades_db": reflection_db,
-        "lden": states.map(|state| state * facades).map(level),
+        "facades_db": facades_db,
+        "lden": states,
         "bent_percent": [percent(0), percent(1), percent(2)],
     })
 }
@@ -221,7 +216,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
             );
         }
         let omitted = lden(&[0, 1, 2].map(|p| layer.energy[p] + layer.omitted_bound[p]));
-        object.insert("lden_upper".into(), omitted);
+        object.insert("lden_upper".into(), omitted.into());
         object.insert("evaluated".into(), json!(layer.evaluated));
         object.insert("candidates".into(), json!(layer.candidates));
         layers.push(Value::Object(object));
@@ -329,10 +324,7 @@ pub fn update_line(update: &Update, sequence: usize) -> Result<String, String> {
         line["surroundings"] = json!({
             "radius_m": surroundings.radius_m,
             "nden_sone": surroundings.nden_sone.map(sone),
-            "lden": surroundings
-                .lden_energy
-                .map(|value| if value > 0.0 { level(value) } else { json!(0.0) })
-                .unwrap_or(Value::Null),
+            "lden": surroundings.lden_energy.map(|value| level(value).unwrap_or(0.0)),
         });
     }
     if !pieces.is_empty() {

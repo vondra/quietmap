@@ -331,7 +331,14 @@ test('desktop: an opened row computes its segments, how they arrive and their ra
   await expect.poll(async () => (await popupRequests(page))[2]).toEqual({ ...click, source: '00000000000000aa', piece: 1 })
   const segment = segments.getByTestId('segment')
   await expect(segment).toContainText(/Length\s*45 m/)
-  await expect(segment).toContainText('Sound path, dB Lden')
+  // Its sound path's rows add up to the level under them, in calm air and downwind.
+  const path = await segment.getByRole('table').filter({ hasText: 'Sound path, dB Lden' }).locator('tbody tr')
+    .evaluateAll(rows => rows.map(row => [...row.children].map(cell => cell.textContent ?? '')))
+  const tenths = (text: string) => Math.round(Number(text.replace('−', '-')) * 10)
+  const level = path.findIndex(([name]) => name === 'Level')
+  for (const column of [1, 2]) {
+    expect(path.slice(0, level).reduce((sum, row) => sum + tenths(row[column]), 0)).toBe(tenths(path[level][column]))
+  }
   // Its four rays, the southernmost behind the building: 20 dB taken in calm air, 8.5 downwind.
   const rays = segment.getByTestId('rays').getByRole('button')
   await expect(rays).toHaveCount(4)

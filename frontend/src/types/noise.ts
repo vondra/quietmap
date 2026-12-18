@@ -60,7 +60,7 @@ export type ContributorMetadata = Record<string, unknown>
  *  distance with nothing in the way (the façades apart), what the air takes (dB), the screening, the
  *  ground and the tree crowns in calm air and bent down by the weather, the façades' reflection, the
  *  level here in either state, and the percent of the day, evening and night the weather bends it
- *  down. */
+ *  down. The terms are steps between levels rounded to 0.1 dB: they add up to each state's level. */
 export interface SourcePath {
   free_lden: number | null
   air_db: number | null
