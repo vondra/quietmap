@@ -1,12 +1,12 @@
 // Read every collection's markdown with the admitted year sources, and render a page into the built
-// page template, the list of pages the server opens and the sitemap.
+// page template, the list of pages the server opens, the sitemap and llms.txt.
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement, Fragment } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import MarkdownPage from '../src/components/MarkdownPage.tsx'
 import { splitFrontMatter, type PageMeta } from '../src/lib/page-front-matter.ts'
-import { canonicalUrl, COLLECTIONS, pageFiles, pageUrl, picturesUrl, SITE_ORIGIN, type Collection, type PageId } from '../src/lib/page-paths.ts'
+import { canonicalUrl, COLLECTIONS, pageFiles, pageName, pageUrl, picturesUrl, SITE_ORIGIN, subpagesOf, type Collection, type PageId } from '../src/lib/page-paths.ts'
 import { documentTitle } from '../src/utils/page-title.ts'
 import { expandYearSources, readYears } from './year-sources.ts'
 
@@ -71,6 +71,29 @@ export function renderSitemap(pages: Pages): string {
     entry(`${SITE_ORIGIN}/`), ...entries, '</urlset>', ''].join('\n')
 }
 
+/** The site for a reader that runs no script (an AI assistant), in the llms.txt convention: the About
+ *  index's title and intro; each collection's first page and the pages a level below it in the order
+ *  its first page links them (the About index's, from the simple to the exact), each with its intro;
+ *  then the deeper pages (regions, countries) as the optional rest, as the pages' own lists show them. */
+export function renderLlmsTxt(pages: Pages): string {
+  const entry = (collection: Collection, path: string, meta: PageMeta) =>
+    `- [${pageName({ collection, path }, meta)}](${canonicalUrl({ collection, path })}): ${meta.intro}`
+  const below = (collection: Collection, path: string): string[] =>
+    subpagesOf(path, pages[collection]).flatMap(([sub, meta]) => [entry(collection, sub, meta), ...below(collection, sub)])
+  const collections = Object.keys(pages) as Collection[]
+  const sections = collections.flatMap(collection => {
+    const { meta, body } = pages[collection].get('')!
+    const linked = Array.from(body.matchAll(new RegExp(`\\]\\(/${collection}/([a-z0-9-]+)[)#]`, 'g')), match => match[1])
+    const rank = (path: string) => { const at = linked.indexOf(path); return at < 0 ? linked.length : at }
+    const top = subpagesOf('', pages[collection]).sort(([a], [b]) => rank(a) - rank(b))
+    return [`## ${pageName({ collection, path: '' }, meta)}`, '', entry(collection, '', meta),
+      ...top.map(([path, sub]) => entry(collection, path, sub)), '']
+  })
+  const optional = collections.flatMap(collection => subpagesOf('', pages[collection]).flatMap(([path]) => below(collection, path)))
+  const { meta } = pages.about.get('')!
+  return [`# ${meta.title}`, '', `> ${meta.intro}`, '', ...sections, '## Optional', '', ...optional, ''].join('\n')
+}
+
 /** A dated page's schema.org Article, from its front matter only; `<` escaped, as it sits in a script. */
 function articleJsonLd(meta: PageMeta, canonical: string, image: string | undefined): string {
   return JSON.stringify({
@@ -83,7 +106,7 @@ function articleJsonLd(meta: PageMeta, canonical: string, image: string | undefi
 export function renderPage(template: string, page: PageId, pages: Pages) {
   const collection = pages[page.collection]
   const { meta, body } = collection.get(page.path)!
-  const title = documentTitle([page.path ? meta.title : COLLECTIONS[page.collection].firstPageTitle ?? meta.title])
+  const title = documentTitle([pageName(page, meta)])
   const canonical = canonicalUrl(page)
   // The photo's address as a link's preview or a search result fetches it.
   const image = meta.photo && SITE_ORIGIN + picturesUrl(page.collection) + meta.photo.file

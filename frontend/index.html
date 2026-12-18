@@ -26,6 +26,11 @@
          black-translucent one (deprecated since iOS 26.1), unless an opaque full-width bar stands at the
          page's top: this is that bar, so the status bar is plain (index.css). -->
     <div class="status-bar-backdrop" aria-hidden="true"></div>
+    <!-- A reader that runs no script (a crawler, a link preview) gets the way to the About pages that the
+         map's About control gives (AboutControl.tsx). -->
+    <noscript>
+      <p class="p-4 text-sm">The map needs JavaScript. <a href="/about" class="underline">About quietmap.org</a> tells what it shows and how it is computed.</p>
+    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

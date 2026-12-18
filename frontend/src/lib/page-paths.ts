@@ -1,7 +1,8 @@
 // A markdown page is known by its collection (src/<collection>/, served under /<collection>) and its
 // path there: the markdown file's path without `.md`, `index` naming its directory ('' is the
 // collection's first page, 'europe' a region's). From the two come its URL, canonical URL and built
-// HTML file; and the About section the popup links to.
+// HTML file, its name and the pages below it; and the About section the popup links to.
+import type { PageMeta } from './page-front-matter.ts'
 
 export type Collection = 'about' | 'guide'
 
@@ -16,6 +17,23 @@ export const COLLECTIONS: Record<Collection, { dated: boolean; firstPageTitle?: 
 export interface PageId {
   collection: Collection
   path: string
+}
+
+/** A page's name where it stands for itself (its document title, a list of pages): its heading, or
+ *  its collection's first-page title. */
+export function pageName({ collection, path }: PageId, meta: PageMeta): string {
+  return path ? meta.title : COLLECTIONS[collection].firstPageTitle ?? meta.title
+}
+
+/** The pages one level below `path` in a collection's pages: dated ones newest first, the others by title. */
+export function subpagesOf(path: string, pages: ReadonlyMap<string, { meta: PageMeta }>): [string, PageMeta][] {
+  return Array.from(pages, ([other, { meta }]): [string, PageMeta] => [other, meta])
+    .filter(([other]) => {
+      if (other === path) return false
+      const rest = path === '' ? other : other.startsWith(`${path}/`) ? other.slice(path.length + 1) : null
+      return rest !== null && !rest.includes('/')
+    })
+    .sort(([, a], [, b]) => (b.published ?? '').localeCompare(a.published ?? '') || a.title.localeCompare(b.title, 'en'))
 }
 
 /** The site's address, which every canonical URL starts with. */

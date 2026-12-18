@@ -1,4 +1,4 @@
-// Build an HTML file for each markdown page (About, Guide), the page list and the sitemap, and serve
+// Build an HTML file for each markdown page (About, Guide), the page list, the sitemap and llms.txt, and serve
 // the same renderer in Vite development.
 import { readFileSync } from 'node:fs'
 import { createServer, type Plugin, type ViteDevServer } from 'vite'
@@ -58,7 +58,7 @@ export function markdownPages(): Plugin {
           optimizeDeps: { noDiscovery: true, include: [] },
         })
         try {
-          const { checkPictures, pageIds, pagesJson, readPages, renderPage, renderSitemap } = await loadRenderer(renderer)
+          const { checkPictures, pageIds, pagesJson, readPages, renderLlmsTxt, renderPage, renderSitemap } = await loadRenderer(renderer)
           const { pages, files } = readPages()
           for (const file of [...files, ...yearFiles()]) this.addWatchFile(file)
           for (const module of renderer.environments.ssr.moduleGraph.idToModuleMap.values()) {
@@ -70,6 +70,7 @@ export function markdownPages(): Plugin {
             this.emitFile({ type: 'asset', fileName: pageHtmlFile(page), source: html })
           }
           this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: renderSitemap(pages) })
+          this.emitFile({ type: 'asset', fileName: 'llms.txt', source: renderLlmsTxt(pages) })
           this.emitFile({ type: 'asset', fileName: 'pages.json', source: pagesJson(pages) })
         } finally { await renderer.close() }
         const mapYear = JSON.parse(readFileSync(new URL('../.generated/map-year.json', import.meta.url), 'utf8')) as string

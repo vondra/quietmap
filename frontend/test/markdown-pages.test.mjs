@@ -1,7 +1,7 @@
 // A markdown page is found by its collection and path, a page that cannot be published stops the
 // build, every link to a section lands on a heading of its page (the pages' own links, their "On this
 // page" lists, the popup's weather link), and a guide carries its dates, canonical address, Article
-// markup and captioned pictures from its own files alone.
+// markup and captioned pictures from its own files alone, and llms.txt lists every page in its index's order.
 import assert from 'node:assert/strict'
 import { globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -218,6 +218,32 @@ test('the page list and the sitemap name the map and every page, a guide with it
     '  <url><loc>https://quietmap.org/guide</loc></url>',
     '  <url><loc>https://quietmap.org/guide/fixture</loc><lastmod>2026-12-12</lastmod></url>',
   ])
+})
+
+test('llms.txt names the site, then each collection\'s pages in the order its first page links them, the deeper pages last', () => {
+  const page = (title, intro, body = '') => ({ meta: { title, intro }, body, file: '' })
+  const pages = {
+    about: new Map([
+      ['', page('quietmap.org', 'About intro', 'See [B](/about/b#part), [A](/about/a) and [B](/about/b).')],
+      ['a', page('A', 'A intro')], ['b', page('B', 'B intro')], ['c', page('C', 'C intro')],
+      ['region', page('Region', 'Region intro')], ['region/x', page('X', 'X intro')],
+    ]),
+    guide: fixturePages.guide,
+  }
+  assert.equal(render.renderLlmsTxt(pages), [
+    '# quietmap.org', '', '> About intro', '',
+    '## About', '',
+    '- [About](https://quietmap.org/about): About intro',
+    '- [B](https://quietmap.org/about/b): B intro',
+    '- [A](https://quietmap.org/about/a): A intro',
+    '- [C](https://quietmap.org/about/c): C intro',
+    '- [Region](https://quietmap.org/about/region): Region intro', '',
+    '## Quiet Map Guide', '',
+    '- [Quiet Map Guide](https://quietmap.org/guide): Guide intro',
+    '- [Fixture guide](https://quietmap.org/guide/fixture): A fixture & its intro.', '',
+    '## Optional', '',
+    '- [X](https://quietmap.org/about/region/x): X intro', '',
+  ].join('\n'))
 })
 
 test('a page showing a picture its collection does not have stops the build with the file named', () => {

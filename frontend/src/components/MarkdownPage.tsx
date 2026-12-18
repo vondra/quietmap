@@ -2,7 +2,7 @@
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { readableDate, type GuidePhoto, type PageMeta } from '../lib/page-front-matter'
-import { COLLECTIONS, dataSourcesYearScope, pageUrl, picturesUrl, type Collection, type PageId } from '../lib/page-paths'
+import { COLLECTIONS, dataSourcesYearScope, pageUrl, picturesUrl, subpagesOf, type Collection, type PageId } from '../lib/page-paths'
 import { PAGE_REHYPE_PLUGINS } from '../lib/page-sections'
 
 /** The collection's pages by path. */
@@ -36,17 +36,6 @@ function proseComponents(collection: Collection): Components {
 
 function Prose({ collection, children }: { collection: Collection; children: string }) {
   return <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={PAGE_REHYPE_PLUGINS} components={proseComponents(collection)}>{children}</Markdown>
-}
-
-/** The pages one level below `path`: dated ones newest first, the others by title. */
-function subpagesOf(path: string, pages: Pages): [string, PageMeta][] {
-  return Array.from(pages, ([other, { meta }]): [string, PageMeta] => [other, meta])
-    .filter(([other]) => {
-      if (other === path) return false
-      const rest = path === '' ? other : other.startsWith(`${path}/`) ? other.slice(path.length + 1) : null
-      return rest !== null && !rest.includes('/')
-    })
-    .sort(([, a], [, b]) => (b.published ?? '').localeCompare(a.published ?? '') || a.title.localeCompare(b.title, 'en'))
 }
 
 function SubpagesGrid({ collection, items }: { collection: Collection; items: [string, PageMeta][] }) {
