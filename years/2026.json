@@ -381,24 +381,6 @@
       "description": "Noise walls in service from BD TOPO (linear constructions of nature Mur anti-bruit); the class records no height."
     },
     {
-      "id": "barriers-osm",
-      "kind": "barriers",
-      "region": "world",
-      "publisher": "OpenStreetMap contributors",
-      "url": "https://planet.openstreetmap.org/",
-      "observed": {
-        "start": "2026-09-21",
-        "end": "2026-09-21"
-      },
-      "published": null,
-      "licence": "ODbL-1.0",
-      "public_ok": true,
-      "depends_on": [
-        "osm"
-      ],
-      "description": "Free-standing walls (barrier=wall and city_wall but retaining walls, jersey barriers and noise barriers) from the year's planet: a mapped height, else the length median of the mapped heights of their kind."
-    },
-    {
       "id": "segments",
       "kind": "segments",
       "region": "world",
