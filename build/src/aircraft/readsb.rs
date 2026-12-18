@@ -3,16 +3,17 @@
 //! read field by field without building a JSON value tree (a day holds about 100 M rows).
 
 use super::trace::{
-    AircraftTrace, CallsignChange, SURFACE_REPORT, TracePoint, is_concrete_category,
+    AircraftTrace, CallsignChange, GEOMETRIC_ONLY, SURFACE_REPORT, TracePoint, is_concrete_category,
 };
 use flate2::read::GzDecoder;
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use std::fmt;
 use std::io::Read;
 
-/// readsb flag bit 3: the altitude field holds geometric altitude (a UAT rebroadcast may report no
-/// pressure altitude at all). It stands in for the pressure altitude, as dev4 read it, and is the
-/// sample's geometric altitude when field 10 is empty.
+/// readsb flag bit 3: the altitude field holds geometric altitude, no pressure altitude having come
+/// (a UAT rebroadcast may report none at all); field 10, where present, repeats it. It stands in
+/// for the pressure altitude, as dev4 read it, and is the sample's geometric altitude
+/// ([`GEOMETRIC_ONLY`]).
 const ALTITUDE_IS_GEOMETRIC: u64 = 1 << 3;
 
 /// One gzipped trace. `Ok(None)` is a valid trace with fewer than two usable rows; a broken gzip or
@@ -94,9 +95,7 @@ impl Row {
         let (altitude_ft, geometric_altitude_ft, flags) = match self.altitude {
             // readsb repeats a stale geometric altitude on the ground.
             Cell::Ground => (f32::NAN, f32::NAN, SURFACE_REPORT),
-            Cell::Number(feet) if geometric_field && geometric.is_nan() => {
-                (feet as f32, feet as f32, 0)
-            }
+            Cell::Number(feet) if geometric_field => (feet as f32, feet as f32, GEOMETRIC_ONLY),
             Cell::Number(feet) => (feet as f32, geometric, 0),
             _ => (f32::NAN, geometric, 0),
         };

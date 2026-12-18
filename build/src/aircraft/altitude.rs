@@ -10,7 +10,8 @@
 //! errs p5 -16, p95 +15 m below 1,000 m); (3) elsewhere the median offset of at least two aircraft
 //! in the same 1 degree cell, UTC hour and 500 m pressure band whose two middle aircraft agree
 //! within 100 m (p5 -23, p95 +30 m below 1,000 m); (4) else none (barometric alone errs p5 -96, p95
-//! +145 m below 10,000 ft). A surface report sits on the terrain.
+//! +145 m below 10,000 ft). A surface report sits on the terrain. An altitude sent only as
+//! geometric has no pressure offset: (1) does not check it against (3), and (3) does not count it.
 
 use super::dem::{LastSquare, TerrainHeights};
 use super::filters::point_is_sane;
@@ -200,7 +201,7 @@ impl RegionalOffsets {
             .flat_map_iter(|&(points, datum)| {
                 let mut offsets: Vec<(u64, f32)> = points
                     .iter()
-                    .filter(|point| point_is_sane(point))
+                    .filter(|point| point_is_sane(point) && !point.is_geometric_only())
                     .filter_map(|point| {
                         let offset = own_offset_m(point, datum, geoid)?;
                         Some((regional_key(point, point.altitude_ft * M_PER_FT), offset))
@@ -248,10 +249,12 @@ pub fn samples(
         .iter()
         .map(|point| {
             let offset = own_offset_m(point, datum, geoid)?;
-            regional
-                .offset_m(point, point.altitude_ft * M_PER_FT)
-                .is_none_or(|regional| (offset - regional).abs() <= PLAUSIBLE_OFFSET_DEVIATION_M)
-                .then_some(offset)
+            let agrees = |regional: f32| (offset - regional).abs() <= PLAUSIBLE_OFFSET_DEVIATION_M;
+            (point.is_geometric_only()
+                || regional
+                    .offset_m(point, point.altitude_ft * M_PER_FT)
+                    .is_none_or(agrees))
+            .then_some(offset)
         })
         .collect();
     let with_geometric: Vec<usize> = (0..points.len()).filter(|&i| own[i].is_some()).collect();

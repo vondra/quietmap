@@ -6,6 +6,9 @@
 pub const SURFACE_REPORT: u8 = 1 << 0;
 /// A secondary-provider sample kept by the provider union because the primary missed that instant.
 pub const SECONDARY_PROVIDER: u8 = 1 << 1;
+/// The altitude field was geometric, no pressure altitude having come (readsb's flag bit 3): both
+/// altitudes hold it, so the sample has no true-minus-pressure offset to check or lend.
+pub const GEOMETRIC_ONLY: u8 = 1 << 2;
 
 /// One ADS-B sample.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +33,10 @@ impl TracePoint {
 
     pub fn is_secondary(&self) -> bool {
         self.flags & SECONDARY_PROVIDER != 0
+    }
+
+    pub fn is_geometric_only(&self) -> bool {
+        self.flags & GEOMETRIC_ONLY != 0
     }
 
     /// The barometric altitude of an airborne sample; `None` on a surface report, so no NaN

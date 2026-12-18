@@ -277,3 +277,47 @@ fn a_disagreeing_pair_is_no_regional_offset() {
     let bare = [point(2.0, 2_000.0, f32::NAN), point(3.0, 2_010.0, f32::NAN)];
     assert_eq!(corrected(&bare, &regional).1, AltitudeSource::Barometric);
 }
+
+/// An altitude readsb sends only as geometric (flag bit 3; field 10, where present, repeats it) is
+/// its geometric altitude whatever the other aircraft's pressure offset, and lends that table no
+/// offset of its own.
+#[test]
+fn an_altitude_sent_only_as_geometric_has_no_pressure_offset() {
+    let raw = crate::aircraft::readsb::tests::gz(
+        r#"{"icao":"a1b2c3","t":"C172","timestamp":0,"trace":[
+            [0,50.0,14.0,1300,150.0,90.0,8,0,null,"adsr_icao",1300],
+            [5,50.0,14.0,1300,150.0,90.0,8,0,null,"adsr_icao",1300],
+            [10,50.0,14.0,1300,150.0,90.0,8,0,null,"adsr_icao",null]
+        ]}"#,
+    );
+    let geometric_only = crate::aircraft::readsb::parse_trace(&raw)
+        .unwrap()
+        .unwrap()
+        .points;
+    let (altitudes, _) = corrected(
+        &geometric_only,
+        &neighbours_at(77.0, &[0.0, 5.0, 10.0], 1_000.0),
+    );
+    let expected = 1_300.0 * M_PER_FT - UNDULATION_M as f32;
+    assert!(
+        altitudes.iter().all(|a| (a - expected).abs() < 0.01),
+        "{altitudes:?}"
+    );
+    let other: Vec<TracePoint> = [0.0, 5.0, 10.0]
+        .map(|t| {
+            point(
+                t,
+                1_000.0,
+                1_000.0 + (20.0 + UNDULATION_M as f32) / M_PER_FT,
+            )
+        })
+        .to_vec();
+    let traces = [
+        (geometric_only.as_slice(), GeometricDatum::Ellipsoid),
+        (other.as_slice(), GeometricDatum::Ellipsoid),
+    ];
+    assert_eq!(
+        RegionalOffsets::build(&traces, &Geoid::uniform(UNDULATION_M)).cells(),
+        0
+    );
+}
