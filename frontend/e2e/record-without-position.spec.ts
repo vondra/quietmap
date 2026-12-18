@@ -17,12 +17,12 @@ import {
 
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 const askButton = (page: Page) => page.getByTestId('record-here').getByRole('button', { name: 'Use my location' })
-/** As Safari: the browser's word on a permission is told, and no change of it. */
+/** As Safari: the browser's word on a permission is told as it is when asked, and no change of it. */
 const toldWithoutChange = (page: Page) => page.addInitScript(() => {
   const told = navigator.permissions.query.bind(navigator.permissions)
   navigator.permissions.query = async name => {
     const status = await told(name)
-    return { get state() { return status.state }, set onchange(_: unknown) {} } as PermissionStatus
+    return { state: status.state, set onchange(_: unknown) {} } as PermissionStatus
   }
 })
 
