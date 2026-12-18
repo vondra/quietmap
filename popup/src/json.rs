@@ -12,10 +12,17 @@ use serde_json::{Map, Value, json};
 use tiles::geo::LocalFrame;
 use tiles::sources::Layer;
 
+/// An energy, or a ratio of two, as decibels to 0.1 dB. Every level a visitor reads is rounded
+/// here as the percentiles' are, from 10 lg: 100 lg rounds a level on a rounding boundary the
+/// other way, and a steady place's L50 then reads 0.1 dB off its Ld.
+fn tenth_db(energy_value: f64) -> f64 {
+    tenth(10.0 * energy_value.log10())
+}
+
 /// A level rounded to 0.1 dB, `null` for silence.
 fn level(energy_value: f64) -> Value {
     if energy_value > 0.0 {
-        json!((100.0 * energy_value.log10()).round() / 10.0)
+        json!(tenth_db(energy_value))
     } else {
         Value::Null
     }
@@ -80,7 +87,7 @@ fn path_account(
     let states = path.states.map(|state| lden(&state));
     let step = |to: f64, from: f64| {
         if to > 0.0 && from > 0.0 {
-            json!((100.0 * (to / from).log10()).round() / 10.0)
+            json!(tenth_db(to / from))
         } else {
             Value::Null
         }

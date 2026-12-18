@@ -2,7 +2,7 @@
 
 use super::{
     CENTIMETRE_PER_DEGREE, DECIMETRE_PER_DEGREE, facade_receiver, hex_id, lat_lon, lden,
-    path_account, periods, rounded, tenth,
+    path_account, periods, rounded, tenth, tenth_db,
 };
 use crate::listing::{Arrival, EvaluatedPiece};
 use crate::update::Update;
@@ -92,7 +92,7 @@ pub(super) fn arrival_json(frame: &LocalFrame, arrival: &Arrival) -> Value {
             .map(|(name, edge)| json!({
                 "edge": name,
                 "share": edge[2] / calm,
-                "screening_db": (100.0 * (edge[1] / edge[0]).log10()).round() / 10.0,
+                "screening_db": tenth_db(edge[1] / edge[0]),
             }))
             .collect::<Vec<_>>(),
     });

@@ -1,25 +1,37 @@
-//! Streamed shares preserve the precision needed by the click list's cutoff.
+//! The update's JSON: shares precise enough for the list's cutoff, a range's single shot, and one
+//! rounding of every level.
 
 use super::rows::shot_bands_db;
 use super::*;
+use crate::distribution::Distribution;
 use crate::percentiles::tests::contributor;
+use crate::percentiles::{Percentiles, Resolution};
 use crate::rows::Row;
 use crate::update::{LayerAnswer, Statistics};
 use tiles::geo::{LocalFrame, Mercator};
 
-#[test]
-fn streamed_loudness_shares_do_not_cross_the_list_cutoff_by_rounding() {
-    let below_cutoff = 0.0099;
-    let mut first_part = contributor(1, Layer::Road, 40.0, 10.0);
-    first_part.share = Some(0.004876);
-    let mut second_part = contributor(2, Layer::Road, 40.0, 10.0);
-    second_part.share = Some(below_cutoff - first_part.share.unwrap());
-    let read_display = |_, _| Ok(json!({"name": "Fixture road"}));
-    let update = Update {
+/// A layer delivering `energy`, nothing more told of it.
+fn layer_answer(layer: Layer, energy: [f64; PERIODS]) -> LayerAnswer {
+    LayerAnswer {
+        layer,
+        energy,
+        omitted_bound: [0.0; PERIODS],
+        evaluated: 0,
+        candidates: 0,
+        nden_sone: None,
+        share: None,
+        unlisted: None,
+        unlisted_sources: 0,
+    }
+}
+
+/// A final outdoor update of `layers`, for a test to add what it reads.
+fn final_update(layers: Vec<LayerAnswer>) -> Update<'static> {
+    Update {
         partial: false,
         percentiles: None,
         loudness: None,
-        rest_share: Some(below_cutoff),
+        rest_share: None,
         aircraft_kinds: None,
         aircraft_events: None,
         lat: 0.0,
@@ -31,22 +43,8 @@ fn streamed_loudness_shares_do_not_cross_the_list_cutoff_by_rounding() {
         building: None,
         facade_exposure: None,
         surroundings: None,
-        layers: vec![LayerAnswer {
-            layer: Layer::Aircraft,
-            energy: [0.0; PERIODS],
-            omitted_bound: [0.0; PERIODS],
-            evaluated: 0,
-            candidates: 0,
-            nden_sone: None,
-            share: Some(below_cutoff),
-            unlisted: None,
-            unlisted_sources: 0,
-        }],
-        rows: vec![Row {
-            parts: vec![first_part, second_part],
-            nden_sone: None,
-            share: Some(below_cutoff),
-        }],
+        layers,
+        rows: Vec::new(),
         flights: Vec::new(),
         pieces: Vec::new(),
         arrival: None,
@@ -59,7 +57,27 @@ fn streamed_loudness_shares_do_not_cross_the_list_cutoff_by_rounding() {
             evaluate_seconds: 0.0,
             elapsed_seconds: 0.0,
         },
-        display_record: &read_display,
+        display_record: &|_, _| Ok(Value::Null),
+    }
+}
+
+#[test]
+fn streamed_loudness_shares_do_not_cross_the_list_cutoff_by_rounding() {
+    let below_cutoff = 0.0099;
+    let mut first_part = contributor(1, Layer::Road, 40.0, 10.0);
+    first_part.share = Some(0.004876);
+    let mut second_part = contributor(2, Layer::Road, 40.0, 10.0);
+    second_part.share = Some(below_cutoff - first_part.share.unwrap());
+    let mut aircraft = layer_answer(Layer::Aircraft, [0.0; PERIODS]);
+    aircraft.share = Some(below_cutoff);
+    let update = Update {
+        rest_share: Some(below_cutoff),
+        rows: vec![Row {
+            parts: vec![first_part, second_part],
+            nden_sone: None,
+            share: Some(below_cutoff),
+        }],
+        ..final_update(vec![aircraft])
     };
     let answer: Value = serde_json::from_str(&update_line(&update, 1).unwrap()).unwrap();
     let row = &answer["top_contributors"][0];
@@ -96,4 +114,19 @@ fn a_ranges_single_shot_is_its_days_energy_over_its_shots() {
     assert!(shot_bands_db(&display(-10.0), &range).is_none());
     range.band_hours = [0.0; physics::bands::BANDS];
     assert!(shot_bands_db(&display(90.0), &range).is_none());
+}
+
+/// A steady place's L50 is its level, and reads so: every level is rounded from 10 lg, as the
+/// percentiles are. This energy lies a hair under 55.25 dB, where 100 lg of it rounds up to 55.3.
+#[test]
+fn a_steady_places_l50_reads_as_its_level() {
+    let energy = 334_965.439_157_826_94;
+    let steady = std::array::from_fn(|_| Distribution::steady(Resolution::CLICK.bin_db, energy));
+    let update = Update {
+        percentiles: Some(Percentiles::of(&steady)),
+        ..final_update(vec![layer_answer(Layer::Road, [energy; PERIODS])])
+    };
+    let answer: Value = serde_json::from_str(&update_line(&update, 1).unwrap()).unwrap();
+    assert_eq!(answer["percentiles"]["l50"]["day"], json!(55.2));
+    assert_eq!(answer["total"]["ld"], answer["percentiles"]["l50"]["day"]);
 }
