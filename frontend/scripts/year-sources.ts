@@ -92,7 +92,7 @@ export function fallbackGapLabel(mapYear: string, interval: Interval): string {
   const plural = (n: number) => `${Math.abs(n) === 1 ? 'year' : 'years'}`
   // Signed: + for a later vintage, - for an earlier one.
   const signed = (n: number) => `${n > 0 ? '+' : ''}${n}`
-  if (startGap <= 0 && endGap > 0) return `up to ${signed(endGap)} ${plural(endGap)}`
+  if (startGap === 0 && endGap > 0) return `up to ${signed(endGap)} ${plural(endGap)}`
   if (startGap === endGap) return `${signed(endGap)} ${plural(endGap)}`
   return `${signed(startGap)} to ${signed(endGap)} years`
 }

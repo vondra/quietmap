@@ -32,7 +32,7 @@ Every input follows one uniform admission rule by kind:
   calls to prayer, venue hours, implicit speed-limit rules); standing practices measured later
   still apply to earlier years unless dated evidence shows a different practice. Where no
   activity dataset covers the target year, the nearest vintage, later or earlier (a timetable whose
-  service ended before the year), may be declared explicitly as a **fallback vintage**, read over
+  service ended before the year's window), may be declared explicitly as a **fallback vintage**, read over
   its own observed span: its signed vintage gap is derived from the manifest and shown on the
   source pages alongside its reason (and in popup citations for datasets cited in the popup).
 

@@ -169,6 +169,9 @@ test('fallback_vintage validates reason text, shows gap on About pages and keeps
   m.inputs[2] = { ...m.inputs[2], observed: { start: '2023-01-01', end: '2023-12-31' } }
   assert.ok(renderYearSources('data-sources/europe/pl.md', [{ name: '2024', manifest: m }]).includes('Fallback vintage (-1 year from 2024):'))
   assert.equal(datasetCitations(m)[2066][1], '2024-06-01 to 2024-07-01; 2023-01-01 to 2023-12-31 (-1 year fallback)')
+  // A span from before the year to after it names both ends.
+  m.inputs[2] = { ...m.inputs[2], observed: { start: '2022-05-25', end: '2026-11-05' } }
+  assert.ok(renderYearSources('data-sources/europe/pl.md', [{ name: '2024', manifest: m }]).includes('Fallback vintage (-2 to +2 years from 2024):'))
 
   // Real manifests expose fallback dates on the 17 corridor priors (e.g. 9181 DR Congo) in 2024.
   const years = readYears()

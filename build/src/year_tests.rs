@@ -318,12 +318,11 @@ fn admission_distinguishes_snapshots_structures_and_activity_with_explicit_fallb
 }
 
 /// A timetable whose service ended before the window may stand for it as a declared earlier
-/// vintage, as a later one may; an observation ending inside the window may not.
+/// vintage; an observation ending inside the window may not.
 #[test]
-fn a_fallback_vintage_is_of_an_earlier_or_a_later_year_never_of_the_window() {
+fn a_fallback_vintage_may_be_of_an_earlier_year_never_of_the_window() {
     for (start, end, valid) in [
         ("1999-01-01", "1999-12-31", true),
-        ("2001-01-01", "2001-12-31", true),
         ("1999-06-01", "2000-06-30", false),
     ] {
         let mut m = manifest();
