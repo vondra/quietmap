@@ -379,7 +379,6 @@
   "2030": {
     "inputs": [
       "fi-timetable-fintraffic-vr",
-      "fi-timetable-foli-turku",
       "fi-timetable-hsl-helsinki",
       "fi-timetable-tampere"
     ],
@@ -419,8 +418,7 @@
   },
   "2057": {
     "inputs": [
-      "mx-timetable-cdmx-semovi",
-      "mx-timetable-toluca-movimex"
+      "mx-timetable-cdmx-semovi"
     ],
     "measurement": ""
   },
@@ -436,7 +434,6 @@
   },
   "2067": {
     "inputs": [
-      "pt-timetable-carris-metropolitana",
       "pt-timetable-cp-comboios",
       "pt-timetable-metro-porto",
       "pt-timetable-metro-sul-tejo"

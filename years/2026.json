@@ -6769,7 +6769,7 @@
       "kind": "prepare-timetable",
       "region": "EE",
       "publisher": "Eesti Maanteeamet",
-      "url": "https://www.peatus.ee/",
+      "url": "https://eu-gtfs.remix.com/estonia_unified_gtfs.zip",
       "observed": {
         "start": "2025-09-01",
         "end": "2026-08-31"
@@ -6897,7 +6897,7 @@
       "kind": "prepare-timetable",
       "region": "AR",
       "publisher": "GP-SBASE",
-      "url": "https://buenosaires.gob.ar/sites/gcaba/files/subte_gtfs.zip",
+      "url": "https://cdn.buenosaires.gob.ar/datosabiertos/datasets/sbase/subte-gtfs/subte-gtfs-zip.zip",
       "observed": {
         "start": "2014-05-07",
         "end": "2014-05-07"
@@ -7105,7 +7105,7 @@
       "kind": "prepare-timetable",
       "region": "CA",
       "publisher": "Calgary Transit",
-      "url": "https://data.calgary.ca/api/views/npk7-z3bj/files/6e8216d6-cdc8-4724-b478-ebce77509301?filename=CT_GTFS.zip",
+      "url": "https://data.calgary.ca/download/npk7-z3bj/application%2Fzip",
       "observed": {
         "start": "2026-08-25",
         "end": "2026-08-31"
@@ -7227,22 +7227,6 @@
       "public_ok": true,
       "depends_on": [],
       "description": "Passenger timetable; the 2026 map uses one busy Wednesday."
-    },
-    {
-      "id": "fi-timetable-foli-turku",
-      "kind": "prepare-timetable",
-      "region": "FI",
-      "publisher": "FÖLI Turun seudun joukkoliikenne",
-      "url": "http://data.foli.fi/gtfs/v0/20260907-151422/gtfs.zip",
-      "observed": {
-        "start": "2026-08-10",
-        "end": "2027-06-06"
-      },
-      "published": null,
-      "licence": "CC-BY-4.0",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Bus-only timetable; no rail or tram activity from this feed enters the map."
     },
     {
       "id": "ie-timetable-nta-unified",
@@ -7373,22 +7357,6 @@
       "description": "Passenger timetable; the 2026 map uses one busy Wednesday."
     },
     {
-      "id": "mx-timetable-toluca-movimex",
-      "kind": "prepare-timetable",
-      "region": "MX",
-      "publisher": "toluca",
-      "url": "https://datos.movimex.gob.mx/gtfs/toluca.gtfs.zip",
-      "observed": {
-        "start": "2000-01-01",
-        "end": "2100-01-01"
-      },
-      "published": null,
-      "licence": "open-data",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Bus-only timetable; no rail or tram activity from this feed enters the map."
-    },
-    {
       "id": "pl-timetable-polish-trains",
       "kind": "prepare-timetable",
       "region": "PL",
@@ -7489,7 +7457,7 @@
       "kind": "prepare-timetable",
       "region": "PT",
       "publisher": "Metro Porto",
-      "url": "https://www.metrodoporto.pt/metrodoporto/uploads/document/file/794/google_transit_04_09_2026.zip",
+      "url": "https://www.metrodoporto.pt/metrodoporto/uploads/document/file/794/google_transit.zip",
       "observed": {
         "start": "2026-09-09",
         "end": "2026-09-09"
@@ -7515,22 +7483,6 @@
       "public_ok": true,
       "depends_on": [],
       "description": "Passenger timetable; the 2026 map uses one busy Wednesday from the retained 2024–2025 archive."
-    },
-    {
-      "id": "pt-timetable-carris-metropolitana",
-      "kind": "prepare-timetable",
-      "region": "PT",
-      "publisher": "TML - Transportes Metropolitanos de Lisboa",
-      "url": "https://api.carrismetropolitana.pt/v2/gtfs",
-      "observed": {
-        "start": "2026-04-10",
-        "end": "2026-12-31"
-      },
-      "published": null,
-      "licence": "open-data",
-      "public_ok": true,
-      "depends_on": [],
-      "description": "Bus-only timetable; no rail or tram activity from this feed enters the map."
     },
     {
       "id": "se-timetable-gtfs-sverige-2",
@@ -9952,7 +9904,7 @@
       "kind": "prepare-timetable",
       "region": "CZ",
       "publisher": "Správa železnic / CIS JŘ",
-      "url": "https://portal.cisjr.cz/pub/draha/celostatni/szdc/2026/JR2026.zip",
+      "url": "https://portal.cisjr.cz/pub/draha/celostatni/szdc/",
       "observed": {
         "start": "2025-12-14",
         "end": "2026-12-12"
@@ -10158,7 +10110,6 @@
         "pt-timetable-cp-comboios",
         "pt-timetable-metro-porto",
         "pt-timetable-metro-sul-tejo",
-        "pt-timetable-carris-metropolitana",
         "se-timetable-gtfs-sverige-2",
         "th-timetable-namtang",
         "es-timetable-renfe-av-ld-md",
@@ -16355,47 +16306,6 @@
       },
       {
         "format": "gtfs",
-        "input": "fi-timetable-foli-turku",
-        "source_id": 2030,
-        "country": "FI",
-        "directories": [
-          "."
-        ],
-        "rail_route_types": [
-          2,
-          100,
-          101,
-          102,
-          103,
-          104,
-          105,
-          106,
-          107,
-          108,
-          109
-        ],
-        "tram_route_types": [
-          0,
-          900,
-          901,
-          902,
-          903,
-          904,
-          905,
-          906,
-          1,
-          400,
-          401,
-          402,
-          403,
-          404,
-          405
-        ],
-        "excluded_route_names": [],
-        "ignore_feed_window": false
-      },
-      {
-        "format": "gtfs",
         "input": "ie-timetable-nta-unified",
         "source_id": 2035,
         "country": "IE",
@@ -16724,47 +16634,6 @@
       },
       {
         "format": "gtfs",
-        "input": "mx-timetable-toluca-movimex",
-        "source_id": 2057,
-        "country": "MX",
-        "directories": [
-          "."
-        ],
-        "rail_route_types": [
-          2,
-          100,
-          101,
-          102,
-          103,
-          104,
-          105,
-          106,
-          107,
-          108,
-          109
-        ],
-        "tram_route_types": [
-          0,
-          900,
-          901,
-          902,
-          903,
-          904,
-          905,
-          906,
-          1,
-          400,
-          401,
-          402,
-          403,
-          404,
-          405
-        ],
-        "excluded_route_names": [],
-        "ignore_feed_window": false
-      },
-      {
-        "format": "gtfs",
         "input": "pl-timetable-polish-trains",
         "source_id": 2066,
         "country": "PL",
@@ -17041,47 +16910,6 @@
       {
         "format": "gtfs",
         "input": "pt-timetable-metro-sul-tejo",
-        "source_id": 2067,
-        "country": "PT",
-        "directories": [
-          "."
-        ],
-        "rail_route_types": [
-          2,
-          100,
-          101,
-          102,
-          103,
-          104,
-          105,
-          106,
-          107,
-          108,
-          109
-        ],
-        "tram_route_types": [
-          0,
-          900,
-          901,
-          902,
-          903,
-          904,
-          905,
-          906,
-          1,
-          400,
-          401,
-          402,
-          403,
-          404,
-          405
-        ],
-        "excluded_route_names": [],
-        "ignore_feed_window": false
-      },
-      {
-        "format": "gtfs",
-        "input": "pt-timetable-carris-metropolitana",
         "source_id": 2067,
         "country": "PT",
         "directories": [

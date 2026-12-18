@@ -15,14 +15,13 @@ Unsigned roads: a primary road 50 km/h in towns, 80 outside (cars drive 68 on a 
 
 ## Railways
 
-Train counts come from four timetables — one busy Wednesday on the 2026 map, and archived 2024 calendars averaged over 2024 on the 2024 map (missing dates estimated from each operator's covered-day mean):
+Train counts come from three timetables — one busy Wednesday on the 2026 map, and archived 2024 calendars averaged over 2024 on the 2024 map (missing dates estimated from each operator's covered-day mean):
 
 | Feed | What it covers |
 |---|---|
 | [Fintraffic / VR](https://rata.digitraffic.fi/api/v1/trains/gtfs-passenger.zip) (2026) / [Digitraffic national archive](https://rata.digitraffic.fi/api/v1/trains/gtfs-all.zip) (2024) | All passenger trains (42 of 366 days in 2024; passenger services only, excluding type-100 freight and non-passenger movements) |
 | [HSL](https://infopalvelut.storage.hsldev.com/gtfs/hsl.zip) | Helsinki commuter trains, metro and trams (60 days in 2024) |
 | [Tampere](http://data.itsfactory.fi/journeys/files/gtfs/latest/gtfs_tampere.zip) | Tampere tram (25 days in 2024) |
-| [Föli](http://data.foli.fi/gtfs/gtfs.zip) | Turku, which has buses only, so it adds nothing to rail |
 
 The timetables supply passenger services only. Lines without a count take the class defaults; freight comes from them, scaled to the country's goods train-kilometres (Eurostat 2024), drawn to the TEN-T corridors, with the [European night share](/about/data-sources/europe#railways).
 

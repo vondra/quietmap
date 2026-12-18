@@ -17,7 +17,7 @@ Unsigned roads: a primary road 50 km/h in towns, 80 outside (cars drive 68 on a 
 
 ## Railways
 
-Mexico City: on the 2026 map, [SEMOVI unified GTFS](https://datos.cdmx.gob.mx/dataset/gtfs) (one busy Wednesday), covering the Metro, Tren Ligero and part of El Insurgente. On the 2024 map, the 2024 SEMOVI archive is averaged over all 366 days of 2024, covering the Metro, Tren Ligero and Tren Suburbano (El Insurgente is not in the 2024 archive). Movimex's Toluca archive contains buses only and adds no rail counts. Headway-based entries are expanded into daily train counts. Surface metro sections are included; see the [railway method](/about/data-preparation).
+Mexico City: on the 2026 map, [SEMOVI unified GTFS](https://datos.cdmx.gob.mx/dataset/gtfs) (one busy Wednesday), covering the Metro, Tren Ligero and part of El Insurgente. On the 2024 map, the 2024 SEMOVI archive is averaged over all 366 days of 2024, covering the Metro, Tren Ligero and Tren Suburbano (El Insurgente is not in the 2024 archive). Headway-based entries are expanded into daily train counts. Surface metro sections are included; see the [railway method](/about/data-preparation).
 
 Tren Suburbano (on the 2026 map), El Insurgente (on the 2024 map), the Guadalajara and Monterrey light rail and Tren Maya take no timetable, and freight railways publish no schedules. These lines use class defaults.
 

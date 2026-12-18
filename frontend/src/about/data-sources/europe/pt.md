@@ -20,9 +20,8 @@ On the 2026 map, train and light-rail counts come from the feeds below, one busy
 | Feed | What it covers |
 |---|---|
 | [CP Comboios de Portugal](https://publico.cp.pt/gtfs/gtfs.zip) | National and commuter trains |
-| Metro do Porto | Porto light rail |
+| [Metro do Porto](https://www.metrodoporto.pt/metrodoporto/uploads/document/file/794/google_transit.zip) | Porto light rail |
 | [Metro Sul do Tejo](https://mts.pt/imt/MTS-20240129.zip) | Almada and Seixal light rail (2026 map; class defaults on 2024) |
-| [Carris Metropolitana](https://api.carrismetropolitana.pt/v2/gtfs) | Lisbon area. Mostly buses; no selected rail service |
 
 Fertagus trains over the 25 de Abril bridge and the Lisbon trams have no feed loaded. The timetables are passenger-only. Lines without a count take the class defaults; freight comes from them, scaled to the country's goods train-kilometres (Eurostat 2024), drawn to the TEN-T corridors, with the [European night share](/about/data-sources/europe#railways).
 
