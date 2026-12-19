@@ -25,11 +25,12 @@ test('an iPhone opens the page in Safari, from an app whose browser gives Safari
 })
 
 test('an Android phone opens the page in Chrome, from an app whose browser gives Chrome\'s name too, its place kept before the intent\'s own fragment', () => {
-  // Telegram's browser on a Pixel gave Chrome's own name, without the WebView's mark (2026-12-17), and a
-  // WebView given its app's own user agent names no brands; Android's WebView names its own.
+  // Telegram's browser on a Pixel gave Chrome's own name, without the WebView's mark (2026-12-17); a WebView
+  // names its own brand under its app's user agent too; Firefox names none.
   for (const [userAgent, brands] of [
-    [WEBVIEW_ANDROID, [{ brand: 'Android WebView' }, { brand: 'Chromium' }]],
-    ['Mozilla/5.0 (Linux; Android 17; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.92 Mobile Safari/537.36', []],
+    [WEBVIEW_ANDROID, [{ brand: 'Chromium' }, { brand: 'Android WebView' }]],
+    ['Mozilla/5.0 (Linux; Android 17; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.8127.92 Mobile Safari/537.36', [{ brand: 'Android WebView' }]],
+    ['Mozilla/5.0 (Android 16; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0', []],
   ]) {
     const browser = realBrowser(userAgent, brands)
     assert.equal(browser?.name, 'Chrome')

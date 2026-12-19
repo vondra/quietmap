@@ -107,14 +107,24 @@ export const positionOnDemand = (page: Page) => page.addInitScript(() => {
 })
 export const positionTold = (page: Page, lat = POINT.lat, lng = POINT.lng) =>
   page.evaluate(([lat, lng]) => (window as unknown as { positionTold: (...fix: number[]) => void }).positionTold(lat, lng), [lat, lng])
-/** The browser's setting for the map refuses `name` without a question, as for a site blocked in it. */
-export async function blockedForTheMap(page: Page, name: 'geolocation' | 'microphone') {
+/** The browser's setting for the map on `name`, alone: `denied` refuses without a question, as for a site
+ *  blocked; `prompt` asks, as before any answer. */
+export async function setForTheMap(page: Page, name: 'geolocation' | 'microphone', setting: 'denied' | 'prompt') {
   const browser = await page.context().newCDPSession(page)
   const { targetInfo } = await browser.send('Target.getTargetInfo')
-  await browser.send('Browser.setPermission', { permission: { name }, setting: 'denied', browserContextId: targetInfo.browserContextId })
+  await browser.send('Browser.setPermission', { permission: { name }, setting, browserContextId: targetInfo.browserContextId })
 }
-/** The test browser's fake question gives the microphone whatever its setting says: with this it refuses
- *  what is denied, as a browser does. */
+/** The brands the browser names itself by, as a phone's tells them: the test browser's own follow the
+ *  Chromium that runs the tests. Chrome on Android, in its tab or a Custom Tab, names CHROME_BRANDS; an
+ *  app's own browser, Android's WebView, WEBVIEW_BRANDS, under its app's own user agent too (Telegram's). */
+export const brandsNamed = (page: Page, names: string[]) => page.addInitScript(names => {
+  const brands = names.map(brand => ({ brand, version: '158' }))
+  Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => ({ brands, mobile: true, platform: 'Android', getHighEntropyValues: async () => ({}) }) })
+}, names)
+export const CHROME_BRANDS = ['Chromium', 'Google Chrome', 'Not.A/Brand']
+export const WEBVIEW_BRANDS = ['Not.A/Brand', 'Chromium', 'Android WebView']
+/** The test browser's fake question gives the microphone whatever its setting, denied too: with this it
+ *  refuses what is denied, as a browser does. */
 export const microphoneAsSet = (page: Page) => page.addInitScript(() => {
   const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
   navigator.mediaDevices.getUserMedia = async constraints => {

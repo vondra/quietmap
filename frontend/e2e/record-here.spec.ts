@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap, wavOf } from './media-server'
-import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, mapUrl, microphone, popupRequests } from './support'
+import { IPHONE, PHONE, POINT, RECORD_LINK, STANDING, WEBVIEW_BRANDS, brandsNamed, mapUrl, microphone, popupRequests, setForTheMap } from './support'
 
 /** Where the installed map starts (public/manifest.webmanifest). */
 const START = JSON.parse(readFileSync(new URL('../public/manifest.webmanifest', import.meta.url), 'utf8')).start_url as string
@@ -85,9 +85,9 @@ test.describe('phone', () => {
 
   test('a microphone refused at the first tap leaves the button for the next', async ({ page }) => {
     // The first ask is refused as a phone's own question still open refuses it; the next comes. The
-    // browser's word stays short of allowed: allowed, the refusal would be the phone's.
-    await page.context().clearPermissions()
-    await page.context().grantPermissions(['geolocation'])
+    // browser's word is to ask: allowed, the refusal would be the phone's. An app's own browser.
+    await setForTheMap(page, 'microphone', 'prompt')
+    await brandsNamed(page, WEBVIEW_BRANDS)
     await page.addInitScript(() => {
       const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
       const refused = window as unknown as { microphoneRefusals: number }
@@ -103,7 +103,7 @@ test.describe('phone', () => {
     const button = microphone(page)
     await button.tap()
     await expect(page.getByText('The microphone is not allowed for the map')).toBeVisible()
-    // An Android phone, whichever browser gave the refusal: the way to Chrome, once, beside the reason for a screen reader.
+    // An app's own browser on Android: the way to Chrome, once, beside the reason.
     await expect(page.getByTestId('place-media').getByRole('link', { name: 'Open in Chrome to record', exact: true })).toBeVisible()
     await expect(button).toBeVisible()
     await button.tap()

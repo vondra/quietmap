@@ -3,9 +3,9 @@
 // opens a page there. Chrome on Android names itself by the brand "Google Chrome", in a Custom Tab too,
 // which is Chrome with its permissions: there the link would only load the page again (a tester on a
 // Pixel, 2026-12-17 and 18), so it gets none. An app's own browser names no such brand: Android's WebView
-// names "Android WebView", and one given its app's own user agent none (Telegram's on a Pixel gives
-// Chrome's name without the WebView's mark). An iPhone's app may give Safari's very name (Telegram's) and
-// Safari names no brands, so every iPhone gets Safari's address. The address carries a mark: the page it
+// names "Android WebView", under its app's own user agent too (Telegram's on a Pixel gives Chrome's name
+// without the WebView's mark). An iPhone's app may give Safari's very name (Telegram's) and Safari names
+// no brands, so every iPhone gets Safari's address. The address carries a mark: the page it
 // opens knows it was handed over and offers no second way out. Safari's address is not documented by
 // Apple; Chrome's intent is.
 

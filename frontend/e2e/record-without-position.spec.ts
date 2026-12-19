@@ -11,8 +11,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { ERROR_REPORT_URL, type ErrorReport } from '../src/lib/error-report'
 import { signedInMap } from './media-server'
 import {
-  HANDED, IPHONE, PHONE, POINT, RECORD_LINK, STANDING, afterPaint, blockedForTheMap, canvasCenter, expectFiled, microphone, microphoneAsSet, pngCenterPixel,
-  popupRequests, startRecording, stop, swipeDown,
+  HANDED, IPHONE, PHONE, POINT, RECORD_LINK, STANDING, WEBVIEW_BRANDS, afterPaint, brandsNamed, canvasCenter, expectFiled, microphone, microphoneAsSet,
+  pngCenterPixel, popupRequests, setForTheMap, startRecording, stop, swipeDown,
 } from './support'
 
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
@@ -60,11 +60,12 @@ test.describe('an iPhone whose browser refuses the position', () => {
 })
 
 test.describe('an Android phone whose browser refuses the position', () => {
-  // Chrome's own name, as Telegram's browser on Android gives it too: the page cannot tell them apart.
+  // Chrome's own name and a WebView's brands, as Telegram's browser on Android gives them: an app's own browser.
   test.use({ ...PHONE, permissions: ['microphone'] })
 
   test('the page offers Chrome, once: the page Chrome opens says where to allow the position, and a place opened by hand records there', async ({ page }) => {
     test.setTimeout(60_000)
+    await brandsNamed(page, WEBVIEW_BRANDS)
     const { anonymous } = await signedInMap(page, { signedIn: false })
     await page.goto(RECORD_LINK)
     const here = page.getByTestId('record-here')
@@ -95,7 +96,7 @@ test.describe('a browser that comes to allow the position it refused, the page n
   /** The page handed to the phone's own browser, which refuses the position without asking, as for a site
    *  blocked in its settings: the sentence that says where to allow it. */
   async function refusedByTheBrowser(page: Page) {
-    await blockedForTheMap(page, 'geolocation')
+    await setForTheMap(page, 'geolocation', 'denied')
     await signedInMap(page, { signedIn: false })
     await page.goto(RECORD_LINK.replace('?record', '?record&browser'))
     await expect(page.getByTestId('record-here').getByRole('alert')).toHaveText(/allow it at the icon beside the address\.$/)
@@ -133,7 +134,7 @@ test.describe('a browser that comes to allow the microphone it refused, the page
   /** The place open where the phone stands, at `link`, and its microphone refused without a question, as
    *  for a site blocked in the browser's settings: the tap says where to allow it. */
   async function microphoneRefused(page: Page, link: string) {
-    await blockedForTheMap(page, 'microphone')
+    await setForTheMap(page, 'microphone', 'denied')
     await microphoneAsSet(page)
     await signedInMap(page, { signedIn: false })
     await page.goto(link)

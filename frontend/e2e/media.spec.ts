@@ -16,7 +16,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import { ACCOUNT, json, signedInMap, wavOf, type SentWithoutAccount } from './media-server'
-import { IPHONE, PHONE, POINT, canvasCenter, mapUrl, openPoint } from './support'
+import { IPHONE, PHONE, POINT, WEBVIEW_BRANDS, brandsNamed, canvasCenter, mapUrl, openPoint, setForTheMap } from './support'
 
 test.use({ ...PHONE, permissions: ['microphone'] })
 
@@ -217,8 +217,9 @@ test('a microphone the camera still holds is asked for once a tap: the visitor i
 
 test("a person's no to the browser's prompt for the microphone is told at once, without asking again", async ({ page }) => {
   // Refused 2 s after the ask, as a person answers the prompt: asked again, an iPhone would prompt again.
-  // The browser's word stays short of allowed: allowed, the refusal would be the phone's.
-  await page.context().clearPermissions()
+  // The browser's word is to ask: allowed, the refusal would be the phone's. An app's own browser.
+  await setForTheMap(page, 'microphone', 'prompt')
+  await brandsNamed(page, WEBVIEW_BRANDS)
   await page.addInitScript(() => {
     const asks = window as unknown as { microphoneAsks: number }
     asks.microphoneAsks = 0

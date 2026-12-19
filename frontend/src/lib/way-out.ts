@@ -16,6 +16,6 @@ export const wayOut = handedOver ? null : realBrowser(navigator.userAgent, navig
  *  none left (the page came that way, the browser is the phone's own, or the device is no phone), where a
  *  browser keeps a site's own permissions: Chrome's icon and Safari's page menu both stand beside the
  *  address (a tester on a Pixel, 2026-12-17: Chrome never asks again, and "the browser's settings" did not
- *  say where). */
+ *  say where), which the map opened from the phone's home screen does not show (the manifest's standalone). */
 export const notAllowed = (what: 'position' | 'microphone') =>
-  `The ${what} is not allowed for the map: allow it ${wayOut ? "in the browser's settings" : 'at the icon beside the address'}.`
+  `The ${what} is not allowed for the map: allow it ${wayOut || !window.matchMedia('(display-mode: browser)').matches ? "in the browser's settings" : 'at the icon beside the address'}.`
