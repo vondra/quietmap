@@ -11,8 +11,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { ERROR_REPORT_URL, type ErrorReport } from '../src/lib/error-report'
 import { signedInMap } from './media-server'
 import {
-  HANDED, IPHONE, PHONE, POINT, RECORD_LINK, STANDING, afterPaint, canvasCenter, expectFiled, microphone, pngCenterPixel, popupRequests, startRecording, stop,
-  swipeDown,
+  HANDED, IPHONE, PHONE, POINT, RECORD_LINK, STANDING, afterPaint, blockedForTheMap, canvasCenter, expectFiled, microphone, microphoneAsSet, pngCenterPixel,
+  popupRequests, startRecording, stop, swipeDown,
 } from './support'
 
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
@@ -95,9 +95,7 @@ test.describe('a browser that comes to allow the position it refused, the page n
   /** The page handed to the phone's own browser, which refuses the position without asking, as for a site
    *  blocked in its settings: the sentence that says where to allow it. */
   async function refusedByTheBrowser(page: Page) {
-    const browser = await page.context().newCDPSession(page)
-    const { targetInfo } = await browser.send('Target.getTargetInfo')
-    await browser.send('Browser.setPermission', { permission: { name: 'geolocation' }, setting: 'denied', browserContextId: targetInfo.browserContextId })
+    await blockedForTheMap(page, 'geolocation')
     await signedInMap(page, { signedIn: false })
     await page.goto(RECORD_LINK.replace('?record', '?record&browser'))
     await expect(page.getByTestId('record-here').getByRole('alert')).toHaveText(/allow it at the icon beside the address\.$/)
@@ -135,17 +133,8 @@ test.describe('a browser that comes to allow the microphone it refused, the page
   /** The place open where the phone stands, at `link`, and its microphone refused without a question, as
    *  for a site blocked in the browser's settings: the tap says where to allow it. */
   async function microphoneRefused(page: Page, link: string) {
-    const browser = await page.context().newCDPSession(page)
-    const { targetInfo } = await browser.send('Target.getTargetInfo')
-    await browser.send('Browser.setPermission', { permission: { name: 'microphone' }, setting: 'denied', browserContextId: targetInfo.browserContextId })
-    // The test browser's fake question gives the microphone whatever its setting says: here it refuses what is denied.
-    await page.addInitScript(() => {
-      const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
-      navigator.mediaDevices.getUserMedia = async constraints => {
-        if ((await navigator.permissions.query({ name: 'microphone' })).state === 'denied') throw new DOMException('Permission denied', 'NotAllowedError')
-        return ask(constraints)
-      }
-    })
+    await blockedForTheMap(page, 'microphone')
+    await microphoneAsSet(page)
     await signedInMap(page, { signedIn: false })
     await page.goto(link)
     await microphone(page).tap()

@@ -107,6 +107,21 @@ export const positionOnDemand = (page: Page) => page.addInitScript(() => {
 })
 export const positionTold = (page: Page, lat = POINT.lat, lng = POINT.lng) =>
   page.evaluate(([lat, lng]) => (window as unknown as { positionTold: (...fix: number[]) => void }).positionTold(lat, lng), [lat, lng])
+/** The browser's setting for the map refuses `name` without a question, as for a site blocked in it. */
+export async function blockedForTheMap(page: Page, name: 'geolocation' | 'microphone') {
+  const browser = await page.context().newCDPSession(page)
+  const { targetInfo } = await browser.send('Target.getTargetInfo')
+  await browser.send('Browser.setPermission', { permission: { name }, setting: 'denied', browserContextId: targetInfo.browserContextId })
+}
+/** The test browser's fake question gives the microphone whatever its setting says: with this it refuses
+ *  what is denied, as a browser does. */
+export const microphoneAsSet = (page: Page) => page.addInitScript(() => {
+  const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+  navigator.mediaDevices.getUserMedia = async constraints => {
+    if ((await navigator.permissions.query({ name: 'microphone' })).state === 'denied') throw new DOMException('Permission denied', 'NotAllowedError')
+    return ask(constraints)
+  }
+})
 /** A take begun at the open place's microphone, recording from its `second`. */
 export async function startRecording(page: Page, second = 2) {
   await microphone(page).tap()

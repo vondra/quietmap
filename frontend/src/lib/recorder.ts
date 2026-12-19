@@ -95,8 +95,7 @@ const dbfs = (squares: number, count: number) => 10 * Math.log10(squares / count
 /** The phone's model and system version where the browser tells them (Chrome on Android); an
  *  iPhone never does. */
 async function device(): Promise<Record<string, unknown> | null> {
-  const data = (navigator as Navigator & { userAgentData?: { getHighEntropyValues(hints: string[]): Promise<Record<string, unknown>> } }).userAgentData
-  return data ? data.getHighEntropyValues(['model', 'platformVersion']).catch(() => null) : null
+  return navigator.userAgentData?.getHighEntropyValues(['model', 'platformVersion']).catch(() => null) ?? null
 }
 
 /** Starts a recording, in the tap that asked for it, of at most what the server keeps. `onPhase` hears its phase,
