@@ -1,9 +1,10 @@
 // Where /?record sends a visitor whose position or microphone is refused, as Chrome on Android tells it: in
 // Chrome itself, a Custom Tab too, to the icon beside the address, with no link to Chrome, which would
-// only load the page again (a tester's Pixel 9a in Chrome 158, 17 and 18 December 2026).
+// only load the page again; and where the phone keeps the microphone from a browser that allows it to the
+// map, to the phone's settings (a tester's Pixel 9a in Chrome 158, 17 and 18 December 2026).
 import { expect, test, type Page } from '@playwright/test'
 import { signedInMap } from './media-server'
-import { PHONE, RECORD_LINK, blockedForTheMap, canvasCenter, microphone, microphoneAsSet } from './support'
+import { PHONE, RECORD_LINK, STANDING, blockedForTheMap, canvasCenter, microphone, microphoneAsSet, startRecording, stop } from './support'
 
 const shot = (name: string) => ({ path: test.info().outputPath(`${name}.png`) })
 /** A phone, and a tablet's width in its landscape, both Chrome on Android. */
@@ -36,6 +37,33 @@ for (const [screen, device] of Object.entries(SCREENS)) {
         await expect(media.getByRole('alert')).toHaveText('The microphone is not allowed for the map: allow it at the icon beside the address.')
         await expect(media.getByRole('link')).toHaveCount(0)
         await page.screenshot(shot(`chrome-microphone-blocked-${screen}`))
+      })
+    })
+
+    test.describe('the microphone allowed for the map, the phone keeping it from Chrome', () => {
+      test.use({ ...device, permissions: ['geolocation', 'microphone'], geolocation: STANDING })
+
+      test('the tap says where to allow it, the phone\'s settings; allowed there, the next tap records', async ({ page }) => {
+        await asChrome(page)
+        // Refused all the same at the first tap (the Pixel's after 10.6 s); allowed in the phone's settings before the next.
+        await page.addInitScript(() => {
+          const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
+          let refusals = 1
+          navigator.mediaDevices.getUserMedia = async constraints => {
+            if (refusals-- > 0) throw new DOMException('Permission denied', 'NotAllowedError')
+            return ask(constraints)
+          }
+        })
+        await signedInMap(page, { signedIn: false })
+        await page.goto(RECORD_LINK)
+        await microphone(page).tap()
+        const media = page.getByTestId('place-media')
+        await expect(media.getByRole('alert')).toHaveText("The microphone is not allowed for this browser: allow it in the phone's settings.")
+        await expect(media.getByRole('link')).toHaveCount(0)
+        await page.screenshot(shot(`phone-keeps-microphone-${screen}`))
+        await startRecording(page)
+        await expect(media.getByRole('alert')).toHaveCount(0)
+        await stop(page)
       })
     })
   })

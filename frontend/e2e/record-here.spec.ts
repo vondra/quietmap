@@ -84,7 +84,10 @@ test.describe('phone', () => {
   })
 
   test('a microphone refused at the first tap leaves the button for the next', async ({ page }) => {
-    // The first ask is refused as a phone's own question still open refuses it; the next comes.
+    // The first ask is refused as a phone's own question still open refuses it; the next comes. The
+    // browser's word stays short of allowed: allowed, the refusal would be the phone's.
+    await page.context().clearPermissions()
+    await page.context().grantPermissions(['geolocation'])
     await page.addInitScript(() => {
       const ask = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
       const refused = window as unknown as { microphoneRefusals: number }

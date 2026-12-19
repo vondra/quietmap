@@ -149,7 +149,9 @@ function watches() {
 /** The browser refuses the position. Told where the page asked to open the place, and where it was
  *  following the phone at a place the phone had opened (after a reload, in the browser the place was
  *  handed to): the phone vouches for that place no more, so it is the visitor's from here, its takes
- *  filed at it, and the page says so as any refusal. */
+ *  filed at it, and the page says so as any refusal. Unlike the microphone's (recorder.ts), Chrome's word
+ *  on the position holds the phone's for it already (Chromium's source, Chrome 158), so the sentence
+ *  leads to the icon beside the address, where Chrome names a phone that keeps the position. */
 function refused() {
   if (watch !== null) navigator.geolocation.clearWatch(watch)
   watch = null

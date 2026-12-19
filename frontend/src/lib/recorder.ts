@@ -65,9 +65,16 @@ export interface Recorder {
   resume(): void
 }
 
-/** What the visitor is told when the microphone did not start, refused as `name`. */
-function problemOf(name: string): string {
-  if (name === 'NotAllowedError') return notAllowed('microphone')
+/** What the visitor is told when the microphone did not start, refused as `name`. Refused though the
+ *  browser allows it to the map, the phone keeps it from the browser, and the phone's settings are the
+ *  cure: the error's name and message are the same whoever refused, and the browser's word on the
+ *  microphone is the map's own, the phone's for the browser left out (Chromium's source, Chrome 158; a
+ *  tester's Pixel, 2026-12-18: a grant to Chrome for once had passed, the browser's settings allowing all). */
+async function problemOf(name: string): Promise<string> {
+  if (name === 'NotAllowedError') {
+    const allowedToTheMap = await navigator.permissions?.query({ name: 'microphone' }).then(status => status.state === 'granted', () => false)
+    return allowedToTheMap ? "The microphone is not allowed for this browser: allow it in the phone's settings." : notAllowed('microphone')
+  }
   if (name === 'NotFoundError') return 'No microphone was found.'
   if (name === 'NotReadableError' || name === 'AbortError') return 'The microphone is busy, perhaps with the camera or another app: try again in a moment.'
   return CANNOT_RECORD
@@ -85,7 +92,7 @@ async function openMicrophone(audio: AudioContext): Promise<MediaStream | { prob
   } catch (error) {
     const name = error instanceof Error ? error.name : ''
     answered(name)
-    return { problem: problemOf(name), kept: !['NotFoundError', 'NotReadableError', 'AbortError'].includes(name), refused: name === 'NotAllowedError' }
+    return { problem: await problemOf(name), kept: !['NotFoundError', 'NotReadableError', 'AbortError'].includes(name), refused: name === 'NotAllowedError' }
   }
 }
 
