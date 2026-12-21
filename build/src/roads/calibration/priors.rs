@@ -76,14 +76,10 @@ pub fn fit(rows: &[Observation], parameters: &Parameters, directory: &Path) -> R
         medians
             .get(&(country, class, environment, vehicle))
             .or_else(|| medians.get(&(country, class, 0, vehicle)))
-            .or_else(|| medians.get(&(0, class, environment, vehicle)))
-            .or_else(|| medians.get(&(0, class, 0, vehicle)))
             .copied()
     };
-    // A country's secondary and tertiary rows are its own sections'. No world row is pooled from them:
-    // with a section length in one country alone (the United States' HPMS in 2024) the pool is that
-    // country, and its combination-truck shares stood for every uncounted main road on Earth. Other
-    // countries keep the preparation priors and the year's `counted-class-shares` input.
+    // A country's rows are its own sections' and no world row is written: a pool of the sections is
+    // the countries that report a length, in 2024 the United States alone.
     let mut priors = Vec::new();
     let mut shares = Vec::new();
     for country in countries.into_iter().filter(|country| *country != 0) {
