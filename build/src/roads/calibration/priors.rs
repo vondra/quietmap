@@ -80,9 +80,13 @@ pub fn fit(rows: &[Observation], parameters: &Parameters, directory: &Path) -> R
             .or_else(|| medians.get(&(0, class, 0, vehicle)))
             .copied()
     };
+    // A country's secondary and tertiary rows are its own sections'. No world row is pooled from them:
+    // with a section length in one country alone (the United States' HPMS in 2024) the pool is that
+    // country, and its combination-truck shares stood for every uncounted main road on Earth. Other
+    // countries keep the preparation priors and the year's `counted-class-shares` input.
     let mut priors = Vec::new();
     let mut shares = Vec::new();
-    for country in countries {
+    for country in countries.into_iter().filter(|country| *country != 0) {
         let mut prior = [[0.0; 3]; 2];
         let mut share = [[[0.0; 2]; 2]; 2];
         let mut supported = true;
@@ -111,25 +115,11 @@ pub fn fit(rows: &[Observation], parameters: &Parameters, directory: &Path) -> R
         }
     }
     ensure!(
-        priors.iter().any(|r| r.get("countries").is_some()),
-        "no observed global secondary/tertiary model"
+        !priors.is_empty(),
+        "no country with measured secondary and tertiary sections"
     );
-    let mut counted = [[[0.0; 2]; 2]; 5];
-    for (class, environments) in counted.iter_mut().enumerate() {
-        for (environment, vehicles) in environments.iter_mut().enumerate() {
-            for (vehicle, value) in vehicles.iter_mut().enumerate() {
-                *value = estimate(0,class as u8,environment as u8 + 1,vehicle as u8 + 1)
-                    .ok_or_else(||anyhow::anyhow!("no measured class fraction for road {class}, environment {environment}, vehicle {vehicle}"))?;
-            }
-            ensure!(
-                vehicles.iter().sum::<f64>() <= 100.0,
-                "incompatible measured class fractions"
-            );
-        }
-    }
     write(directory, "road-class-priors", &json!({"rows":priors}))?;
     write(directory, "road-class-shares", &json!({"rows":shares}))?;
-    write(directory, "counted-class-shares", &json!({"rows":counted}))?;
     let section_totals = (0..6)
         .map(|class| estimate(0, class, 0, 0))
         .collect::<Vec<_>>();
@@ -151,3 +141,7 @@ pub fn fit(rows: &[Observation], parameters: &Parameters, directory: &Path) -> R
         section_classes,
     })
 }
+
+#[cfg(test)]
+#[path = "priors_tests.rs"]
+mod tests;

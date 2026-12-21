@@ -7005,7 +7005,7 @@
       "depends_on": [
         "road-calibration"
       ],
-      "description": "Observed secondary and tertiary section medians by mapped functional class and reported environment; unsupported countries use the observed global model."
+      "description": "Observed secondary and tertiary section medians by mapped functional class and reported environment, for the countries with measured sections; other countries keep the class priors."
     },
     {
       "id": "road-class-shares",
@@ -7023,25 +7023,26 @@
       "depends_on": [
         "road-calibration"
       ],
-      "description": "Independently observed medium and heavy fractions; unsupported countries use the observed global model."
+      "description": "Independently observed medium and heavy fractions, for the countries with measured sections; other countries take the counted class shares."
     },
     {
       "id": "counted-class-shares",
       "kind": "counted-class-shares",
       "region": "world",
-      "publisher": "Quiet Map",
-      "url": "https://quietmap.org/about",
+      "publisher": "National road authorities in 16 countries",
+      "url": "https://roadtraffic.dft.gov.uk/",
       "observed": {
-        "start": "2024",
-        "end": "2024"
+        "start": "2026-09-28",
+        "end": "2026-09-28"
       },
       "published": null,
-      "licence": "Published aggregate observations and model parameters",
+      "licence": "Mixed open government data; derived medians",
       "public_ok": true,
-      "depends_on": [
-        "road-calibration"
-      ],
-      "description": "Observed global medium and heavy percentages by road class and environment."
+      "depends_on": [],
+      "description": "Medium and heavy percentages by road class and surroundings from the counted road rows.",
+      "fallback_vintage": {
+        "reason": "The 2024 counts with a section length are the United States' alone, whose heavy vehicles are combination trucks; the medians of 16 countries' counted roads stand for 2024 as the nearest later vintage."
+      }
     },
     {
       "id": "road-period-shares",

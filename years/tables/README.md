@@ -25,7 +25,7 @@ Numbers are parsed with `serde_json/float_roundtrip`: the expected pub seats
 | heavy-speeds | Country; km/h | Truck and bus legal limits and speed limiters |
 | road-class-priors | Country; `[secondary,tertiary][unknown,rural,urban]`, vehicles/day | Length-weighted medians of counted roads in Czechia, Britain and Sweden; unknown surroundings use √(rural × urban), and Czech tertiary values use the Swedish/British tertiary-to-secondary ratios |
 | road-class-shares | Country; `[secondary,tertiary][rural,urban][medium,heavy]`, percent | Counted vehicle-class medians in the same countries |
-| counted-class-shares | Five road classes motorway through tertiary; `[rural,urban][medium,heavy]`, percent | Counted road medians; local streets retain the documented world mix |
+| counted-class-shares | Five road classes motorway through tertiary; `[rural,urban][medium,heavy]`, percent | Medians of the counted roads of 16 countries; local streets retain the documented world mix |
 | rural-free-flow | `[light, heavy]` ratios | DfT SPE0102 (2024), free-flow car (Great Britain, 50.67 mph, 0.845) and HGV (England and Wales only, where HGVs over 7.5 t have a 50 mph limit and Scotland did not raise it, 47.93 mph, 0.799) speeds / 60 mph national-limit single carriageway, applied to medium and heavy vehicles (buses included) as a proxy on two-way rural non-motorway roads at or above max(80 km/h, national rural limit), including where the national rural limit is unknown (0) |
 | train-scales | Country; `scales` [freight, passenger] on default trains, `tier_weights` [off, other TEN-T line, core corridor] | Fitted by the year run (`train-scale-table`, below): national train-kilometres / train-kilometres of the default trains on the prepared heavy-rail network; the tier weights distribute freight inside the national total where the TEN-T maps cover the country |
 | rail-fleet-regions | Country; boolean | Networks represented by the European freight fleet observations |
@@ -267,7 +267,10 @@ The historical calibration uses annual, measured, two-direction sections with a
 reported sampling length. It fits length-weighted class medians; a missing or modeled
 vehicle-class count cannot train that class's share. The admitted HPMS population
 supplies the 2024 global and US section priors. Single-unit truck and bus AADT already
-contains buses (FHWA classes 4–7); combination AADT covers classes 8–13.
+contains buses (FHWA classes 4–7); combination AADT covers classes 8–13. The class priors
+and shares have a row for each country with sections and no world row: the 2024 sections
+are the United States' alone, so the 2024 `counted-class-shares` is the 2026 table of 16
+countries' medians, declared as a fallback vintage.
 `road-model-samples.json` records the support of every fitted cell.
 
 Hourly fits require complete station-days, combine only disjoint intervals, and give
