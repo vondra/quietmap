@@ -2,11 +2,14 @@
 // the quantity a tile holds.
 
 export const TILE_PX = 512
-/** No level: not assessed (outside painted coverage, missing input). A tile absent from the
- *  archive is all this. */
+/** No level: a building without an outdoor wall. The archive also marks the squares the painter
+ *  left out with it (`silenceUnpaintedSquares`). */
 export const HM3_NO_LEVEL = 255
-/** Silence: assessed, under 1/16 sone (Nden) or under 0 dB (Lden). */
+/** Silence: under 1/16 sone (Nden) or under 0 dB (Lden), or no source near enough to be heard. A
+ *  tile absent from the archive is all this. */
 export const HM3_SILENCE = 254
+/** The zoom of the squares the painter paints whole or leaves out. */
+const SQUARE_ZOOM = 12
 const HEADER_BYTES = 6
 export const HM3_VERSION = 7
 
@@ -52,9 +55,9 @@ interface DecodedHM3Tile {
 /**
  * Fetch + decode one HM3 tile. The server sends `Content-Encoding: br`, so the
  * browser decompresses transparently, then we restore the predicted cells.
- * Returns `null` for a tile absent from the archive — every cell without a
- * level — which the server answers as a 200 with an empty body. Throws on an
- * HTTP error or a header/version mismatch: a failed tile is not an absent one.
+ * Returns `null` for a tile absent from the archive — every cell silent —
+ * which the server answers as a 200 with an empty body. Throws on an HTTP
+ * error or a header/version mismatch: a failed tile is not an absent one.
  */
 export async function fetchAndDecodeHM3(
   url: string,
@@ -67,7 +70,27 @@ export async function fetchAndDecodeHM3(
   if (!res.ok) throw new Error(`fetch ${url}: ${res.status}`)
   const buf = await res.arrayBuffer()
   if (buf.byteLength === 0) return null
-  return decodeHM3(buf)
+  const tile = decodeHM3(buf)
+  silenceUnpaintedSquares(tile.cells, Number(url.split('/').at(-3)))
+  return tile
+}
+
+/** The painter leaves out a square that holds no source and hears none: a square of a tile at `zoom`
+ *  without a level in any cell becomes silent. */
+function silenceUnpaintedSquares(cells: Uint8Array, zoom: number): void {
+  const side = Math.max(1, TILE_PX >> Math.max(0, SQUARE_ZOOM - zoom))
+  for (let top = 0; top < cells.length; top += side * TILE_PX) {
+    for (let corner = top; corner < top + TILE_PX; corner += side) {
+      const rows = corner + side * TILE_PX
+      let painted = false
+      for (let row = corner; row < rows && !painted; row += TILE_PX) {
+        for (let at = row; at < row + side && !painted; at++) painted = cells[at] !== HM3_NO_LEVEL
+      }
+      for (let row = corner; row < rows && !painted; row += TILE_PX) {
+        for (let at = row; at < row + side; at++) cells[at] = HM3_SILENCE
+      }
+    }
+  }
 }
 
 /** PNG's Paeth predictor, including the specified left/above/corner tie order. */

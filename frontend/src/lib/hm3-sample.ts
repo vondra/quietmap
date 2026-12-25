@@ -45,7 +45,7 @@ export function hm3CellAt(lng: number, lat: number, z: number): HM3CellAddress |
 }
 
 /** One layer's tile at a readout: its cells, absent from the archive (every
- *  cell without a level), or failed to load (level unknown, retried later). */
+ *  cell silent), or failed to load (level unknown, retried later). */
 export type SampledTile = SourceTile | 'absent' | 'failed'
 
 // LRU keyed by the full tile URL — the URL carries the tile build, so a
@@ -105,12 +105,12 @@ export type HeatmapCellReadout =
 
 /**
  * The level at one cell of the shown source's tile, in its quantity: the byte the renderer
- * painted. A failed tile reads unavailable (its level is unknown), an absent one has no level; a
- * cell assessed under the quantity's floor (1/16 sone, 0 dB) has no encoded numeric value.
+ * painted. A failed tile reads unavailable (its level is unknown), an absent one silence; a cell
+ * under the quantity's floor (1/16 sone, 0 dB) has no encoded numeric value.
  */
 export function readHeatmapCell(tile: SampledTile, cell: HM3CellAddress): HeatmapCellReadout {
   if (tile === 'failed') return { kind: 'unavailable' }
-  const byte = tile === 'absent' ? HM3_NO_LEVEL : tile.cells[cell.py * TILE_PX + cell.px]
+  const byte = tile === 'absent' ? HM3_SILENCE : tile.cells[cell.py * TILE_PX + cell.px]
   if (byte === HM3_NO_LEVEL) return { kind: 'no-level' }
   if (byte === HM3_SILENCE) return { kind: 'below-floor' }
   return (tile as SourceTile).metric === 'lden'

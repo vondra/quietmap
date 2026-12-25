@@ -29,9 +29,9 @@ terrain too; the loud ones grow dark and opaque. The swatches show them over a w
 differs from a decibel, is on [Noise at a point](/about/noise-at-a-point#what-the-numbers-mean).
 
 The hover reads “Below map range” when the selected sources fall below the map's scale,
-which starts at 1/16 sone or 0 dB Lden.
+which starts at 1/16 sone or 0 dB Lden, or when none is near enough to be heard.
 An occasional plane can still be audible, and voices or running water can be much louder.
-An unassessed cell shows “—” and
+A building without an outdoor wall shows “—” and
 stays clear when quiet zones are switched on. Click or tap either place for the point calculation.
 
 ### Lden
@@ -107,8 +107,8 @@ Data layers stay above the green quiet zones. On the standard and satellite maps
 Set a maximum price per night in euros for the selected dates and guests. Turn on Quiet zones to
 keep stays within its total-noise limit. A reachable area shows how far you can travel; stays
 beyond it remain visible. The area keeps its starting point while you open stays; Clear in Layers
-removes it. A place without a quote is excluded by a price limit. The quiet filter hides stays
-where the noise map has no value; clicking the map still calculates noise at that point.
+removes it. A place without a quote is excluded by a price limit. The quiet filter hides a stay in
+a building without an outdoor wall, where the noise map has no level; clicking the map still calculates noise at that point.
 
 The noise filter reads the map at its finest resolution, even when zoomed out. It describes outdoor
 noise averaged over the year, not the room or the dates of the stay. Until a square is repainted
@@ -426,7 +426,8 @@ the left, above and upper-left cells (zero outside the tile), and the cell minus
 modulo 256, enters one lossless Brotli stream with a 512 KiB window. The painter uses quality 10
 for new tiles; existing streams at other quality settings decode in the same way.
 The browser's HTTP stack decompresses, and `frontend/src/lib/hm3-decoder.ts` restores the
-original byte for every cell.
+original byte for every cell. The run leaves out a square that holds no source and hears none; the
+decoder reads a square without any level, and a tile absent from the archive, as silence.
 
 The square format supports one atomic bundle containing these Nden streams and Lden
 in decibels for each layer and the total. Lden comes from the same propagated energies, summed before taking
@@ -452,8 +453,8 @@ squares. Identical completed copies are skipped on retry; conflicting squares st
 the unrounded mean through the same means, the branches on all cores at once; it compresses each lower
 tile once. A lower zoom's cell is the mean over its assessed pixels of what each quantity averages
 over the day: the loudness in sone for Nden, the energy for Lden. Lden's pyramid covers only the
-squares that hold it, so an older square stays without a level there rather than reading quiet; at
-zoom 2, where a cell spans four squares, it is the mean of those that hold Lden.
+squares that hold it, and the map would read the others as silent, so the archives are published once
+every painted square holds both; at zoom 2, where a cell spans four squares, it is the mean of those that hold Lden.
 A region of 16 × 16 squares (a tile of zoom 8) is packed as soon as it is painted
 (`qm-paint pack-region`, `paint/src/region.rs`): its tiles from zoom 12 to 8 and its exact means are
 kept for each quantity (`12_34.region`, `12_34.lden.region`), and the pack reuses them while the

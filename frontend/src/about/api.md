@@ -83,7 +83,7 @@ Each entry in `layers` gives its archive name in `file`. Use the layer's own `bu
 GET /api/tiles/{build}/{layer}/{z}/{x}/{y}.bin
 ```
 
-At zoom 13 the Rome coordinate above is in tile `13/4380/3044`, column 13, row 54 (counting from zero at the top left). Choose `total` for loudness in sone or `lden-total` for decibels. A tile uses `Content-Encoding: br` and immutable caching. An empty `200` response means the tile has no assessed cells.
+At zoom 13 the Rome coordinate above is in tile `13/4380/3044`, column 13, row 54 (counting from zero at the top left). Choose `total` for loudness in sone or `lden-total` for decibels. A tile uses `Content-Encoding: br` and immutable caching. An empty `200` response is silence: no source is near enough to the tile to be heard in it.
 
 At a building both give the mean across its exposed façades; a tile [painted before that change](/about/the-noise-map#how-it-is-painted) still holds the building's loudest façade.
 
@@ -94,8 +94,10 @@ The layers `surroundings` (sone) and `lden-surroundings` (decibels) hold, in the
 
 After Brotli decompression, the first four bytes identify the quantity, the fifth gives its format version and the sixth the layer index (`0`–`6`). The next 262,144 bytes (`512 × 512`, row-major) use PNG's Paeth predictor (modulo 256, zero outside the tile).
 
-- **Nden layers (`total`, `road`, …):** magic `HM3 ` + `0x07`. Each decoded byte `v` is `80 + 20 × log₂(sone)` (0.5 phon steps, `80` = 1 sone, `0` = 1/16 sone); `254` means assessed below 1/16 sone; `255` means unassessed.
-- **Lden layers (`lden-total`, `lden-road`, …):** magic `HMD ` + `0x01`. Each decoded byte `v` is `2 × Lden_dB` (0.5 dB steps from 0 to 126.5 dB); `254` means assessed below 0 dB; `255` means unassessed.
+- **Nden layers (`total`, `road`, …):** magic `HM3 ` + `0x07`. Each decoded byte `v` is `80 + 20 × log₂(sone)` (0.5 phon steps, `80` = 1 sone, `0` = 1/16 sone); `254` means below 1/16 sone; `255` means no level.
+- **Lden layers (`lden-total`, `lden-road`, …):** magic `HMD ` + `0x01`. Each decoded byte `v` is `2 × Lden_dB` (0.5 dB steps from 0 to 126.5 dB); `254` means below 0 dB; `255` means no level.
+
+A square the size of a zoom 12 tile (at zoom 3 and below a single cell) with `255` in every cell was not painted, because no source is near enough to be heard there: read it as silence. Any other `255` is a building without an outdoor wall.
 
 The [map's decoder](https://github.com/vondra/quietmap/blob/main/frontend/src/lib/hm3-decoder.ts) reads both formats.
 

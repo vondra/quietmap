@@ -1,6 +1,6 @@
 // Quiet areas preserve data colours and map labels across map styles and tilted views.
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, POINT, afterPaint, canvasCenter, hm3Encoded, installHermeticMap, mapPixels, mapUrl, pngCenterPixel } from './support'
+import { PHONE, POINT, TILE_Z, afterPaint, canvasCenter, hm3Encoded, installHermeticMap, mapPixels, mapUrl, pngCenterPixel } from './support'
 
 const TRAFFIC = [40, 80, 200, 255]
 /** The colours of the base map's labels (utils/basemaps.ts): dark on the standard map, white over the imagery. */
@@ -119,11 +119,10 @@ async function touchGesture(page: Page, start: { x: number; y: number }[], end: 
   await touch.detach()
 }
 
+const isGreen = ([r, g, b]: number[]) => g > r + 40 && g > b + 30
+
 async function expectGreen(page: Page) {
-  await expect.poll(async () => {
-    const [r, g, b] = await centrePixel(page)
-    return g > r + 40 && g > b + 30
-  }).toBe(true)
+  await expect.poll(async () => isGreen(await centrePixel(page))).toBe(true)
 }
 
 for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', () => {
@@ -153,6 +152,32 @@ for (const phone of [false, true]) test.describe(phone ? 'phone' : 'desktop', ()
       await page.mouse.move(x + 1, y)
       await expect(page.getByTestId('heatmap-hover')).toHaveText('2.0 sone')
     }
+  })
+  test('a square the painter left out is quiet, a building without an outdoor wall is not', async ({ page }) => {
+    // At zoom 10 the map shows the tiles of zoom 11, four of the painter's squares in each.
+    await installHermeticMap(page, POINT)
+    const TILE = 512, SQUARE = TILE / 2
+    const left = POINT.tx % 2 * SQUARE, top = POINT.ty % 2 * SQUARE
+    // The squares around the point's hold a level, the point's own none, or one in its first cell.
+    const tile = (around: number, first = 255) => hm3Encoded(false, 0, grid => {
+      for (let at = 0; at < grid.length; at++) {
+        const x = at % TILE - left, y = Math.floor(at / TILE) - top
+        if (x < 0 || x >= SQUARE || y < 0 || y >= SQUARE) grid[at] = around
+      }
+      grid[top * TILE + left] = first
+    })
+    let total: Buffer
+    await page.route('**/api/tiles/b1/total/**/*.bin', route => route.fulfill({ contentType: 'application/octet-stream', body: total }))
+    await page.goto(mapUrl(POINT, '', 10) + '&qc=1&panel=none')
+    for (const nothingNear of [tile(100), Buffer.alloc(0)]) {
+      total = nothingNear
+      await page.reload()
+      await expectGreen(page)
+    }
+    total = tile(60, 100)
+    await page.reload()
+    const places = [[POINT.lat, POINT.lng], [POINT.lat, POINT.lng + 360 / 2 ** TILE_Z]]
+    await expect.poll(async () => (await mapPixels(page, POINT, places, 10)).map(isGreen)).toEqual([false, true])
   })
   test('the panel lists the noise layers in the owner\'s order and the surroundings under Advanced, after the quantity', async ({ page }) => {
     await installHermeticMap(page, POINT)

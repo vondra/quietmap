@@ -13,6 +13,7 @@ const QUIET_PIXEL = new Uint32Array(Uint8ClampedArray.of(...QUIET_RGB, 110).buff
 // noise, not places (the `total` data itself goes down to z2).
 const MIN_VIEW_ZOOM = 5
 
+/** A tile's decoded levels: its cells, or one silent cell for the whole of a tile absent from the archive. */
 type QuietTile = { cells: Uint8Array }
 
 /** The total's green mask, after the noise heatmap and before its shared data/label anchor. */
@@ -43,7 +44,7 @@ export function makeQuietZonesLayer(
       const url = tileUrl(build, total, index.z, index.x, index.y)
       try {
         const decoded = await fetchAndDecodeHM3(url, signal)
-        return decoded ? { cells: decoded.cells } : null
+        return { cells: decoded?.cells ?? Uint8Array.of(HM3_SILENCE) }
       } catch (err) {
         if ((err as DOMException)?.name === 'AbortError') throw err
         return null
@@ -71,15 +72,14 @@ export function makeQuietZonesLayer(
 
 /**
  * Paint cells with a level byte ≤ `maxByte` green, silence among them; leave
- * the rest transparent. A cell not assessed stays transparent: an unknown level
- * is not a quiet one.
+ * the rest transparent, a building without a level too.
  */
 function quietMaskToImageData(cells: Uint8Array, maxByte: number): ImageData {
   // One word a pixel: a slider step re-masks every cached tile on the main thread.
-  const pixels = new Uint32Array(TILE_PX * TILE_PX)
+  const pixels = new Uint32Array(cells.length), side = Math.sqrt(cells.length)
   for (let i = 0; i < cells.length; i++) {
     const byte = cells[i]
     if (byte !== HM3_NO_LEVEL && (byte === HM3_SILENCE || byte <= maxByte)) pixels[i] = QUIET_PIXEL
   }
-  return new ImageData(new Uint8ClampedArray(pixels.buffer), TILE_PX, TILE_PX)
+  return new ImageData(new Uint8ClampedArray(pixels.buffer), side, side)
 }

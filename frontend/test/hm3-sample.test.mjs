@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { displayedTileZoom, hm3CellAt, readHeatmapCell } from '../src/lib/hm3-sample.ts'
-import { decodeHM3, HM3_NO_LEVEL, HM3_SILENCE, HM3_VERSION, TILE_PX, paethPrediction } from '../src/lib/hm3-decoder.ts'
+import { decodeHM3, fetchAndDecodeHM3, HM3_NO_LEVEL, HM3_SILENCE, HM3_VERSION, TILE_PX, paethPrediction } from '../src/lib/hm3-decoder.ts'
 
 test('a point maps to the painted tile cell, wraps across the antimeridian and is null off the world', () => {
   const cell = hm3CellAt(14.1639, 49.8486, 12)
@@ -35,7 +35,7 @@ test('an Lden cell reads its decibels: twice its level in half-dB steps', () => 
 test('the readout distinguishes a level below 1/16 sone, a missing assessment and a failed tile', () => {
   assert.deepEqual(readHeatmapCell(tileWith(HM3_SILENCE), CELL), { kind: 'below-floor' })
   assert.deepEqual(readHeatmapCell(tileWith(HM3_NO_LEVEL), CELL), { kind: 'no-level' })
-  assert.deepEqual(readHeatmapCell('absent', CELL), { kind: 'no-level' })
+  assert.deepEqual(readHeatmapCell('absent', CELL), { kind: 'below-floor' })
   assert.deepEqual(readHeatmapCell('failed', CELL), { kind: 'unavailable' })
 })
 
@@ -58,6 +58,22 @@ test('HM3 prediction restores every byte across row boundaries and refuses other
   bytes[5] = 7
   assert.throws(() => decodeHM3(bytes.buffer), /unknown HM3 layer/)
   assert.throws(() => decodeHM3(bytes.slice(1).buffer), /HM3 size/)
+})
+
+test('a painted square keeps its cells without a level, a square without any level reads silent', async (t) => {
+  // The painter's square is a tile of zoom 12: at 13 it is four tiles, at 11 a quarter of one, at 3 one cell, at 2 a part of one.
+  const at = 300 * TILE_PX + 40
+  const cells = new Uint8Array(TILE_PX * TILE_PX).fill(HM3_NO_LEVEL)
+  cells[at] = 100
+  t.mock.method(globalThis, 'fetch', async () => new Response(predictedTile(cells)))
+  for (const [zoom, side] of [[2, 1], [3, 1], [11, TILE_PX / 2], [12, TILE_PX], [13, TILE_PX]]) {
+    const left = 40 - 40 % side, top = 300 - 300 % side
+    const expected = cells.map((byte, cell) => {
+      const x = cell % TILE_PX, y = Math.floor(cell / TILE_PX)
+      return x >= left && x < left + side && y >= top && y < top + side ? byte : HM3_SILENCE
+    })
+    assert.deepEqual((await fetchAndDecodeHM3(`/api/tiles/b1/total/${zoom}/0/0.bin`)).cells, expected, `zoom ${zoom}`)
+  }
 })
 
 test('the sampled tile zoom follows the renderer offset and stays in the published band', () => {

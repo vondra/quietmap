@@ -16,7 +16,7 @@ const ARCHIVE_DIRECTORIES_MAX = 100
  * Raw HM3 bytes, whole-file Brotli, `Content-Encoding: br`, addressed
  * inside an immutable build: hits AND misses get `max-age=31536000,
  * immutable` — for a published generation a missing tile is a permanent fact
- * (every cell not assessed, served as 200 + empty body so a CDN caches it),
+ * (nothing is heard in it, served as 200 + empty body so a CDN caches it),
  * and the frontend re-keys the URL on the next build anyway.
  */
 export async function heatmapPmtilesRoutes(app: FastifyInstance, { tilesDir }: { tilesDir: string }): Promise<void> {

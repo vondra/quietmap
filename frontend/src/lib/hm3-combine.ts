@@ -112,8 +112,8 @@ export interface SourceTile {
 }
 
 /** One tile of a source from its address (`tileUrl`): a combination's layers fetched at once and
- *  combined, a tile absent from a layer's archive read as without levels; `null` when every one
- *  is absent. */
+ *  combined, a tile absent from a layer's archive read as silence; `null` when every one is
+ *  absent. */
 export async function fetchSourceTile(
   url: string,
   signal?: AbortSignal,
@@ -127,6 +127,6 @@ export async function fetchSourceTile(
   if (present.length === 0) return null
   const metric = present[0].metric
   if (present.some(tile => tile.metric !== metric)) throw new Error(`${url}: layers of two quantities`)
-  const none = new Uint8Array(present[0].cells.length).fill(HM3_NO_LEVEL)
-  return { cells: combineLayerCells(tiles.map(tile => tile?.cells ?? none), metric), metric }
+  const silent = new Uint8Array(present[0].cells.length).fill(HM3_SILENCE)
+  return { cells: combineLayerCells(tiles.map(tile => tile?.cells ?? silent), metric), metric }
 }

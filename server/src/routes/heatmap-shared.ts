@@ -46,8 +46,8 @@ export const TILE_ROUTE_OPTIONS = {
 /** Sends a tile, or the fact that there is none. Published generations are immutable, so an
  *  archive's miss is cached as hard as its hit. "No tile" is 200 + empty body, NOT 204:
  *  CDNs do not cache 204s by default, so every unpainted tile would round-trip to the origin for
- *  every visitor forever; the decoder maps an empty body to a tile whose every cell is not
- *  assessed, never to silence. The body is a custom binary format (HM3) stored as a whole-file
+ *  every visitor forever; the decoder reads an empty body as silence, for only squares that hear
+ *  nothing are left unpainted. The body is a custom binary format (HM3) stored as a whole-file
  *  Brotli stream, declared so the browser decompresses natively; a miss carries no encoding (an
  *  empty stream is not valid Brotli). */
 export function sendTile(reply: FastifyReply, stream: Buffer | undefined, cacheControl = 'public, max-age=31536000, immutable'): FastifyReply {

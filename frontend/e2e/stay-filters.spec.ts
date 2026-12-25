@@ -18,7 +18,9 @@ const listings = spots.map(p => ({
 
 // Coarse cells deliberately look quiet: a place must be judged at the native zoom.
 const tile = (z: number, tx: number, ty: number, lden: boolean, missing: boolean, uniform = false) => hm3Encoded(lden, 0, grid => {
-  if (z === TILE_Z && !missing && !uniform) for (const p of spots) if (p.tx === tx && p.ty === ty) grid[p.py * TILE_PX + p.px] = lden ? p.lden : p.byte
+  if (z !== TILE_Z || uniform) return
+  if (missing) grid[0] = 140 // a painted square, the places in it without a level
+  else for (const p of spots) if (p.tx === tx && p.ty === ty) grid[p.py * TILE_PX + p.px] = lden ? p.lden : p.byte
 }, z < TILE_Z || uniform ? 60 : 255)
 
 async function fixtures(page: Page, offers = listings, uniformNoise = false) {
